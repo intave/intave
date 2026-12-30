@@ -11,8 +11,12 @@
 
 package de.jpx3.intave.check.combat.autoclicker;
 
-import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.combat.Autoclicker;
@@ -28,13 +32,12 @@ import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableHeldItemSlotInPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerLookPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.contract.mutable.MutableUseItemOnPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableUseItemPacket;
-import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
-import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.EntityUseAction;
@@ -52,7 +55,6 @@ import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.Server;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
@@ -67,7 +69,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
-import static de.jpx3.intave.check.combat.autoclicker.TickAlignedHistoryBlueprint.TickAction.*;
+import static de.jpx3.intave.check.combat.autoclicker.TickAction.*;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -455,16 +457,25 @@ final class ClickPatternsPacketTest {
 
   private User miningUser(int protocol) {
     var shape = BlockShapes.cubeAt(0, 65, 2);
-    var obsidian = new BlockCacheEntry(shape, shape, Material.OBSIDIAN, 0);
-    BlockCache blocks = (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(),
-      new Class<?>[]{BlockCache.class}, (proxy, method, args) -> {
-        assertEquals("peekStateAt", method.getName());
-        assertArrayEquals(new Object[]{0, 65, 2}, args);
+    var obsidian = Blocks.forProtocol(protocol).get(Material.OBSIDIAN).defaultBlockState();
+    var target = new BlockPosition(0, 65, 2);
+    BlockView blocks = new BlockView() {
+      @Override
+      public BlockState knownStateAt(BlockPosition position) {
+        assertEquals(target, position);
         return obsidian;
-      });
+      }
+
+      @Override
+      public BlockShape outlineShapeAt(BlockState state, BlockPosition position) {
+        assertSame(obsidian, state);
+        assertEquals(target, position);
+        return shape;
+      }
+    };
     User user = UserFactory.createTestUserFor(player(), (ignored, method) -> switch (method) {
       case "protocolVersion" -> protocol;
-      case "blockCache" -> blocks;
+      case "blocks" -> blocks;
       default -> null;
     });
     var pickaxe = new ItemStack(MinecraftKey.withDefaultNamespace("diamond_pickaxe"), 1, protocol);

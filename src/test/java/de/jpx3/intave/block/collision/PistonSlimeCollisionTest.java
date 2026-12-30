@@ -11,9 +11,9 @@
 
 package de.jpx3.intave.block.collision;
 
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.tick.piston.PistonSlimeMovement;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
@@ -33,7 +33,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Collections;
 import java.util.UUID;
 
-import static de.jpx3.intave.share.Direction.Axis.Y_AXIS;
+import static de.jpx3.intave.share.Axis.Y_AXIS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 final class PistonSlimeCollisionTest {
@@ -44,7 +44,7 @@ final class PistonSlimeCollisionTest {
 
 	@Test
 	void progressZeroKeepsTheMovedSlimeAtItsSourceForPlayerCollision() {
-		User user = createUserWithEmptyBlockCache();
+		User user = createUserWithEmptyBlockView();
 		MockSimulationEnvironment environment = new MockSimulationEnvironment(user);
 		environment.setPistonSlimeMovements(Collections.singletonList(
 			new PistonSlimeMovement(
@@ -61,7 +61,7 @@ final class PistonSlimeCollisionTest {
 		assertEquals(0.0, collision.allowedOffset(Y_AXIS, player, -0.2), 0.0);
 	}
 
-	private static User createUserWithEmptyBlockCache() {
+	private static User createUserWithEmptyBlockView() {
 		World world = FakeWorldFactory.createWorld(
 			(methodName, arguments) -> "isChunkLoaded".equals(methodName) ? true : null
 		);
@@ -80,9 +80,9 @@ final class PistonSlimeCollisionTest {
 				}
 			}
 		);
-		MockFullBlockStaticPlane blockCache = new MockFullBlockStaticPlane();
+		MockFullBlockStaticPlane blockView = new MockFullBlockStaticPlane();
 		return UserFactory.createTestUserFor(player, (user, key) ->
-			"blockCache".equals(key) ? blockCache : null
+			"blocks".equals(key) ? blockView : null
 		);
 	}
 }

@@ -11,69 +11,71 @@
 
 package de.jpx3.intave.module.tracker.block;
 
-import de.jpx3.intave.user.meta.ConnectionMetadata;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.share.ChunkColumnData;
+import de.jpx3.intave.world.World;
 import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
 
-import static de.jpx3.intave.user.meta.ConnectionMetadata.ClientChunkState.*;
+import static de.jpx3.intave.world.ClientChunkState.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ClientChunkTrackerTest {
   @Test
   void exposesChunkOnlyAfterFeedback() {
-    ConnectionMetadata connection = new ConnectionMetadata(null);
+    var world = World.create();
 
-    Runnable confirmation = connection.pendingClientChunkLoad(-4, 7);
+    Runnable confirmation = world.stageChunkUpdate(-4, 7, Blocks.forProtocol(Blocks.LATEST_PROTOCOL), ChunkColumnData.EMPTY, true);
 
-    assertEquals(PENDING, connection.clientChunkState(-4, 7));
-    assertFalse(connection.hasClientChunk(-4, 7));
-    assertEquals(Collections.emptySet(), connection.clientChunks());
+    assertEquals(PENDING, world.chunkLoadState(-4, 7));
+    assertFalse(world.isChunkLoaded(-4, 7));
+    assertEquals(Collections.emptySet(), world.loadedChunkKeys());
 
     confirmation.run();
 
-    long chunkKey = ConnectionMetadata.clientChunkKey(-4, 7);
-    assertEquals(LOADED, connection.clientChunkState(-4, 7));
-    assertTrue(connection.hasClientChunk(-4, 7));
-    assertEquals(Collections.singleton(chunkKey), connection.clientChunks());
-    assertEquals(-4, ConnectionMetadata.clientChunkX(chunkKey));
-    assertEquals(7, ConnectionMetadata.clientChunkZ(chunkKey));
+    long chunkKey = World.chunkKey(-4, 7);
+    assertEquals(LOADED, world.chunkLoadState(-4, 7));
+    assertTrue(world.isChunkLoaded(-4, 7));
+    assertEquals(Collections.singleton(chunkKey), world.loadedChunkKeys());
+    assertEquals(-4, (int) chunkKey);
+    assertEquals(7, (int) (chunkKey >> 32));
   }
 
   @Test
   void ignoresConfirmationAfterUnload() {
-    ConnectionMetadata connection = new ConnectionMetadata(null);
-    Runnable confirmation = connection.pendingClientChunkLoad(2, 3);
+    var world = World.create();
+    Runnable confirmation = world.stageChunkUpdate(2, 3, Blocks.forProtocol(Blocks.LATEST_PROTOCOL), ChunkColumnData.EMPTY, true);
 
-    connection.unloadClientChunk(2, 3);
+    world.unloadChunk(2, 3);
     confirmation.run();
 
-    assertEquals(UNLOADED, connection.clientChunkState(2, 3));
-    assertFalse(connection.hasClientChunk(2, 3));
+    assertEquals(UNLOADED, world.chunkLoadState(2, 3));
+    assertFalse(world.isChunkLoaded(2, 3));
   }
 
   @Test
   void ignoresSupersededConfirmation() {
-    ConnectionMetadata connection = new ConnectionMetadata(null);
-    Runnable oldConfirmation = connection.pendingClientChunkLoad(2, 3);
-    Runnable currentConfirmation = connection.pendingClientChunkLoad(2, 3);
+    var world = World.create();
+    Runnable oldConfirmation = world.stageChunkUpdate(2, 3, Blocks.forProtocol(Blocks.LATEST_PROTOCOL), ChunkColumnData.EMPTY, true);
+    Runnable currentConfirmation = world.stageChunkUpdate(2, 3, Blocks.forProtocol(Blocks.LATEST_PROTOCOL), ChunkColumnData.EMPTY, true);
 
     oldConfirmation.run();
-    assertEquals(PENDING, connection.clientChunkState(2, 3));
+    assertEquals(PENDING, world.chunkLoadState(2, 3));
 
     currentConfirmation.run();
-    assertEquals(LOADED, connection.clientChunkState(2, 3));
+    assertEquals(LOADED, world.chunkLoadState(2, 3));
   }
 
   @Test
   void clearingChunksInvalidatesPendingConfirmations() {
-    ConnectionMetadata connection = new ConnectionMetadata(null);
-    Runnable confirmation = connection.pendingClientChunkLoad(2, 3);
+    var world = World.create();
+    Runnable confirmation = world.stageChunkUpdate(2, 3, Blocks.forProtocol(Blocks.LATEST_PROTOCOL), ChunkColumnData.EMPTY, true);
 
-    connection.clearClientChunks();
+    world.resetWorldState();
     confirmation.run();
 
-    assertEquals(UNLOADED, connection.clientChunkState(2, 3));
-    assertEquals(Collections.emptySet(), connection.clientChunks());
+    assertEquals(UNLOADED, world.chunkLoadState(2, 3));
+    assertEquals(Collections.emptySet(), world.loadedChunkKeys());
   }
 }

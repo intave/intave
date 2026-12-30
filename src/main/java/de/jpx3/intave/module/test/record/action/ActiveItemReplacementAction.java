@@ -12,12 +12,11 @@
 package de.jpx3.intave.module.test.record.action;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.codec.ByteBufStreamCodecs;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.module.test.record.TickRange;
 import de.jpx3.intave.share.MinecraftKey;
 import io.netty.buffer.ByteBuf;
-import org.bukkit.Material;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Objects;
@@ -30,7 +29,7 @@ public final class ActiveItemReplacementAction extends Action {
 				out.writeInt(-1);
 				MinecraftKey.STREAM_CODEC.encode(out, action.replacementKey);
 			}
-			ByteBufStreamCodecs.MATERIAL.encode(out, action.replacementType);
+			Material.STREAM_CODEC.encode(out, action.replacementType);
 			TickRange.STREAM_CODEC.encode(out, action.tickRange);
 		}, in -> {
 			// Earlier recordings begin with the nonnegative length of a Bukkit material name.
@@ -39,7 +38,7 @@ public final class ActiveItemReplacementAction extends Action {
 				in.skipBytes(Integer.BYTES);
 				key = MinecraftKey.STREAM_CODEC.decode(in);
 			}
-			return new ActiveItemReplacementAction(ByteBufStreamCodecs.MATERIAL.decode(in), key, TickRange.STREAM_CODEC.decode(in));
+			return new ActiveItemReplacementAction(Material.STREAM_CODEC.decode(in), key, TickRange.STREAM_CODEC.decode(in));
 		});
 
 	private final Material replacementType;

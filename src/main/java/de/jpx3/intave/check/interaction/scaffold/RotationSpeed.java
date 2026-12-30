@@ -26,7 +26,6 @@ import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockPlaceEvent;
 
@@ -90,8 +89,7 @@ public final class RotationSpeed extends PlayerCheckPart<Scaffold> {
 		long now = System.currentTimeMillis();
 		lastBlockPlacement = now;
 
-		Block blockAgainst = place.getBlockAgainst();
-		if (blockAgainst == null) {
+		if (place.getBlockAgainst() == null) {
 			return;
 		}
 
@@ -103,7 +101,8 @@ public final class RotationSpeed extends PlayerCheckPart<Scaffold> {
 			return;
 		}
 
-		boolean placedBelow = place.getBlock().getY() < player.getLocation().getBlockY();
+		BlockPosition blockPosition = new BlockPosition(place.getBlockPlaced().getLocation());
+		boolean placedBelow = blockPosition.getY() < user.meta().movement().position().getBlockY();
 		if (placedBelow && isBridgeCreation(placementHistory)) {
 			// Sum only the current window. A count-only history could combine
 			// multiple legitimate bridging sequences into one violation.
@@ -141,8 +140,7 @@ public final class RotationSpeed extends PlayerCheckPart<Scaffold> {
 		if (placementHistory.size() >= QUEUE_SIZE) {
 			placementHistory.remove(0);
 		}
-		BlockPosition blockPosition = new BlockPosition(place.getBlock().getLocation());
-		BlockPosition blockAgainstPosition = new BlockPosition(blockAgainst.getLocation());
+		BlockPosition blockAgainstPosition = new BlockPosition(place.getBlockAgainst().getLocation());
 		placementHistory.add(new PlacedBlock(blockPosition, blockAgainstPosition));
 	}
 

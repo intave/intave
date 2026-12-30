@@ -22,7 +22,7 @@ class BoundingBoxTest {
 
 	@Test
 	void blockPositionsBetween() {
-		BoundingBox boundingBox = BoundingBox.originFrom(0, 0, 0, 4, 4, 4);
+		BoundingBox boundingBox = BoundingBox.fromLocalBounds(0, 0, 0, 4, 4, 4);
 		BlockPositions positions = boundingBox.blockPositionsBetween();
 		Set<BlockPosition> seen = new HashSet<>();
 		for (MutableBlockPosition position : positions) {
@@ -36,7 +36,7 @@ class BoundingBoxTest {
 
 	@Test
 	void blockPositionsBetweenDirectional() {
-		BoundingBox boundingBox = BoundingBox.originFrom(0, 0, 0, 4, 4, 4);
+		BoundingBox boundingBox = BoundingBox.fromLocalBounds(0, 0, 0, 4, 4, 4);
 		BlockPositions positions = boundingBox.blockPositionsBetweenDirectional(
 			Motion.of(0, -1, 0)
 		);

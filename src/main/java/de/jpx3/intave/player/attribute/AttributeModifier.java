@@ -26,7 +26,7 @@ public final class AttributeModifier {
 			MinecraftKey.INTERNAL_STREAM_CODEC.nullable(BOOLEAN).encode(buffer, modifier.key);
 			UUID.nullable(BOOLEAN).encode(buffer, modifier.uuid);
 			STRING.encode(buffer, modifier.name == null ? "" : modifier.name);
-			INTEGER.encode(buffer, modifier.operation.getId());
+			AttributeOperation.STREAM_CODEC.encode(buffer, modifier.operation);
 			DOUBLE.encode(buffer, modifier.amount);
 		},
 		buffer -> {
@@ -37,7 +37,7 @@ public final class AttributeModifier {
 				key,
 				uuid,
 				name.isEmpty() ? null : name,
-				Operation.fromId(INTEGER.decode(buffer)),
+				AttributeOperation.STREAM_CODEC.decode(buffer),
 				DOUBLE.decode(buffer)
 			);
 		}
@@ -46,12 +46,12 @@ public final class AttributeModifier {
 	private final MinecraftKey key;
 	private final UUID uuid;
 	private final String name;
-	private final Operation operation;
+	private final AttributeOperation operation;
 	private final double amount;
 
 	public AttributeModifier(
 		MinecraftKey key, UUID uuid,
-		String name, Operation operation,
+		String name, AttributeOperation operation,
 		double amount
 	) {
 		this.key = key;
@@ -73,7 +73,7 @@ public final class AttributeModifier {
 		return name;
 	}
 
-	public Operation operation() {
+	public AttributeOperation operation() {
 		return operation;
 	}
 
@@ -117,7 +117,7 @@ public final class AttributeModifier {
 		private final UUID uuid;
 		private MinecraftKey key;
 		private String name;
-		private Operation operation;
+		private AttributeOperation operation;
 		private double amount;
 
 		public Builder(UUID uuid) {
@@ -134,7 +134,7 @@ public final class AttributeModifier {
 			return this;
 		}
 
-		public Builder withOperation(Operation operation) {
+		public Builder withOperation(AttributeOperation operation) {
 			this.operation = operation;
 			return this;
 		}
@@ -152,31 +152,6 @@ public final class AttributeModifier {
 				key = new MinecraftKey("intave", "custom_modifier");
 			}
 			return new AttributeModifier(key, uuid, name, operation, amount);
-		}
-	}
-
-	public enum Operation {
-		ADD_NUMBER(0),
-		MULTIPLY_PERCENTAGE(1),
-		ADD_PERCENTAGE(2);
-
-		private final int id;
-
-		Operation(int id) {
-			this.id = id;
-		}
-
-		public int getId() {
-			return this.id;
-		}
-
-		public static Operation fromId(int id) {
-			for (Operation op : values()) {
-				if (op.getId() == id) {
-					return op;
-				}
-			}
-			throw new IllegalArgumentException("Invalid operation id: " + id);
 		}
 	}
 }

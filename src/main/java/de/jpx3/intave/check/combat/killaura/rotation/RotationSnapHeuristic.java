@@ -27,6 +27,7 @@ import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
+import de.jpx3.intave.user.meta.IgnoredMovement;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.world.raytrace.EntityRaytraceBlockConstraint;
 import de.jpx3.intave.world.raytrace.Raytrace;
@@ -99,8 +100,8 @@ public final class RotationSnapHeuristic extends ClassicHeuristic<RotationSnapHe
   @OnReceive(stage = AFTER, priority = EARLY)
   public void receiveMovementPacket(User user, PlayerMovement packet) {
     MovementMetadata movementData = user.meta().movement();
-    MovementMetadata.IgnoredMovement reason = movementData.ignoredMovement(packet);
-    if (reason == MovementMetadata.IgnoredMovement.SERVER_ROTATION) {
+    IgnoredMovement reason = movementData.ignoredMovement(packet);
+    if (reason == IgnoredMovement.SERVER_ROTATION) {
       // The client immediately echoes a server turn. Start the next comparison at that new view.
       prepareNextTick(metaOf(user), 0, user);
       return;

@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.share.ChunkData;
+import de.jpx3.intave.share.ChunkColumnData;
 
 public interface ChunkLoad extends ChunkAddressed {
-	ChunkData chunkData(int chunkIndex);
+	ChunkColumnData chunkData(int chunkIndex);
 }

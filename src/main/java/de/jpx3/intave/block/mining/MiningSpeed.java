@@ -11,15 +11,16 @@
 
 package de.jpx3.intave.block.mining;
 
-import de.jpx3.intave.block.access.VolatileBlockAccess;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.item.EquipmentSlot;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.player.inventory.PlayerInventory;
-import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
+
+import java.util.Locale;
 
 import static de.jpx3.intave.version.ProtocolVersions.*;
 
@@ -49,7 +50,7 @@ public final class MiningSpeed {
 
   private static float damage(User user, BlockPosition position, boolean onGround, boolean beforeMovement) {
     if (position == null) {
-	    return Float.NaN;
+      return Float.NaN;
     }
     PlayerInventory inventory = user.meta().inventory().playerInventory();
     ItemStack held;
@@ -61,31 +62,25 @@ public final class MiningSpeed {
     }
     int protocol = user.protocolVersion();
     int x = position.getX(), y = position.getY(), z = position.getZ();
-    BlockCacheEntry state = user.blockCache().peekStateAt(x, y, z);
-    if (state == null) {
-      if (!VolatileBlockAccess.isInLoadedChunk(user.player().getWorld(), x, z)) {
-	      return Float.NaN;
-      }
-      state = user.blockCache().stateAt(x, y, z);
+    Material material = user.blocks().typeAt(x, y, z);
+    if (material.isAir()) {
+      return Float.NaN;
     }
-    String name = MiningBlock.name(state);
-    if (name == null || name.equals("air") || name.endsWith("_air")) {
-	    return Float.NaN;
-    }
+    String name = material.name().toLowerCase(Locale.ROOT);
     MiningBlock block = MiningBlock.get(protocol, name);
     if (block == null) {
-	    return Float.NaN;
+      return Float.NaN;
     }
     if (block.hardness < 0) {
-	    return 0;
+      return 0;
     }
     if (protocol >= VER_1_14 && protocol < VER_1_21_5 && (name.equals("bamboo") || name.equals("bamboo_sapling"))
       && held != null && held.type().path().endsWith("_sword")) {
-	    return 1f;
+      return 1f;
     }
     MiningBlock.Tool tool = block.tool(protocol, name, held);
     if (tool == null) {
-	    return Float.NaN;
+      return Float.NaN;
     }
     AbilityMetadata abilities = user.meta().abilities();
     float efficiency = 0;
@@ -121,7 +116,7 @@ public final class MiningSpeed {
   static float damage(int protocol, float hardness, boolean harvest, float speed, float efficiency, int haste,
                       int fatigue, float breakSpeed, float waterSpeed, boolean onGround) {
     if (hardness < 0) {
-	    return 0;
+      return 0;
     }
     if (speed > 1) {
 	    speed += efficiency;

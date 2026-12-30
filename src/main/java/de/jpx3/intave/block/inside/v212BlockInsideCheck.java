@@ -11,13 +11,13 @@
 
 package de.jpx3.intave.block.inside;
 
+import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
-import org.bukkit.Material;
 
 import java.util.List;
 import java.util.Optional;
@@ -65,11 +65,11 @@ public class v212BlockInsideCheck extends BlockInsideCheck {
 	) {
 		forEachBlockIntersectedBetween(from, to, box, usesTravelEpsilon(), (position, scannedBlocks) -> {
 			BlockPosition blockPosition = position.toBlockPosition();
-			Material material = materialAt(user, blockPosition);
-			if (!isAir(material)
+			BlockState state = user.blocks().stateAt(blockPosition);
+			if (!state.material().isAir()
 				&& visitedBlocks.add(position.asLong())
-				&& intersectsEntityInsideShape(user, environment, material, blockPosition, from, to)) {
-				applyBlockEffect(user, environment, motion, blockPosition, from, true, material);
+				&& intersectsEntityInsideShape(user, environment, state, blockPosition, from, to)) {
+				applyBlockEffect(user, environment, motion, blockPosition, from, true, state);
 			}
 			return true;
 		});

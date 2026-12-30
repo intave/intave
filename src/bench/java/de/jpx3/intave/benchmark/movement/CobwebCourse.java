@@ -12,14 +12,14 @@
 package de.jpx3.intave.benchmark.movement;
 
 import de.jpx3.intave.benchmark.movement.MovementProbe.Frame;
-import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
 import de.jpx3.intave.block.shape.BlockShapes;
-import de.jpx3.intave.module.test.record.MaterialVariantStore;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.PlaybackBlockView;
+import de.jpx3.intave.module.test.record.BlockStateKey;
 import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
-import org.bukkit.Material;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -38,25 +38,8 @@ final class CobwebCourse {
   private static final double HALF_WIDTH = 0.3F;
   private static final float GROUND_DRAG = 0.6F * 0.91F;
 
-  enum Scenario {
-    WALK, SPRINT, FALL_FORWARD, DROP, RECENT_PLACEMENT, HURT, STOP_ON_HIT, NO_DOWN, ASCEND, DESCEND,
-    SNEAK, STOP_START, SPRINT_TOGGLE, SPRINT_JUMP, PAUSE_AT_EDGE, LAND_AND_WAIT, KNOCKBACK, VERTICAL_PUSH, FALL_SPRINT;
-
-    boolean forward() {
-      return switch (this) {
-        case DROP, NO_DOWN, ASCEND, DESCEND, LAND_AND_WAIT, VERTICAL_PUSH -> false;
-        default -> true;
-      };
-    }
-
-    Frame start() {
-      boolean grounded = forward() && this != FALL_FORWARD && this != FALL_SPRINT;
-      return new Frame(new Position(X, grounded ? FLOOR : FLOOR + 1.65, grounded ? 3 : 4.5), grounded, false, false, null);
-    }
-  }
-
   interface Profile {
-    void adjust(Scenario scenario, int tick, State state, Input input);
+    void adjust(CobwebScenario scenario, int tick, State state, Input input);
   }
 
   static final class State {
@@ -81,10 +64,10 @@ final class CobwebCourse {
     float airAcceleration;
     double horizontalFactor = 0.25;
 
-    Input(Scenario scenario, State state, int tick) {
+    Input(CobwebScenario scenario, State state, int tick) {
       forward = scenario.forward();
-      sneak = scenario == Scenario.DESCEND && state.webTicks >= 4;
-      sprint = scenario == Scenario.SPRINT || scenario == Scenario.FALL_SPRINT;
+      sneak = scenario == CobwebScenario.DESCEND && state.webTicks >= 4;
+      sprint = scenario == CobwebScenario.SPRINT || scenario == CobwebScenario.FALL_SPRINT;
       switch (scenario) {
         case SNEAK -> sneak = state.webTicks > 0;
         case STOP_START -> forward = tick < 8 || tick % 5 == 0;
@@ -100,28 +83,28 @@ final class CobwebCourse {
     }
   }
 
-  static PlaybackBlockCacheView world() {
+  static PlaybackBlockView world() {
     var recording = MovementRecording.create(VER_1_8, VER26_3);
     recording.collisionShapes().put(Material.STONE, Map.of(0, BlockShapes.originCube()));
     recording.collisionShapes().put(Material.COBWEB, Map.of(0, BlockShapes.emptyShape()));
-    var blocks = new HashMap<BlockPosition, MaterialVariantStore>();
+    var blocks = new HashMap<BlockPosition, BlockStateKey>();
     for (int x = 2; x <= 6; x++) {
       for (int z = 0; z < 16; z++) {
-        blocks.put(new BlockPosition(x, FLOOR - 1, z), MaterialVariantStore.of(Material.STONE, 0));
+        blocks.put(new BlockPosition(x, FLOOR - 1, z), BlockStateKey.of(Material.STONE, 0));
       }
     }
-    blocks.put(new BlockPosition(4, FLOOR, WEB_Z), MaterialVariantStore.of(Material.COBWEB, 0));
-    return new PlaybackBlockCacheView(recording, blocks);
+    blocks.put(new BlockPosition(4, FLOOR, WEB_Z), BlockStateKey.of(Material.COBWEB, 0));
+    return new PlaybackBlockView(recording, blocks);
   }
 
-  static List<Frame> trajectory(Scenario scenario, Profile profile) {
+  static List<Frame> trajectory(CobwebScenario scenario, Profile profile) {
     var state = new State(scenario.start());
     var frames = new ArrayList<Frame>();
-    int duration = scenario == Scenario.LAND_AND_WAIT ? 280 : TICKS;
+    int duration = scenario == CobwebScenario.LAND_AND_WAIT ? 280 : TICKS;
     for (int tick = 1; tick <= duration; tick++) {
       Motion velocity = null;
-      if (tick == 12 && (scenario == Scenario.KNOCKBACK || scenario == Scenario.VERTICAL_PUSH)) {
-        velocity = new Motion(0, 0.4, scenario == Scenario.KNOCKBACK ? 0.4 : 0);
+      if (tick == 12 && (scenario == CobwebScenario.KNOCKBACK || scenario == CobwebScenario.VERTICAL_PUSH)) {
+        velocity = new Motion(0, 0.4, scenario == CobwebScenario.KNOCKBACK ? 0.4 : 0);
         state.velocityY = velocity.motionY();
         state.velocityZ = velocity.motionZ();
       }

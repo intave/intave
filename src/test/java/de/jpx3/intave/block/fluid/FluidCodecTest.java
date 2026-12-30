@@ -1,5 +1,18 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.block.fluid;
 
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
@@ -40,12 +53,8 @@ final class FluidCodecTest {
 	}
 
 	@Test
-	void nativeSourceStateUsesTheExistingSerializableRepresentation() {
-		FluidResolver resolver = (type, variantIndex) -> Dry.of();
-		Fluid source = resolver.select(
-			true, false, false, true, true,
-			0.8888889F, 8
-		);
+	void packetSourceStateUsesTheExistingSerializableRepresentation() {
+		Fluid source = Blocks.get(Material.WATER).defaultBlockState().fluid();
 
 		assertEquals(0, source.level());
 		assertFalse(source.falling());

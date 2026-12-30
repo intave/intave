@@ -466,6 +466,11 @@ public final class BaseStage extends CommandStage {
     user.sendTranslatedMessage("cps.on", selectedPlayer.getName());
   }
 
+  @SubCommand(selectors = "memory", usage = "", description = "help.intaveMemory", permission = COMMAND_DIAGNOSTICS_VIEW)
+  public void memory(MessageRecipient sender) {
+    new MemoryReport(sender).sendOverview(UserRepository.snapshot());
+  }
+
   @SubCommand(selectors = "dump", description = "help.dump", permission = COMMAND_DIAGNOSTICS_VIEW)
   public void dump(MessageRecipient sender) {
     String playerVersion = "";

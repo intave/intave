@@ -12,8 +12,8 @@
 package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.entity.type.EntityMetadataRegistry;
-import de.jpx3.intave.entity.type.EntityMetadataRegistry.ValueType;
 import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.entity.type.MetadataValueType;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.share.BlockPosition;
 import io.netty.buffer.ByteBuf;
@@ -146,8 +146,8 @@ enum MetadataLayout {
 		return fields().indexOf("firework_rocket", "attached_entity");
 	}
 
-	ValueType attachmentType() {
-		return protocol < 477 ? ValueType.VAR_INT : ValueType.OPTIONAL_INT;
+	MetadataValueType attachmentType() {
+		return protocol < 477 ? MetadataValueType.VAR_INT : MetadataValueType.OPTIONAL_INT;
 	}
 
 	OptionalInt decodeAttachment(int encoded) {
@@ -164,23 +164,23 @@ enum MetadataLayout {
 		return protocol < 477 ? id : id + 1;
 	}
 
-	ValueType babyType(EntityTypeData type) {
+	MetadataValueType babyType(EntityTypeData type) {
 		if (protocol == 5) {
 			int serializer = fields().serializerId(type.name(), babyIndex(type));
 			if (serializer >= 0) return valueType(serializer);
 		}
-		return type.isArmorStand() || protocol < 107 ? ValueType.BYTE : ValueType.BOOLEAN;
+		return type.isArmorStand() || protocol < 107 ? MetadataValueType.BYTE : MetadataValueType.BOOLEAN;
 	}
 
 	int babyIndex(EntityTypeData type) {
 		return type.isLivingEntity() ? fields().indexOf(type.name(), "baby") : -1;
 	}
 
-	ValueType valueType(int serializer) {
+	MetadataValueType valueType(int serializer) {
 		return fields().serializer(serializer).type;
 	}
 
-	int serializerId(ValueType type) {
+	int serializerId(MetadataValueType type) {
 		return fields().serializerId(type);
 	}
 
@@ -195,11 +195,11 @@ enum MetadataLayout {
 		return label + " = " + text.replace('\n', ' ').replace('\r', ' ').replace('\t', ' ').replace('§', '¶');
 	}
 
-	private String describeValue(EntityMetadataRegistry.Field field, ValueType type, Object value, byte[] bytes) {
+	private String describeValue(EntityMetadataRegistry.Field field, MetadataValueType type, Object value, byte[] bytes) {
 		if (field != null && (value instanceof Integer || value instanceof Byte)) {
 			int number = ((Number) value).intValue();
 			if (!field.flags.isEmpty()) {
-				int bits = type == ValueType.BYTE ? Byte.toUnsignedInt((byte) value) : number;
+				int bits = type == MetadataValueType.BYTE ? Byte.toUnsignedInt((byte) value) : number;
 				StringJoiner active = new StringJoiner(", ");
 				field.flags.forEach((mask, label) -> {
 					if ((bits & mask) == mask) active.add(label);
@@ -209,17 +209,21 @@ enum MetadataLayout {
 			String meaning = field.values.get(number);
 			if (meaning != null) return number + " (" + meaning + ")";
 		}
-		if (type == ValueType.OPTIONAL_INT) {
+		if (type == MetadataValueType.OPTIONAL_INT) {
 			int id = (int) value;
 			return id == 0 ? "empty" : Integer.toString(id - 1);
 		}
-		if (type == ValueType.OPTIONAL_POSITION) return ((Optional<?>) value).map(Object::toString).orElse("empty");
+		if (type == MetadataValueType.OPTIONAL_POSITION) {
+			return ((Optional<?>) value).map(Object::toString).orElse("empty");
+		}
 		if (value != null) return String.valueOf(value);
 		ByteBuf in = Unpooled.wrappedBuffer(bytes);
 		try {
-			if (type == ValueType.PROFILE) return profileIdentity(in) + " (" + bytes.length + " bytes)";
+			if (type == MetadataValueType.PROFILE) {
+				return profileIdentity(in) + " (" + bytes.length + " bytes)";
+			}
 			if (bytes.length > MAX_INSPECTION_BYTES) {
-				if (type == ValueType.STRING) {
+				if (type == MetadataValueType.STRING) {
 					int length = VARINT.decode(in);
 					return in.toString(in.readerIndex(), Math.min(256, length), StandardCharsets.UTF_8);
 				}
@@ -231,7 +235,7 @@ enum MetadataLayout {
 		}
 	}
 
-	private String inspectionValue(ByteBuf in, ValueType type) {
+	private String inspectionValue(ByteBuf in, MetadataValueType type) {
 		switch (type) {
 			case SHORT: return Short.toString(in.readShort());
 			case INT: return Integer.toString(in.readInt());
@@ -256,7 +260,7 @@ enum MetadataLayout {
 				return holder == 0 ? VARINT.decode(in) + " × " + VARINT.decode(in) + " " + VARINT_STRING.decode(in) : "registry #" + (holder - 1);
 			case PARTICLE:
 			case PARTICLES:
-				int count = type == ValueType.PARTICLE ? 1 : readCount(in);
+				int count = type == MetadataValueType.PARTICLE ? 1 : readCount(in);
 				StringJoiner values = new StringJoiner(", ", "[", "]");
 				for (int i = 0; i < count; i++) {
 					int start = in.readerIndex();
@@ -275,7 +279,7 @@ enum MetadataLayout {
 	 * Reads fields exposed by the packet contract and consumes the other fields.
 	 * The packet retains every original value's bytes for lossless re-encoding.
 	 */
-	Object readValue(ByteBuf in, ValueType type) {
+	Object readValue(ByteBuf in, MetadataValueType type) {
 		switch (type) {
 			case BYTE: return in.readByte();
 			case FLOAT: return in.readFloat();

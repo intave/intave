@@ -11,18 +11,17 @@
 
 package de.jpx3.intave.block.inside;
 
-import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
-import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.fluid.Fluid;
+import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
-import org.bukkit.Material;
 
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class v219BlockInsideCheck extends BlockInsideCheck {
 	@Override
@@ -50,7 +49,7 @@ public class v219BlockInsideCheck extends BlockInsideCheck {
 
 			if (movement.axisDependentOriginalMovement().isPresent() && actualMovement.lengthSquared() > 0.0) {
 				Motion originalMovement = movement.axisDependentOriginalMovement().get();
-				for (Direction.Axis axis : Direction.axisStepOrder(originalMovement)) {
+				for (Axis axis : Direction.axisStepOrder(originalMovement)) {
 					double partial = actualMovement.partialMotionIn(axis);
 					if (partial != 0.0) {
 						Position partialPosition = from.relative(axis.positive(), partial);
@@ -87,9 +86,9 @@ public class v219BlockInsideCheck extends BlockInsideCheck {
 			}
 			scanned.set(scannedBlocks);
 			BlockPosition blockPosition = position.toBlockPosition();
-			Material material = materialAt(user, blockPosition);
-			if (touchedWater != null && !touchedWater.get() && !isAir(material)) {
-				Fluid fluid = VolatileBlockAccess.fluidAccess(user, blockPosition);
+			BlockState state = user.blocks().stateAt(blockPosition);
+			if (touchedWater != null && !touchedWater.get() && !state.material().isAir()) {
+				Fluid fluid = user.blocks().fluidAt(blockPosition);
 				if (fluid.isOfWater()) {
 					int x = blockPosition.getX(), y = blockPosition.getY(), z = blockPosition.getZ();
 					float height = fluid.heightAt(user, x, y, z);
@@ -99,12 +98,12 @@ public class v219BlockInsideCheck extends BlockInsideCheck {
 					}
 				}
 			}
-			if (!isAir(material)
-				&& intersectsEntityInsideShape(user, environment, material, blockPosition, from, to)
+			if (!state.material().isAir()
+				&& intersectsEntityInsideShape(user, environment, state, blockPosition, from, to)
 				&& visitedBlocks.add(position.asLong())) {
 				applyBlockEffect(
 					user, environment, motion, blockPosition, from,
-					insideBlockOrTooFast(from, to, box, position), material
+					insideBlockOrTooFast(from, to, box, position), state
 				);
 			}
 			return true;

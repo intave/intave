@@ -11,18 +11,13 @@
 
 package de.jpx3.intave.check.movement.environment;
 
-import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.collision.Collision;
-import de.jpx3.intave.block.physics.BlockProperties;
-import de.jpx3.intave.block.variant.BlockVariant;
-import de.jpx3.intave.player.ItemProperties;
+import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
-import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.LivingAttributes;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
-import org.bukkit.Material;
-import org.bukkit.World;
 
 import static de.jpx3.intave.block.collision.Collision.rasterizedLiquidPresentSearch;
 import static de.jpx3.intave.share.ClientMath.clamp_float;
@@ -49,7 +44,6 @@ public final class MovementCharacteristics {
   ) {
     float blockFriction = currentBlockFriction(
       user, environment,
-      user.player().getWorld(),
       positionX,
       positionY - environment.frictionPosSubtraction(),
       positionZ
@@ -69,7 +63,6 @@ public final class MovementCharacteristics {
   public static float currentBlockFriction(
     User user,
     SimulationEnvironment environment,
-    World world,
     double blockPositionX,
     double blockPositionY,
     double blockPositionZ
@@ -80,10 +73,10 @@ public final class MovementCharacteristics {
     if (improvedSlipperiness) {
       type = environment.frictionMaterial();
     } else {
-      type = VolatileBlockAccess.typeAccess(user, world, blockPositionX, blockPositionY, blockPositionZ);
+      type = user.blocks().typeAt(blockPositionX, blockPositionY, blockPositionZ);
     }
 
-    return BlockProperties.of(type).slipperiness();
+    return type.properties(user.protocolVersion()).friction();
   }
 
   public static float computeModifiedFriction(float friction, float modifier) {
@@ -100,31 +93,8 @@ public final class MovementCharacteristics {
   }
 
   public static boolean onClimbable(User user, double positionX, double positionY, double positionZ) {
-    ProtocolMetadata protocol = user.meta().protocol();
-    Material type = VolatileBlockAccess.typeAccess(
-      user,
-      floor(positionX),
-      floor(positionY),
-      floor(positionZ)
-    );
-    if (protocol.combatUpdate() && ItemProperties.isTrapdoor(type) && canGoThroughTrapDoorOnLadder(user, positionX, positionY, positionZ)) {
-      return true;
-    }
-    return BlockProperties.of(type).climbable();
-  }
-
-  private static boolean canGoThroughTrapDoorOnLadder(User user, double positionX, double positionY, double positionZ) {
-    BlockVariant variant = VolatileBlockAccess.variantAccess(user, user.player().getWorld(), positionX, positionY, positionZ);
-    boolean isOpen = variant.propertyOf("open");
-    if (isOpen) {
-      Direction direction = variant.enumProperty(Direction.class, "facing");
-      if (VolatileBlockAccess.typeAccess(user, user.player().getWorld(), positionX, positionY - 1, positionZ) != Material.LADDER) {
-        return false;
-      }
-      BlockVariant variantBelow = VolatileBlockAccess.variantAccess(user, user.player().getWorld(), positionX, positionY - 1, positionZ);
-      Direction directionBelow = variantBelow.enumProperty(Direction.class, "facing");
-      return direction != null && direction == directionBelow;
-    }
-    return false;
+    BlockPosition position = new BlockPosition(floor(positionX), floor(positionY), floor(positionZ));
+    BlockState state = user.blocks().stateAt(position);
+    return state.block().climbable(user, state, user.blocks(), position);
   }
 }

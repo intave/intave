@@ -11,17 +11,17 @@
 
 package de.jpx3.intave.check.movement.misc;
 
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
-import de.jpx3.intave.block.physics.BlockPhysics;
-import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
-import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
@@ -33,7 +33,6 @@ import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.version.MinecraftVersion;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.jspecify.annotations.NonNull;
@@ -52,16 +51,15 @@ final class BaseSimulatorBlockSpeedFactorTest {
 	private static final Rotation ROTATION = Rotation.zero();
 	private static final Motion INPUT_MOTION = new Motion(0.8, 0.0, -0.6);
 	private static final MovementConfiguration CONFIGURATION = MovementConfiguration.blank();
-	private static final BlockCache AIR = new MockFullBlockStaticPlane();
-	private static final BlockCache HONEY = new MaterialPlaneBlockCache(49, Material.HONEY_BLOCK);
-	private static final BlockCache SOUL_SAND = new MaterialPlaneBlockCache(49, Material.SOUL_SAND);
+	private static final BlockView AIR = new MockFullBlockStaticPlane();
+	private static final BlockView HONEY = new MaterialPlaneBlockView(49, Material.HONEY_BLOCK);
+	private static final BlockView SOUL_SAND = new MaterialPlaneBlockView(49, Material.SOUL_SAND);
 	private static final Position LEGACY_SOUL_SAND_POSITION = Position.of(0.5, 49.875, 0.5);
 
 	@BeforeEach
 	void setUp() {
 		MinecraftVersion version = new MinecraftVersion("26.1.2");
 		MinecraftVersion.setCurrent(version);
-		BlockPhysics.setup(version);
 	}
 
 	@Test
@@ -159,11 +157,11 @@ final class BaseSimulatorBlockSpeedFactorTest {
 
 	private static Motion simulateAfterTickWithMovementEfficiency(
 		int protocolVersion,
-		BlockCache blockCache,
+		BlockView blockView,
 		double movementEfficiency
 	) {
 		return simulateAfterTick(
-			protocolVersion, blockCache, POSITION,
+			protocolVersion, blockView, POSITION,
 			Pose.STANDING, false, false, false,
 			movementEfficiency, 0.0D, false
 		);
@@ -182,14 +180,14 @@ final class BaseSimulatorBlockSpeedFactorTest {
 
 	private static Motion simulateAfterTick(
 		int protocolVersion,
-		BlockCache blockCache,
+		BlockView blockView,
 		Pose pose,
 		boolean gliding,
 		boolean abilityFlying,
 		boolean allowFlying
 	) {
 		return simulateAfterTick(
-			protocolVersion, blockCache, POSITION,
+			protocolVersion, blockView, POSITION,
 			pose, gliding, abilityFlying, allowFlying,
 			0.0D, 0.0D, false
 		);
@@ -197,7 +195,7 @@ final class BaseSimulatorBlockSpeedFactorTest {
 
 	private static Motion simulateAfterTick(
 		int protocolVersion,
-		BlockCache blockCache,
+		BlockView blockView,
 		Position position,
 		Pose pose,
 		boolean gliding,
@@ -205,7 +203,7 @@ final class BaseSimulatorBlockSpeedFactorTest {
 		boolean allowFlying
 	) {
 		return simulateAfterTick(
-			protocolVersion, blockCache, position,
+			protocolVersion, blockView, position,
 			pose, gliding, abilityFlying, allowFlying,
 			0.0D, 0.0D, false
 		);
@@ -213,7 +211,7 @@ final class BaseSimulatorBlockSpeedFactorTest {
 
 	private static Motion simulateAfterTick(
 		int protocolVersion,
-		BlockCache blockCache,
+		BlockView blockView,
 		Position position,
 		Pose pose,
 		boolean gliding,
@@ -241,7 +239,7 @@ final class BaseSimulatorBlockSpeedFactorTest {
 			}
 		);
 		User user = UserFactory.createTestUserFor(player, (usr, key) -> switch (key) {
-			case "blockCache" -> blockCache;
+			case "blocks" -> blockView;
 			case "protocolVersion" -> protocolVersion;
 			default -> null;
 		});
@@ -287,106 +285,19 @@ final class BaseSimulatorBlockSpeedFactorTest {
 		assertEquals(expected.motionZ, actual.motionZ, EPSILON);
 	}
 
-	private static final class MaterialPlaneBlockCache implements BlockCache {
+	private static final class MaterialPlaneBlockView implements BlockView {
 		private final int blockY;
-		private final BlockCacheEntry blockCacheEntry;
+		private final BlockState state;
 
-		private MaterialPlaneBlockCache(int blockY, Material material) {
+		private MaterialPlaneBlockView(int blockY, Material material) {
 			this.blockY = blockY;
-			this.blockCacheEntry = new BlockCacheEntry(
-				BlockShapes.emptyShape(),
-				BlockShapes.emptyShape(),
-				material,
-				0
-			);
+			this.state = Blocks.get(material).defaultBlockState();
 		}
 
 		@Override
-		public @NonNull BlockCacheEntry stateAt(int posX, int posY, int posZ) {
-			return posY == blockY ? blockCacheEntry : BlockCacheEntry.empty();
+		public @NonNull BlockState stateAt(int posX, int posY, int posZ) {
+			return posY == blockY ? state : Blocks.AIR.defaultBlockState();
 		}
 
-		@Override
-		public boolean isClientSpeculatingAt(int posX, int posY, int posZ) {
-			return false;
-		}
-
-		@Override
-		public void setClientSpeculationValue(
-			World world,
-			int posX,
-			int posY,
-			int posZ,
-			Material type,
-			int variant,
-			int sequenceNumber
-		) {
-		}
-
-		@Override
-		public void undoClientSpeculation(World world, int posX, int posY, int posZ) {
-		}
-
-		@Override
-		public void moveClientSpeculationsToOverride(World world, int requiredSequenceNumber) {
-		}
-
-		@Override
-		public boolean currentlyInOverride(int posX, int posY, int posZ) {
-			return false;
-		}
-
-		@Override
-		public void lockOverride(int posX, int posY, int posZ) {
-		}
-
-		@Override
-		public void unlockOverride(int posX, int posY, int posZ) {
-		}
-
-		@Override
-		public void invalidateOverride(int posX, int posY, int posZ) {
-		}
-
-		@Override
-		public int numOfIndexedReplacements() {
-			return 0;
-		}
-
-		@Override
-		public int numOfLocatedReplacements() {
-			return 0;
-		}
-
-		@Override
-		public void invalidateOverridesInBounds(
-			int chunkXMinPos,
-			int chunkXMaxPos,
-			int chunkZMinPos,
-			int chunkZMaxPos
-		) {
-		}
-
-		@Override
-		public boolean hasOverridesInBounds(
-			int chunkXMinPos,
-			int chunkXMaxPos,
-			int chunkZMinPos,
-			int chunkZMaxPos
-		) {
-			return false;
-		}
-
-		@Override
-		public void invalidateAll() {
-		}
-
-		@Override
-		public void invalidateCache() {
-		}
-
-		@Override
-		public void invalidateCacheAt(int posX, int posY, int posZ) {
-		}
 	}
 }

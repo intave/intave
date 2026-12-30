@@ -11,14 +11,16 @@
 
 package de.jpx3.intave.block.physics;
 
-import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
-import de.jpx3.intave.block.collision.modifier.PowderSnowCollisionModifier;
+import de.jpx3.intave.block.PowderSnowBlock;
 import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.PlaybackBlockView;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.item.EquipmentSlot;
 import de.jpx3.intave.item.ItemStack;
-import de.jpx3.intave.module.test.record.MaterialVariantStore;
+import de.jpx3.intave.module.test.record.BlockStateKey;
 import de.jpx3.intave.module.test.record.MovementRecording;
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Motion;
@@ -30,7 +32,6 @@ import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,12 +46,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class PowderSnowPhysicsTest {
   private static final BlockPosition POWDER_POSITION = BlockPosition.of(10, 20, 30);
-  private final PowderSnowPhysics physics = new PowderSnowPhysics();
 
   @BeforeEach
   void setUp() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
-    physics.setupFor(MinecraftVersion.current());
   }
 
   @Test
@@ -62,11 +61,11 @@ final class PowderSnowPhysicsTest {
     inventory.playerInventory().restoreContents(Map.of(3, boots));
     assertTrue(inventory.hasEquipped(EquipmentSlot.MAIN_HAND, boots.type()));
     Runnable equip = inventory.playerInventory().update(VER_1_21_4, 0, false, Map.of(8, boots), false, null);
-    assertFalse(PowderSnowCollisionModifier.canWalkOnPowderSnow(user));
+    assertFalse(PowderSnowBlock.canWalkOnPowderSnow(user));
     equip.run();
     inventory.setHeldItemSlot(0);
     assertFalse(inventory.hasEquipped(EquipmentSlot.MAIN_HAND, boots.type()));
-    assertTrue(PowderSnowCollisionModifier.canWalkOnPowderSnow(user));
+    assertTrue(PowderSnowBlock.canWalkOnPowderSnow(user));
   }
 
   @Test
@@ -78,8 +77,9 @@ final class PowderSnowPhysicsTest {
     MockSimulationEnvironment candidate = new MockSimulationEnvironment(user);
     candidate.setPosition(10.5D, 20.0D, 30.5D);
 
-    physics.entityInside(
-      user, candidate, POWDER_POSITION,
+    var state = user.blocks().stateAt(POWDER_POSITION);
+    state.block().entityInside(
+      state, user.blocks(), POWDER_POSITION, candidate,
       Position.of(10.5D, 20.0D, 30.5D), Motion.newEmpty(), true
     );
 
@@ -91,11 +91,12 @@ final class PowderSnowPhysicsTest {
     User user = userWithPowderSnow(VER_1_21_5);
     MockSimulationEnvironment candidate = new MockSimulationEnvironment(user);
     candidate.addFallDistance(3.0D);
+    var state = user.blocks().stateAt(POWDER_POSITION);
 
-    BlockShape shape = physics.entityInsideCollisionShape(user, candidate, POWDER_POSITION);
+    BlockShape shape = state.block().entityInsideCollisionShape(state, user.blocks(), POWDER_POSITION, candidate);
 
     assertFalse(shape.isCubic());
-    assertEquals(20.9D, shape.max(de.jpx3.intave.share.Direction.Axis.Y_AXIS), 0.000001D);
+    assertEquals(0.9D, shape.max(Axis.Y_AXIS), 0.000001D);
   }
 
   @Test
@@ -103,15 +104,16 @@ final class PowderSnowPhysicsTest {
     User user = userWithPowderSnow(VER_1_21_4);
     MockSimulationEnvironment candidate = new MockSimulationEnvironment(user);
     candidate.addFallDistance(3.0D);
+    var state = user.blocks().stateAt(POWDER_POSITION);
 
-    assertTrue(physics.entityInsideCollisionShape(user, candidate, POWDER_POSITION).isCubic());
+    assertTrue(state.block().entityInsideCollisionShape(state, user.blocks(), POWDER_POSITION, candidate).isCubic());
   }
 
   private static User userWithPowderSnow(int protocolVersion) {
     MovementRecording recording = MovementRecording.create();
-    PlaybackBlockCacheView blockCache = new PlaybackBlockCacheView(recording);
-    blockCache.updateBlocks(Map.of(
-      POWDER_POSITION, MaterialVariantStore.of(Material.POWDER_SNOW, 0)
+    PlaybackBlockView blockView = new PlaybackBlockView(recording);
+    blockView.updateBlocks(Map.of(
+      POWDER_POSITION, BlockStateKey.of(Material.POWDER_SNOW, 0)
     ));
     World world = FakeWorldFactory.createWorld(
       (methodName, arguments) -> "isChunkLoaded".equals(methodName) ? true : null
@@ -133,8 +135,8 @@ final class PowderSnowPhysicsTest {
     );
     return UserFactory.createTestUserFor(player, (user, key) -> {
       switch (key) {
-        case "blockCache":
-          return blockCache;
+        case "blocks":
+          return blockView;
         case "protocolVersion":
           return protocolVersion;
         default:

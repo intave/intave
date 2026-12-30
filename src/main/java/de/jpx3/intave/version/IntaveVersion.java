@@ -1,18 +1,25 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.version;
 
 import de.jpx3.intave.IntaveLogger;
-
-import java.util.HashMap;
-import java.util.Locale;
-import java.util.Map;
 
 public final class IntaveVersion {
   private final String version;
   private final int versionInteger;
   private final long release;
-  private final Status typeClassifier;
+  private final VersionStatus typeClassifier;
 
-  public IntaveVersion(String version, long release, Status typeClassifier) {
+  public IntaveVersion(String version, long release, VersionStatus typeClassifier) {
     this.version = version;
     this.release = release;
     this.typeClassifier = typeClassifier;
@@ -57,42 +64,11 @@ public final class IntaveVersion {
     return release;
   }
 
-  public Status typeClassifier() {
+  public VersionStatus typeClassifier() {
     return typeClassifier;
   }
 
   public boolean outdated() {
-    return typeClassifier == Status.OUTDATED;
-  }
-
-  public enum Status {
-    TEST("TEST"),
-    OUTDATED("OUTDATED"),
-    LATEST("LATEST"),
-    STABLE("STABLE"),
-    DISABLED("DISABLED"),
-    INVALID("");
-
-    private static final Map<String, Status> map = new HashMap<>();
-    private final String typeName;
-
-    static {
-      for (Status value : values()) {
-        map.put(value.typeName(), value);
-      }
-    }
-
-    public static Status fromName(String name) {
-      Status statusLookup = map.get(name.toUpperCase(Locale.ROOT));
-      return statusLookup == null ? Status.INVALID : statusLookup;
-    }
-
-    Status(String typeName) {
-      this.typeName = typeName;
-    }
-
-    public String typeName() {
-      return typeName;
-    }
+    return typeClassifier == VersionStatus.OUTDATED;
   }
 }

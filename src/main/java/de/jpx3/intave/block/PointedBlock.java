@@ -62,7 +62,7 @@ public abstract class PointedBlock extends Block {
 
 	private static BlockShape spike(BlockProperties properties, int width, int minY, int maxY) {
 		BlockShape shape = column(width, minY, maxY);
-		if (properties.offsetType() == BlockProperties.OffsetType.NONE) {
+		if (properties.offsetType() == OffsetType.NONE) {
 			return shape;
 		}
 		return new ShiftedBlockShape(shape, properties);

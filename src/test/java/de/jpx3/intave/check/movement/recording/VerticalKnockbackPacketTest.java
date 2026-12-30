@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.movement.recording;
 
-import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
+import de.jpx3.intave.block.view.PlaybackBlockView;
 import de.jpx3.intave.check.interaction.InteractionTestSupport;
 import de.jpx3.intave.module.dispatch.MovementDispatcherTestSupport;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
@@ -27,6 +27,7 @@ import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.world.PacketTerrain;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,19 +45,19 @@ final class VerticalKnockbackPacketTest {
   private static final double EPSILON = 1E-10;
   private MovementDispatcherTestSupport dispatcher;
   private MovementRecording recording;
-  private PlaybackBlockCacheView blocks;
+  private PlaybackBlockView blocks;
   private User user;
 
   @BeforeEach
   void setUp() throws Exception {
     dispatcher = new MovementDispatcherTestSupport();
     recording = MovementRecording.loadFrom(Resources.resourceFromJarOrTestBuild(RECORDING));
-    blocks = new PlaybackBlockCacheView(recording);
+    blocks = new PlaybackBlockView(recording);
     var first = recording.frames().getFirst();
     blocks.updateBlocks(first.blocks());
     Position start = first.moveTo();
     user = MovementRecordingPhysicsTests.createReplayUser(recording, blocks, start);
-    user.meta().connection().pendingClientChunkLoad(start.getBlockX() >> 4, start.getBlockZ() >> 4).run();
+    PacketTerrain.pendingChunk(user, start.getBlockX() >> 4, start.getBlockZ() >> 4).run();
 
     dispatcher.link(new InteractionTestSupport().interaction);
   }

@@ -11,16 +11,17 @@
 
 package de.jpx3.intave.check.movement.recording;
 
-import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.tick.piston.PistonMovement;
 import de.jpx3.intave.block.tick.piston.PistonTick;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.PlaybackBlockView;
 import de.jpx3.intave.check.movement.environment.PostTickSimulation;
 import de.jpx3.intave.check.movement.search.PostTickMotionType;
 import de.jpx3.intave.check.movement.search.ThreeTickSimulationSearch;
 import de.jpx3.intave.check.movement.simulator.Simulators;
-import de.jpx3.intave.module.test.record.MaterialVariantStore;
+import de.jpx3.intave.module.test.record.BlockStateKey;
 import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
@@ -30,7 +31,6 @@ import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
-import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -297,8 +297,10 @@ final class PistonTickTest {
   private static MovementMetadata player(int protocol, MinecraftVersion server, double x, double y, double z, BlockPosition... stone) {
     var recording = MovementRecording.create(protocol, server);
     recording.collisionShapes().put(Material.STONE, Map.of(0, BlockShapes.originCube()));
-    var cache = new PlaybackBlockCacheView(recording);
-    for (BlockPosition pos : stone) cache.updateBlocks(Map.of(pos, MaterialVariantStore.of(Material.STONE, 0)));
+    var cache = new PlaybackBlockView(recording);
+    for (BlockPosition pos : stone) {
+      cache.updateBlocks(Map.of(pos, BlockStateKey.of(Material.STONE, 0)));
+    }
     return MovementRecordingPhysicsTests.createReplayUser(recording, cache, new Position(x, y, z)).meta().movement();
   }
 }

@@ -13,17 +13,14 @@ package de.jpx3.intave.world.permission;
 
 import ac.intave.access.event.IntaveBucketActionPermissionEvent.BucketAction;
 import de.jpx3.intave.IntaveControl;
+import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserRepository;
 import org.bukkit.ChatColor;
-import org.bukkit.Material;
-import org.bukkit.World;
-import org.bukkit.block.Block;
-import org.bukkit.block.BlockFace;
-import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemStack;
 
 public final class WorldPermission {
   private static BlockPlacePermissionCheck blockPlacePermissionCheck;
@@ -37,36 +34,26 @@ public final class WorldPermission {
     bucketActionPermissionCheck = resolver;
   }
 
-  public static boolean blockPlacePermission(
-    Player player, World world, boolean mainHand, int blockX, int blockY, int blockZ, int enumDirection, Material type, int variant
-  ) {
+  public static boolean blockPlacePermission(User user, boolean mainHand, BlockPosition position, Direction face, BlockState state) {
     if (IntaveControl.DISALLOW_ALL_BLOCK_PLACEMENTS) {
       return false;
     }
-    boolean permission = blockPlacePermissionCheck.hasPermission(player, world, mainHand, blockX, blockY, blockZ, enumDirection, type, variant);
+    boolean permission = blockPlacePermissionCheck.hasPermission(user, mainHand, position, face, state);
     if (IntaveControl.DEBUG_PLACE_AND_BREAK_PERMISSIONS) {
-      User user = UserRepository.userOf(player);
-      String position = MathHelper.formatPosition(blockX, blockY, blockZ);
-      user.sendMessage(ChatColor.GRAY + "Place of " + position + " is " + (permission ? "allowed" : "denied"));
+      user.sendMessage(ChatColor.GRAY + "Place of " + MathHelper.formatPosition(position) + " is " + (permission ? "allowed" : "denied"));
     }
     return permission;
   }
 
-  public static boolean blockBreakPermission(
-    Player player, Block block
-  ) {
-    boolean permission = blockBreakPermissionCheck.hasPermission(player, block);
+  public static boolean blockBreakPermission(User user, BlockPosition position) {
+    boolean permission = blockBreakPermissionCheck.hasPermission(user, position);
     if (IntaveControl.DEBUG_PLACE_AND_BREAK_PERMISSIONS) {
-      User user = UserRepository.userOf(player);
-      String position = MathHelper.formatPosition(block.getX(), block.getY(), block.getZ());
-      user.sendMessage(ChatColor.GRAY + "Break of " + position + " is " + (permission ? "allowed" : "denied"));
+      user.sendMessage(ChatColor.GRAY + "Break of " + MathHelper.formatPosition(position) + " is " + (permission ? "allowed" : "denied"));
     }
     return permission;
   }
 
-  public static boolean bucketActionPermission(
-    Player player, BucketAction bucketAction, Block blockClicked, BlockFace blockFace, Material bucket, ItemStack itemInHand
-  ) {
-    return bucketActionPermissionCheck.hasPermission(player, bucketAction, blockClicked, blockFace, bucket, itemInHand);
+  public static boolean bucketActionPermission(User user, BucketAction action, BlockPosition clicked, Material bucket) {
+    return bucketActionPermissionCheck.hasPermission(user, action, clicked, bucket);
   }
 }

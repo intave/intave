@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.module.test.record;
 
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.module.test.record.action.ReceiveVelocity;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.version.MinecraftVersion;
@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class MovementRecordingVelocityTest {
-	private final MockFullBlockStaticPlane blockCache = new MockFullBlockStaticPlane();
+	private final MockFullBlockStaticPlane blockView = new MockFullBlockStaticPlane();
 
 	@BeforeEach
 	void setServerVersion() {
@@ -92,7 +92,7 @@ final class MovementRecordingVelocityTest {
 			Input.none(),
 			new Position(x, 64, 0),
 			Rotation.zero(),
-			blockCache,
+			blockView,
 			Collections.emptyMap(),
 			false,
 			null

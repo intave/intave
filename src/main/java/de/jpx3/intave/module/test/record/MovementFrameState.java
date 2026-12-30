@@ -13,8 +13,9 @@ package de.jpx3.intave.module.test.record;
 
 import com.viaversion.nbt.tag.CompoundTag;
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.environment.MoveMetric;
-import de.jpx3.intave.check.movement.simulator.BoatSimulator;
+import de.jpx3.intave.check.movement.simulator.BoatStatus;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.codec.smart.SmartCodecBuilder;
@@ -29,20 +30,18 @@ import de.jpx3.intave.module.tracker.entity.MountInterpolation;
 import de.jpx3.intave.module.tracker.entity.Mountable;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.effect.Effect;
+import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
-import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.version.MinecraftVersions;
-import de.jpx3.intave.version.ServerProtocolVersion;
 import io.netty.buffer.ByteBuf;
 import org.bukkit.Bukkit;
-import org.bukkit.Material;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -71,8 +70,8 @@ public final class MovementFrameState {
 			.field("activeFireworkRockets", ByteBufStreamCodecs.INTEGER, () -> 0)
 			.field("vehicle", NULLABLE_ENTITY_CODEC, () -> null)
 			.field("tracedEntities", ENTITY_LIST_CODEC, LinkedList::new)
-			.field("boatStatus", ByteBufStreamCodecs.STRING, () -> BoatSimulator.Status.ON_LAND.name())
-			.field("previousBoatStatus", ByteBufStreamCodecs.STRING, () -> BoatSimulator.Status.ON_LAND.name())
+			.field("boatStatus", ByteBufStreamCodecs.STRING, () -> BoatStatus.ON_LAND.name())
+			.field("previousBoatStatus", ByteBufStreamCodecs.STRING, () -> BoatStatus.ON_LAND.name())
 			.field("boatGlide", ByteBufStreamCodecs.FLOAT, () -> 0.0F)
 			.field("boatWaterLevel", ByteBufStreamCodecs.DOUBLE, () -> 0.0D)
 			.field("vehicleInterpolation", MountInterpolation.STREAM_CODEC.nullable(ByteBufStreamCodecs.BOOLEAN), () -> null)
@@ -85,7 +84,7 @@ public final class MovementFrameState {
 	private static final MovementFrameState EMPTY = new MovementFrameState(
 		AbilityState.empty(), EffectState.empty(), InventoryState.empty(),
 		1, 0, null, Collections.emptyList(),
-		BoatSimulator.Status.ON_LAND.name(), BoatSimulator.Status.ON_LAND.name(),
+		BoatStatus.ON_LAND.name(), BoatStatus.ON_LAND.name(),
 		0.0F, 0.0D, 0, 100, 100, false
 	);
 
@@ -229,11 +228,11 @@ public final class MovementFrameState {
 		}
 	}
 
-	private static BoatSimulator.Status statusOf(String value) {
+	private static BoatStatus statusOf(String value) {
 		try {
-			return BoatSimulator.Status.valueOf(value);
+			return BoatStatus.valueOf(value);
 		} catch (IllegalArgumentException ignored) {
-			return BoatSimulator.Status.ON_LAND;
+			return BoatStatus.ON_LAND;
 		}
 	}
 
@@ -561,10 +560,10 @@ public final class MovementFrameState {
 				.field("pastHandActiveTicks", ByteBufStreamCodecs.INTEGER, state -> state.pastHandActiveTicks, 100)
 				.field("pastItemUsageTransition", ByteBufStreamCodecs.INTEGER, state -> state.pastItemUsageTransition, 0)
 				.field("inventoryOpen", ByteBufStreamCodecs.BOOLEAN, state -> state.inventoryOpen, false)
-				.field("activeItemType", ByteBufStreamCodecs.MATERIAL, state -> state.activeItemType, Material.AIR)
+				.field("activeItemType", Material.STREAM_CODEC, state -> state.activeItemType, Material.AIR)
 				.field("foodItem", ByteBufStreamCodecs.BOOLEAN, state -> state.foodItem, false)
 				.field("releaseItemNextTick", ByteBufStreamCodecs.BOOLEAN, state -> state.releaseItemNextTick, false)
-				.field("releaseItemType", ByteBufStreamCodecs.MATERIAL, state -> state.releaseItemType, Material.AIR)
+				.field("releaseItemType", Material.STREAM_CODEC, state -> state.releaseItemType, Material.AIR)
 				.field("activatedItemThisTick", ByteBufStreamCodecs.BOOLEAN, state -> state.activatedItemThisTick, false)
 				.field("deactivatedItemThisTick", ByteBufStreamCodecs.BOOLEAN, state -> state.deactivatedItemThisTick, false)
 				.field("activeHand", NULLABLE_HAND_CODEC, state -> state.activeHand, (PlayerHand) null)
@@ -817,7 +816,7 @@ public final class MovementFrameState {
 			ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.STRING, ByteBufStreamCodecs.INTEGER);
 		public static final StreamCodec<ByteBuf, ByteBuf, ItemState> STREAM_CODEC =
 			ByteBufStreamCodecs.smartReflectionCodecBuilder(ItemState.class)
-				.field("material", ByteBufStreamCodecs.MATERIAL)
+				.field("material", Material.STREAM_CODEC)
 				.field("amount", ByteBufStreamCodecs.INTEGER)
 				.field("durability", ByteBufStreamCodecs.INTEGER, () -> 0)
 				.field("enchantments", ENCHANTMENTS_CODEC, HashMap::new)
@@ -836,7 +835,7 @@ public final class MovementFrameState {
 		}
 
 		static @Nullable ItemState capture(@Nullable ItemStack item) {
-			if (item == null || item.getAmount() <= 0 || item.getType() == Material.AIR) {
+			if (item == null || item.getAmount() <= 0 || Material.fromBukkit(item.getType()) == Material.AIR) {
 				return null;
 			}
 			Map<String, Integer> enchantments = new HashMap<>();
@@ -844,7 +843,7 @@ public final class MovementFrameState {
 				Enchantment type = enchantment.getKey();
 				enchantments.put(type.getName(), enchantment.getValue());
 			}
-			return new ItemState(item.getType(), item.getAmount(), item.getDurability(), enchantments);
+			return new ItemState(Material.fromBukkit(item.getType()), item.getAmount(), item.getDurability(), enchantments);
 		}
 
 		// Older recordings store Bukkit names rather than wire stacks.
@@ -853,11 +852,7 @@ public final class MovementFrameState {
 			MinecraftKey key = MinecraftKey.withDefaultNamespace(state.material.name().toLowerCase(Locale.ROOT));
 			ItemRegistry clientItems = ItemRegistry.forProtocol(protocol);
 			if (clientItems.idOf(key) < 0) {
-				// Pre-flattening Bukkit names such as WOOD_SWORD can replay as LEGACY_WOOD_SWORD.
-				if (!MinecraftVersions.VER1_13_0.below() || !(state.material.name().startsWith("LEGACY_")
-					|| Material.getMaterial("LEGACY_AIR") == null)) return null;
-				key = ItemRegistry.forProtocol(ServerProtocolVersion.current()).keyById(state.material.getId());
-				if (key == null || clientItems.idOf(key) < 0) return null;
+				return null;
 			}
 			de.jpx3.intave.item.ItemStack item = new de.jpx3.intave.item.ItemStack(key, state.amount, protocol);
 			if (!state.enchantments.isEmpty()) {
@@ -884,12 +879,16 @@ public final class MovementFrameState {
 
 		ItemStack toItemStack() {
 			int itemAmount = Math.max(1, amount);
+			org.bukkit.Material type = org.bukkit.Material.getMaterial(material.name());
+			if (type == null) {
+				return null;
+			}
 			if (Bukkit.getServer() == null) {
-				ItemStack item = new ItemStack(Material.AIR, itemAmount);
-				item.setType(material);
+				ItemStack item = new ItemStack(org.bukkit.Material.AIR, itemAmount);
+				item.setType(type);
 				return item;
 			}
-			ItemStack item = new ItemStack(material, itemAmount);
+			ItemStack item = new ItemStack(type, itemAmount);
 			if (durability != 0) {
 				item.setDurability((short) durability);
 			}

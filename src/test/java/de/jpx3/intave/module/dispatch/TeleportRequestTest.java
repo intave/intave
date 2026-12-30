@@ -31,7 +31,7 @@ class TeleportRequestTest {
   @Test
   void legacyAbsoluteRequestKeepsMotionForTrackingAndSending() {
     Teleport teleport = request(false, EnumSet.of(Relative.X, Relative.Y, Relative.Z));
-    assertEquals(Teleport.LegacyMotionPacket.ENTITY_VELOCITY, teleport.legacyMotionPacket());
+    assertEquals(LegacyMotionPacket.ENTITY_VELOCITY, teleport.legacyMotionPacket());
     assertEquals(987 / 8000.0D, teleport.change().motion().motionY());
     assertFalse(teleport.relativeSet().contains(Relative.DELTA_Y));
     assertEquals(OptionalInt.of(-12), teleport.id());
@@ -42,7 +42,7 @@ class TeleportRequestTest {
   @Test
   void legacyAdditiveRequestRetainsExplosionAndPostTeleportMotionSemantics() {
     Teleport teleport = request(false, EnumSet.of(Relative.Y, Relative.DELTA_Y));
-    assertEquals(Teleport.LegacyMotionPacket.EXPLOSION, teleport.legacyMotionPacket());
+    assertEquals(LegacyMotionPacket.EXPLOSION, teleport.legacyMotionPacket());
     assertEquals((double) (float) 0.123456789, teleport.change().motion().motionY());
     assertTrue(teleport.relativeSet().contains(Relative.DELTA_Y));
   }
@@ -50,7 +50,7 @@ class TeleportRequestTest {
   @Test
   void nativeRequestNeedsNoCompanionAndPreservesDoublePrecision() {
     Teleport teleport = request(true, EnumSet.of(Relative.DELTA_Y));
-    assertEquals(Teleport.LegacyMotionPacket.NONE, teleport.legacyMotionPacket());
+    assertEquals(LegacyMotionPacket.NONE, teleport.legacyMotionPacket());
     assertEquals(0.123456789, teleport.change().motion().motionY());
     assertTrue(teleport.relativeSet().contains(Relative.DELTA_Y));
   }

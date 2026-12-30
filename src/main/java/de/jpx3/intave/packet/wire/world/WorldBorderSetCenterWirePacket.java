@@ -13,7 +13,6 @@ package de.jpx3.intave.packet.wire.world;
 
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.immutable.WorldBorderSetCenterPacket;
-import de.jpx3.intave.packet.wire.world.WorldBorderWirePacket.Action;
 import de.jpx3.intave.share.Position;
 import io.netty.buffer.ByteBuf;
 
@@ -32,7 +31,7 @@ public final class WorldBorderSetCenterWirePacket extends AbstractWorldBorderWir
 			});
 
 	public WorldBorderSetCenterWirePacket() {
-		action = Action.SET_CENTER;
+		action = WorldBorderAction.SET_CENTER;
 	}
 
 	public WorldBorderSetCenterWirePacket(Position center) {
@@ -46,9 +45,10 @@ public final class WorldBorderSetCenterWirePacket extends AbstractWorldBorderWir
 	}
 
 	@Override
-	public void setAction(Action value) {
+	public void setAction(WorldBorderAction value) {
 		markMutated();
-		if (Objects.requireNonNull(value, "action") != Action.SET_CENTER)
+		if (Objects.requireNonNull(value, "action") != WorldBorderAction.SET_CENTER) {
 			throw new IllegalArgumentException("Action is fixed for SET_BORDER_CENTER");
+		}
 	}
 }

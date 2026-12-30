@@ -11,16 +11,14 @@
 
 package de.jpx3.intave.block.inside;
 
-import de.jpx3.intave.block.access.VolatileBlockAccess;
-import de.jpx3.intave.block.physics.BlockPhysics;
 import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
-import org.bukkit.Material;
 
 import java.util.List;
 
@@ -45,13 +43,13 @@ public abstract class BlockInsideCheck {
 		Position movementFrom,
 		boolean insideBlockOrTooFast
 	) {
-		Material material = VolatileBlockAccess.typeAccess(user, blockPosition);
-		if (isAir(material)) {
+		BlockState state = user.blocks().stateAt(blockPosition);
+		if (state.material().isAir()) {
 			return;
 		}
 		applyBlockEffect(
 			user, environment, motion, blockPosition,
-			movementFrom, insideBlockOrTooFast, material
+			movementFrom, insideBlockOrTooFast, state
 		);
 	}
 
@@ -62,10 +60,10 @@ public abstract class BlockInsideCheck {
 		BlockPosition blockPosition,
 		Position movementFrom,
 		boolean insideBlockOrTooFast,
-		Material material
+		BlockState state
 	) {
-		Motion newMotion = BlockPhysics.entityInside(
-			user, material, environment, blockPosition,
+		Motion newMotion = state.block().entityInside(
+			state, user.blocks(), blockPosition, environment,
 			movementFrom, motion, insideBlockOrTooFast
 		);
 		if (newMotion != null) {
@@ -73,21 +71,16 @@ public abstract class BlockInsideCheck {
 		}
 	}
 
-	protected final Material materialAt(User user, BlockPosition position) {
-		return VolatileBlockAccess.typeAccess(user, position);
-	}
-
 	protected final boolean intersectsEntityInsideShape(
 		User user,
 		SimulationEnvironment environment,
-		Material material,
+		BlockState state,
 		BlockPosition blockPosition,
 		Position from,
 		Position to
 	) {
-		BlockShape shape = BlockPhysics.entityInsideCollisionShape(
-			user, material, environment, blockPosition
-		);
+		BlockShape shape = state.block().entityInsideCollisionShape(state, user.blocks(), blockPosition, environment)
+			.toWorldSpace(blockPosition);
 		return intersectsEntityInsideShape(user, environment, from, to, shape);
 	}
 
@@ -103,12 +96,5 @@ public abstract class BlockInsideCheck {
 		}
 		BoundingBox fromBox = BoundingBox.fromPosition(user, environment, from);
 		return fromBox.collidedAlongVector(to.subtractToMotion(from), shape);
-	}
-
-	protected static boolean isAir(Material material) {
-		String materialName = material.name();
-		return material == Material.AIR
-			|| materialName.equals("CAVE_AIR")
-			|| materialName.equals("VOID_AIR");
 	}
 }

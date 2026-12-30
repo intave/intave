@@ -14,18 +14,22 @@ package de.jpx3.intave.module.nayoro;
 import ac.intave.samples.share.Block;
 import ac.intave.samples.share.BlockUpdate;
 import ac.intave.samples.share.ItemCategory;
-import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.codec.JsonStreamCodecs;
 import de.jpx3.intave.item.ItemEnchantments;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.share.*;
-import org.bukkit.Material;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
+import de.jpx3.intave.world.PacketTerrain;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.Proxy;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -36,6 +40,9 @@ import static de.jpx3.intave.share.ClientMath.floor;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class SampleTypesTest {
+  private static final BlockState AIR = Blocks.AIR.defaultBlockState();
+  private static final BlockState STONE = Blocks.get(Material.STONE).defaultBlockState();
+
   @Test
   void convertsInternalHandsAtTheSamplesBoundary() {
     assertEquals(ac.intave.samples.share.Hand.MAIN_HAND, SampleTypes.hand(PlayerHand.MAIN_HAND));
@@ -48,7 +55,7 @@ final class SampleTypesTest {
     var codec = Inventory.Item.JSON_CODEC;
     var legacy = JsonStreamCodecs.decodeFromString(codec, "{\"type\":\"BOW\",\"amount\":1}");
     assertNull(legacy.durabilityFraction());
-    var worn = new Inventory.Item("BOW", 1, Inventory.ItemCategory.BOW, false, 1, 1, 0.0F);
+    var worn = new Inventory.Item("BOW", 1, InventoryItemCategory.BOW, false, 1, 1, 0.0F);
     String json = JsonStreamCodecs.encodeToString(codec, worn);
     assertEquals(0.0F, JsonStreamCodecs.decodeFromString(codec, json).durabilityFraction());
   }
@@ -81,10 +88,11 @@ final class SampleTypesTest {
   }
 
   @Test
-  void blockIncludesNamePropertiesAndNormalizedCollisionShape() throws Exception {
-    BlockCacheEntry state = blockState("north");
+  void blockIncludesNamePropertiesAndNormalizedCollisionShape() {
+    BlockState state = blockState("north");
+    BlockShape collision = BoundingBox.fromBounds(10.25, 64.0, 20.5, 10.75, 65.0, 21.0);
 
-    Block converted = SampleTypes.block(state, 10, 64, 20);
+    Block converted = SampleTypes.block(state, collision, 10, 64, 20);
 
     assertEquals("OAK_STAIRS", converted.name());
     assertEquals("north", converted.properties().get("facing"));
@@ -100,18 +108,18 @@ final class SampleTypesTest {
     int blockX = floor(10.0D - NEARBY_BLOCK_RADIUS);
     int blockY = floor(64.0D - NEARBY_BLOCK_RADIUS);
     int blockZ = floor(20.0D - NEARBY_BLOCK_RADIUS);
-    AtomicReference<BlockCacheEntry> state = new AtomicReference<>(BlockCacheEntry.stone());
-    BlockCache blockCache = mutableBlockCacheAt(blockX, blockY, blockZ, state);
+    AtomicReference<BlockState> state = new AtomicReference<>(STONE);
+    BlockView blockView = mutableBlockCacheAt(blockX, blockY, blockZ, state);
     NearbyBlockTracker tracker = new NearbyBlockTracker();
     BoundingBox playerBox = BoundingBox.fromBounds(
       10.0, 64.0, 20.0,
       10.6, 65.8, 20.6
     );
 
-    List<BlockUpdate> initial = dirtyNearbyBlocks(tracker, blockCache, playerBox);
-    List<BlockUpdate> unchanged = dirtyNearbyBlocks(tracker, blockCache, playerBox);
-    state.set(BlockCacheEntry.empty());
-    List<BlockUpdate> removed = dirtyNearbyBlocks(tracker, blockCache, playerBox);
+    List<BlockUpdate> initial = dirtyNearbyBlocks(tracker, blockView, playerBox);
+    List<BlockUpdate> unchanged = dirtyNearbyBlocks(tracker, blockView, playerBox);
+    state.set(AIR);
+    List<BlockUpdate> removed = dirtyNearbyBlocks(tracker, blockView, playerBox);
 
     assertEquals(1, initial.size());
     assertEquals("STONE", initial.getFirst().block().name());
@@ -130,12 +138,12 @@ final class SampleTypesTest {
     Position start = new Position(0.5, 64, 0.5);
     Position moved = new Position(1.5, 64, 0.5);
     BlockPosition target = new BlockPosition(0, 64, 0);
-    AtomicReference<BlockCache.Region> watched = new AtomicReference<>();
-    AtomicReference<BlockCacheEntry> state = new AtomicReference<>(BlockCacheEntry.stone());
+    AtomicReference<BlockView.Region> watched = new AtomicReference<>();
+    AtomicReference<BlockState> state = new AtomicReference<>(STONE);
     List<BlockPosition> reads = new ArrayList<>();
-    BlockCache cache = trackingCache(watched, pos -> {
+    BlockView cache = trackingCache(watched, pos -> {
       reads.add(pos);
-      return pos.equals(target) ? state.get() : BlockCacheEntry.empty();
+      return pos.equals(target) ? state.get() : AIR;
     });
 
     assertEquals(1, sampleAt(tracker, cache, start).size());
@@ -148,7 +156,7 @@ final class SampleTypesTest {
     assertTrue(reads.stream().allMatch(pos -> pos.getX() == 3));
     reads.clear();
 
-    state.set(BlockCacheEntry.empty());
+    state.set(AIR);
     watched.set(null);
     List<BlockUpdate> changed = sampleAt(tracker, cache, moved);
     assertEquals(volume, reads.size());
@@ -156,8 +164,8 @@ final class SampleTypesTest {
     assertSame(Block.AIR, changed.getFirst().block());
     assertTrue(containsUpdateAt(changed, target));
 
-    BlockCache replacement = trackingCache(new AtomicReference<>(), pos -> pos.equals(target)
-      ? BlockCacheEntry.stone() : BlockCacheEntry.empty());
+    BlockView replacement = trackingCache(new AtomicReference<>(), pos -> pos.equals(target)
+      ? STONE : AIR);
     assertEquals(1, sampleAt(tracker, replacement, moved).size());
   }
 
@@ -165,12 +173,12 @@ final class SampleTypesTest {
   void trackedAndFullScansEmitIdenticalUpdatesAcrossTurnsAndEvictions() {
     NearbyBlockTracker full = new NearbyBlockTracker();
     NearbyBlockTracker tracked = new NearbyBlockTracker();
-    AtomicReference<BlockCache.Region> watched = new AtomicReference<>();
+    AtomicReference<BlockView.Region> watched = new AtomicReference<>();
     Set<BlockPosition> air = new HashSet<>();
-    Function<BlockPosition, BlockCacheEntry> states = pos ->
-      air.contains(pos) ? BlockCacheEntry.empty() : BlockCacheEntry.stone();
-    BlockCache baseline = blockCache(states);
-    BlockCache optimized = trackingCache(watched, states);
+    Function<BlockPosition, BlockState> states = pos ->
+      air.contains(pos) ? AIR : STONE;
+    BlockView baseline = blockView(states);
+    BlockView optimized = trackingCache(watched, states);
     for (int tick = 0; tick < 500; tick++) {
       int x = tick <= 250 ? tick : 500 - tick;
       Position position = new Position(x + 0.5, 64, 0.5);
@@ -190,16 +198,16 @@ final class SampleTypesTest {
   @Test
   void invalidationDuringScanCannotHideAChangedBlock() {
     NearbyBlockTracker tracker = new NearbyBlockTracker();
-    AtomicReference<BlockCache.Region> watched = new AtomicReference<>();
+    AtomicReference<BlockView.Region> watched = new AtomicReference<>();
     AtomicInteger reads = new AtomicInteger();
     Position position = new Position(0.5, 64, 0.5);
     BlockPosition first = new BlockPosition(-2, 62, -2);
-    BlockCache cache = trackingCache(watched, pos -> {
+    BlockView cache = trackingCache(watched, pos -> {
       if (pos.equals(first) && reads.getAndIncrement() == 0) {
         watched.set(null);
-        return BlockCacheEntry.stone();
+        return STONE;
       }
-      return BlockCacheEntry.empty();
+      return AIR;
     });
     assertEquals(1, sampleAt(tracker, cache, position).size());
     assertSame(Block.AIR, sampleAt(tracker, cache, position).getFirst().block());
@@ -208,9 +216,9 @@ final class SampleTypesTest {
   @Test
   void stationarySamplingOnlyScansNormalSurroundings() {
     AtomicInteger accesses = new AtomicInteger();
-    BlockCache blockCache = blockCache(position -> {
+    BlockView blockView = blockView(position -> {
       accesses.incrementAndGet();
-      return BlockCacheEntry.empty();
+      return AIR;
     });
     BoundingBox playerBox = BoundingBox.fromBounds(
       10.0, 64.0, 20.0,
@@ -218,26 +226,24 @@ final class SampleTypesTest {
     );
 
     NearbyBlockTracker tracker = new NearbyBlockTracker();
-    dirtyNearbyBlocks(tracker, blockCache, playerBox);
+    dirtyNearbyBlocks(tracker, blockView, playerBox);
     accesses.set(0);
-    List<BlockUpdate> firstUnchanged = dirtyNearbyBlocks(tracker, blockCache, playerBox);
+    List<BlockUpdate> firstUnchanged = dirtyNearbyBlocks(tracker, blockView, playerBox);
 
     int normalScanSize = scanVolume(playerBox, RawVector3d.ZERO, 0.0D);
     assertEquals(normalScanSize, accesses.get());
-    assertSame(firstUnchanged, dirtyNearbyBlocks(tracker, blockCache, playerBox),
+    assertSame(firstUnchanged, dirtyNearbyBlocks(tracker, blockView, playerBox),
       "unchanged scans should reuse the empty result");
     assertEquals(2 * normalScanSize, accesses.get());
   }
 
   @Test
   void recordedBlocksStayStrictlyBoundedDuringLongDistanceTravel() {
-    BlockCacheEntry glass = new BlockCacheEntry(
-      BlockShapes.originCube(), BlockShapes.originCube(), Material.GLASS, 0
-    );
+    BlockState glass = Blocks.get(Material.GLASS).defaultBlockState();
     NearbyBlockTracker tracker = new NearbyBlockTracker();
     AtomicInteger peakRecordedBlocks = new AtomicInteger();
-    Map<BlockPosition, BlockCacheEntry> overrides = new HashMap<>();
-    BlockCache blockCache = blockCache(position -> {
+    Map<BlockPosition, BlockState> overrides = new HashMap<>();
+    BlockView blockView = blockView(position -> {
       // Measure during scans as well as between ticks to catch temporary overshoots.
       peakRecordedBlocks.accumulateAndGet(tracker.recordedBlockCount(), Math::max);
       return overrides.getOrDefault(position, glass);
@@ -245,45 +251,93 @@ final class SampleTypesTest {
     Position playerPosition = null;
     for (int step = 0; step < 100; step++) {
       playerPosition = new Position(step * 32.0D + 0.5D, 64.0D, 0.5D);
-      assertFalse(sampleAt(tracker, blockCache, playerPosition).isEmpty());
+      assertFalse(sampleAt(tracker, blockView, playerPosition).isEmpty());
       assertTrue(tracker.recordedBlockCount() <= 10_000);
-      assertTrue(sampleAt(tracker, blockCache, playerPosition).isEmpty(),
+      assertTrue(sampleAt(tracker, blockView, playerPosition).isEmpty(),
         "eviction must keep the newest area available for unchanged scans");
     }
     assertEquals(10_000, tracker.recordedBlockCount());
     assertEquals(10_000, peakRecordedBlocks.get());
 
     BlockPosition changed = new BlockPosition(99 * 32, 64, 0);
-    overrides.put(changed, BlockCacheEntry.stone());
-    assertEquals(1, sampleAt(tracker, blockCache, playerPosition).size());
+    overrides.put(changed, STONE);
+    assertEquals(1, sampleAt(tracker, blockView, playerPosition).size());
     assertEquals(10_000, tracker.recordedBlockCount(), "replacing an entry must not evict another");
-    overrides.put(changed, BlockCacheEntry.empty());
-    List<BlockUpdate> removed = sampleAt(tracker, blockCache, playerPosition);
+    overrides.put(changed, AIR);
+    List<BlockUpdate> removed = sampleAt(tracker, blockView, playerPosition);
     assertEquals(1, removed.size());
     assertSame(Block.AIR, removed.getFirst().block());
     assertEquals(9_999, tracker.recordedBlockCount());
 
-    assertFalse(sampleAt(tracker, blockCache, new Position(0.5D, 64.0D, 0.5D)).isEmpty(),
+    assertFalse(sampleAt(tracker, blockView, new Position(0.5D, 64.0D, 0.5D)).isEmpty(),
       "evicted positions must be recorded again when revisited");
     assertEquals(10_000, tracker.recordedBlockCount());
   }
 
   @Test
-  void propertyOnlyChangesAreDirty() throws Exception {
+  void legacyFenceChangesAreDirtyEvenWhenOnlyTheNeighborReceivesAPacket() {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
+    var user = PacketTerrain.client(ProtocolVersions.VER_1_8);
+    var fence = new BlockPosition(-1, 64, 0);
+    PacketTerrain.put(user, fence, Material.OAK_FENCE);
+    BlockState initial = user.blocks().stateAt(fence);
+    BoundingBox playerBox = BoundingBox.fromBounds(-0.9, 64, 0.2, -0.3, 65.8, 0.8);
+    var tracker = new NearbyBlockTracker();
+    assertTrue(containsUpdateAt(dirtyNearbyBlocks(tracker, user.blocks(), playerBox), fence));
+    assertTrue(dirtyNearbyBlocks(tracker, user.blocks(), playerBox).isEmpty());
+
+    PacketTerrain.put(user, fence.east(), Material.STONE);
+    var updates = dirtyNearbyBlocks(tracker, user.blocks(), playerBox);
+    assertSame(initial, user.blocks().stateAt(fence));
+    assertTrue(containsUpdateAt(updates, fence));
+    assertTrue(containsUpdateAt(updates, fence.east()));
+    assertTrue(dirtyNearbyBlocks(tracker, user.blocks(), playerBox).isEmpty());
+  }
+
+  @Test
+  void sneakingOnScaffoldingUpdatesCollisionWithoutATerrainChange() {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
+    var user = PacketTerrain.client(Blocks.LATEST_PROTOCOL);
+    var scaffold = new BlockPosition(0, 64, 0);
+    PacketTerrain.put(user, scaffold, Material.SCAFFOLDING);
+    long revision = user.world().terrainRevision();
+    var movement = user.meta().movement();
+    movement.setPosition(0.5, 65, 0.5);
+    BoundingBox playerBox = playerBoxAt(movement.position());
+    var tracker = new NearbyBlockTracker();
+    var first = dirtyNearbyBlocks(tracker, user.blocks(), playerBox);
+    assertFalse(first.getFirst().block().boundingBoxes().isEmpty());
+    assertTrue(dirtyNearbyBlocks(tracker, user.blocks(), playerBox).isEmpty());
+
+    movement.setSneaking(true);
+    var crouched = dirtyNearbyBlocks(tracker, user.blocks(), playerBox);
+    assertEquals(1, crouched.size());
+    assertTrue(containsUpdateAt(crouched, scaffold));
+    assertEquals("SCAFFOLDING", crouched.getFirst().block().name());
+    assertTrue(crouched.getFirst().block().boundingBoxes().isEmpty());
+    assertTrue(dirtyNearbyBlocks(tracker, user.blocks(), playerBox).isEmpty());
+
+    movement.setSneaking(false);
+    assertEquals(first, dirtyNearbyBlocks(tracker, user.blocks(), playerBox));
+    assertEquals(revision, user.world().terrainRevision());
+  }
+
+  @Test
+  void propertyOnlyChangesAreDirty() {
     int blockX = 10;
     int blockY = 64;
     int blockZ = 20;
-    AtomicReference<BlockCacheEntry> state = new AtomicReference<>(blockState("north"));
-    BlockCache blockCache = mutableBlockCacheAt(blockX, blockY, blockZ, state);
+    AtomicReference<BlockState> state = new AtomicReference<>(blockState("north"));
+    BlockView blockView = mutableBlockCacheAt(blockX, blockY, blockZ, state);
     NearbyBlockTracker tracker = new NearbyBlockTracker();
     BoundingBox playerBox = BoundingBox.fromBounds(
       10.0, 64.0, 20.0,
       10.6, 65.8, 20.6
     );
 
-    dirtyNearbyBlocks(tracker, blockCache, playerBox);
+    dirtyNearbyBlocks(tracker, blockView, playerBox);
     state.set(blockState("south"));
-    List<BlockUpdate> updates = dirtyNearbyBlocks(tracker, blockCache, playerBox);
+    List<BlockUpdate> updates = dirtyNearbyBlocks(tracker, blockView, playerBox);
 
     assertEquals(1, updates.size());
     assertEquals("south", updates.getFirst().block().properties().get("facing"));
@@ -292,16 +346,16 @@ final class SampleTypesTest {
   @Test
   void emptyScansDoNotRetainAirBlocks() {
     NearbyBlockTracker tracker = new NearbyBlockTracker();
-    BlockCache blockCache = mutableBlockCacheAt(
+    BlockView blockView = mutableBlockCacheAt(
       Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE,
-      new AtomicReference<>(BlockCacheEntry.empty())
+      new AtomicReference<>(AIR)
     );
     BoundingBox playerBox = BoundingBox.fromBounds(
       10.0, 64.0, 20.0,
       10.6, 65.8, 20.6
     );
 
-    List<BlockUpdate> updates = dirtyNearbyBlocks(tracker, blockCache, playerBox);
+    List<BlockUpdate> updates = dirtyNearbyBlocks(tracker, blockView, playerBox);
 
     assertTrue(updates.isEmpty());
     assertEquals(0, tracker.recordedBlockCount());
@@ -325,8 +379,8 @@ final class SampleTypesTest {
     );
     for (int i = 0; i < directions.length; i++) {
       Set<BlockPosition> blocks = Set.of(nearby, targets[i], targets[i ^ 1]);
-      BlockCache cache = blockCache(blockPosition ->
-        blocks.contains(blockPosition) ? BlockCacheEntry.stone() : BlockCacheEntry.empty()
+      BlockView cache = blockView(blockPosition ->
+        blocks.contains(blockPosition) ? STONE : AIR
       );
       RawVector3d look = directions[i];
       List<BlockUpdate> updates = sampleAt(
@@ -437,15 +491,15 @@ final class SampleTypesTest {
     RawVector3d look = new RawVector3d(0, 0, 1);
     BoundingBox playerBox = playerBoxAt(position);
     BlockPosition removed = boundaryTarget(playerBox, look, MAX_LOOK_AHEAD);
-    AtomicReference<BlockCacheEntry> state = new AtomicReference<>(BlockCacheEntry.stone());
-    BlockCache cache = blockCache(block -> block.equals(removed) ? state.get() : BlockCacheEntry.stone());
+    AtomicReference<BlockState> state = new AtomicReference<>(STONE);
+    BlockView cache = blockView(block -> block.equals(removed) ? state.get() : STONE);
 
     List<BlockUpdate> initial = sampleAt(tracker, cache, position, look, MAX_LOOK_AHEAD);
     assertEquals(
       scanVolume(playerBox, look, MAX_LOOK_AHEAD), initial.size(),
       "the entire extended box must be sampled without occlusion filtering"
     );
-    state.set(BlockCacheEntry.empty());
+    state.set(AIR);
     List<BlockUpdate> updates = sampleAt(tracker, cache, position, look, 0.0D);
     assertEquals(1, updates.size());
     assertTrue(containsUpdateAt(updates, removed));
@@ -456,26 +510,26 @@ final class SampleTypesTest {
     NearbyBlockTracker tracker, RawVector3d lookDirection, double movementDistance
   ) {
     Set<BlockPosition> scanned = new HashSet<>();
-    BlockCache cache = blockCache(position -> {
+    BlockView cache = blockView(position -> {
       scanned.add(position);
-      return BlockCacheEntry.empty();
+      return AIR;
     });
     sampleAt(tracker, cache, new Position(0.5D, 64.0D, 0.5D), lookDirection, movementDistance);
     return scanned;
   }
 
   private static List<BlockUpdate> sampleAt(
-    NearbyBlockTracker tracker, BlockCache blockCache, Position position
+    NearbyBlockTracker tracker, BlockView blockView, Position position
   ) {
-    return sampleAt(tracker, blockCache, position, new RawVector3d(0, 0, 1), 0.0D);
+    return sampleAt(tracker, blockView, position, new RawVector3d(0, 0, 1), 0.0D);
   }
 
   private static List<BlockUpdate> sampleAt(
-    NearbyBlockTracker tracker, BlockCache blockCache, Position position,
+    NearbyBlockTracker tracker, BlockView blockView, Position position,
     RawVector3d lookDirection, double movementDistance
   ) {
     return tracker.dirtyNearbyBlocks(
-      blockCache, playerBoxAt(position),
+      blockView, playerBoxAt(position),
       lookDirection, movementDistance
     );
   }
@@ -542,9 +596,9 @@ final class SampleTypesTest {
   }
 
   private static List<BlockUpdate> dirtyNearbyBlocks(
-    NearbyBlockTracker tracker, BlockCache blockCache, BoundingBox playerBox
+    NearbyBlockTracker tracker, BlockView blockView, BoundingBox playerBox
   ) {
-    return tracker.dirtyNearbyBlocks(blockCache, playerBox, new RawVector3d(0, 0, 1), 0.0D);
+    return tracker.dirtyNearbyBlocks(blockView, playerBox, new RawVector3d(0, 0, 1), 0.0D);
   }
 
 
@@ -556,56 +610,39 @@ final class SampleTypesTest {
     );
   }
 
-  private static BlockCache blockCache(Function<BlockPosition, BlockCacheEntry> stateAt) {
+  private static BlockView blockView(Function<BlockPosition, BlockState> stateAt) {
     return trackingCache(null, stateAt);
   }
 
-  private static BlockCache trackingCache(AtomicReference<BlockCache.Region> watched, Function<BlockPosition, BlockCacheEntry> stateAt) {
-    return (BlockCache) Proxy.newProxyInstance(
-      BlockCache.class.getClassLoader(),
-      new Class<?>[]{BlockCache.class},
-      (proxy, method, arguments) -> {
-        if (watched != null && method.getName().equals("trackRegion")) {
-          return watched.getAndSet((BlockCache.Region) arguments[1]) == arguments[0] && arguments[0] != null;
-        }
-        if (method.getName().equals("stateAt")) {
-          return stateAt.apply(new BlockPosition(
-            (Integer) arguments[0], (Integer) arguments[1], (Integer) arguments[2]
-          ));
-        }
-        return InvocationHandler.invokeDefault(proxy, method, arguments);
+  private static BlockView trackingCache(AtomicReference<BlockView.Region> watched, Function<BlockPosition, BlockState> states) {
+    return new BlockView() {
+      @Override
+      public boolean trackRegion(BlockView.Region previous, BlockView.Region next) {
+        return watched != null && watched.getAndSet(next) == previous && previous != null;
       }
-    );
+
+      @Override
+      public BlockState stateAt(int x, int y, int z) {
+        return states.apply(new BlockPosition(x, y, z));
+      }
+
+      @Override
+      public BlockShape collisionShapeAt(BlockState state, int x, int y, int z) {
+        return state.isAir() ? BlockShapes.emptyShape() : BlockShapes.cubeAt(x, y, z);
+      }
+    };
   }
 
-  private static BlockCacheEntry blockState(String facing) throws Exception {
-    BlockCacheEntry state = new BlockCacheEntry(
-      BlockShapes.emptyShape(),
-      BoundingBox.fromBounds(10.25, 64.0, 20.5, 10.75, 65.0, 21.0),
-      Material.OAK_STAIRS,
-      7
-    );
-    Map<String, Comparable<?>> properties = new HashMap<>();
-    properties.put("waterlogged", false);
-    properties.put("facing", facing);
-    setResolvedProperties(state, properties);
-    return state;
+  private static BlockState blockState(String facing) {
+    return Blocks.get(Material.OAK_STAIRS).defaultBlockState().withProperties(Map.of("facing", facing));
   }
 
-  private static BlockCache mutableBlockCacheAt(
-    int blockX, int blockY, int blockZ, AtomicReference<BlockCacheEntry> state
+  private static BlockView mutableBlockCacheAt(
+    int blockX, int blockY, int blockZ, AtomicReference<BlockState> state
   ) {
-    return blockCache(position ->
+    return blockView(position ->
       position.getX() == blockX && position.getY() == blockY && position.getZ() == blockZ
-        ? state.get() : BlockCacheEntry.empty()
+        ? state.get() : AIR
     );
-  }
-
-  private static void setResolvedProperties(
-    BlockCacheEntry state, Map<String, Comparable<?>> properties
-  ) throws Exception {
-    Field field = BlockCacheEntry.class.getDeclaredField("properties");
-    field.setAccessible(true);
-    field.set(state, properties);
   }
 }

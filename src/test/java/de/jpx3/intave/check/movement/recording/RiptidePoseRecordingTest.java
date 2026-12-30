@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.check.movement.recording;
 
-import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
 import de.jpx3.intave.block.collision.Collision;
+import de.jpx3.intave.block.view.PlaybackBlockView;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.simulator.Simulators;
@@ -73,7 +73,7 @@ final class RiptidePoseRecordingTest {
   void spinningAtTheSurfaceLetsThePlayerStartSwimming() {
     var recording = MovementRecording.loadFrom(Resources.resourceFromJarOrTestBuild(POSE_FIXTURE));
     var frames = recording.frames();
-    var cache = new PlaybackBlockCacheView(recording);
+    var cache = new PlaybackBlockView(recording);
     for (int i = 0; i <= 249; i++) cache.updateBlocks(frames.get(i).blocks());
     var position = frames.get(248).moveTo();
     var user = MovementRecordingPhysicsTests.createReplayUser(recording, cache, position);
@@ -127,7 +127,7 @@ final class RiptidePoseRecordingTest {
     var recording = MovementRecording.loadFrom(Resources.resourceFromJarOrTestBuild(POSE_FIXTURE));
     assertEquals(2, recording.actions().stream()
       .filter(action -> action instanceof ClientTickEndAction end && end.frameIndex() == nextFrame).count());
-    var cache = new PlaybackBlockCacheView(recording);
+    var cache = new PlaybackBlockView(recording);
     var frames = recording.frames();
     for (int i = 0; i < nextFrame; i++) cache.updateBlocks(frames.get(i).blocks());
     var last = frames.get(nextFrame - 1);

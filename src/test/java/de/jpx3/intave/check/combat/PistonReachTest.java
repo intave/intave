@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.check.combat;
 
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.module.correction.CorrectionListener;
 import de.jpx3.intave.module.correction.CorrectionProcessor;
@@ -39,7 +39,6 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.version.MinecraftVersion;
-import java.util.List;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.junit.jupiter.api.AfterEach;
@@ -47,6 +46,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import static de.jpx3.intave.check.combat.Hitbox.RaytraceResult.*;
@@ -84,7 +84,7 @@ final class PistonReachTest {
     user = UserFactory.createTestUserFor(player, (u, key) -> switch (key) {
       case "protocolVersion" -> 47;
       case "latency" -> 0;
-      case "blockCache" -> new MockFullBlockStaticPlane();
+      case "blocks" -> new MockFullBlockStaticPlane();
       default -> null;
     });
     UserRepository.manuallyRegisterUser(player, user);

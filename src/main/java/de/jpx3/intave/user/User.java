@@ -11,27 +11,26 @@
 
 package de.jpx3.intave.user;
 
+import ac.intave.access.UnsupportedFallbackOperationException;
+import ac.intave.access.player.trust.TrustFactor;
+import ac.intave.access.player.trust.TrustFactorResolver;
 import ac.intave.cloud.protocol.Packet;
 import ac.intave.cloud.protocol.listener.Serverbound;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
-import ac.intave.access.UnsupportedFallbackOperationException;
-import ac.intave.access.player.trust.TrustFactor;
-import ac.intave.access.player.trust.TrustFactorResolver;
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.block.access.VolatileBlockAccess;
-import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
-import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.fluid.FluidFlow;
 import de.jpx3.intave.block.inside.BlockInsideCheck;
+import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.connect.customclient.CustomClientSupportConfig;
 import de.jpx3.intave.executor.Synchronizer;
-import de.jpx3.intave.user.i18n.Language;
-import de.jpx3.intave.user.i18n.MessageRecipient;
+import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.actionbar.DisplayType;
 import de.jpx3.intave.module.feedback.EmptyFeedbackCallback;
 import de.jpx3.intave.module.feedback.FeedbackObserver;
@@ -40,22 +39,23 @@ import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.violation.placeholder.Placeholders;
 import de.jpx3.intave.module.violation.placeholder.PlayerContext;
 import de.jpx3.intave.module.violation.placeholder.UserContext;
+import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.PacketSender;
-import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableExperiencePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableSingleBlockChangePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableWindowCloseInPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableWindowCloseOutPacket;
 import de.jpx3.intave.packet.event.PacketSendEvent;
-import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
-import de.jpx3.intave.packet.contract.mutable.MutableExperiencePacket;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.player.collider.complex.Collider;
 import de.jpx3.intave.player.collider.simple.SimpleCollider;
 import de.jpx3.intave.share.*;
+import de.jpx3.intave.user.i18n.Language;
+import de.jpx3.intave.user.i18n.MessageRecipient;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
@@ -63,12 +63,10 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import de.jpx3.intave.user.permission.PermissionCache;
 import de.jpx3.intave.user.storage.Storage;
-import de.jpx3.intave.version.ServerProtocolVersion;
 import de.jpx3.intave.world.World;
 import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
 import java.util.List;
@@ -144,12 +142,9 @@ public interface User extends MessageRecipient {
    */
   MetadataBundle meta();
 
-  /**
-   * Retrieve the {@link World} view associated with this user
-   *
-   * @return the world
-   */
-  World world();
+  default World.Client world() {
+    return meta().connection().world;
+  }
 
   /**
    * Internal setup function, do not call
@@ -332,13 +327,7 @@ public interface User extends MessageRecipient {
 
   <T extends Storage> T storageOf(Class<T> storageClass);
 
-  /**
-   * Retrieve the player's block state cache
-   *
-   * @return the player's block state cache
-   * @see BlockCache
-   */
-  BlockCache blockCache();
+  BlockView blocks();
 
   /**
    * Retrieve the {@link User}-associated {@link Collider}
@@ -524,28 +513,6 @@ public interface User extends MessageRecipient {
    */
   HitboxSize sizeOf(Pose pose);
 
-  /**
-   * Clear any relevant type translations of the user
-   */
-  void clearTypeTranslations();
-
-  /**
-   * Apply a Material-type translation from a source to a target material
-   * All systems will reinterpret the material, effectively replacing it
-   *
-   * @param from the source material
-   * @param to   the new, target material
-   */
-  void applyTypeTranslation(Material from, Material to);
-
-  /**
-   * Lookup a type translation
-   *
-   * @param source the material source
-   * @return the translated {@link Material}
-   */
-  Material typeTranslationOf(Material source);
-
   String actionDisplayOf(DisplayType type, Language language);
 
   @Deprecated
@@ -693,10 +660,7 @@ public interface User extends MessageRecipient {
     Synchronizer.synchronize(this, player()::updateInventory);
   }
 
-  /**
-   * Returns whether a client-supplied block target is close enough to inspect without
-   * risking distant chunk loads or block-cache thrashing.
-   */
+  /** Limit interaction work to targets near a recent client position. */
   default boolean canInspectBlockTarget(BlockPosition target) {
     if (target == null) {
       return false;
@@ -719,22 +683,37 @@ public interface User extends MessageRecipient {
     return ldx * ldx + ldy * ldy + ldz * ldz <= maxDistanceSquared;
   }
 
-  /** Native block state IDs are only valid for a client using the server protocol. */
   default boolean sendBlockUpdate(Location location) {
-    int protocol = binding().protocolVersion();
-    if (protocol != ServerProtocolVersion.current()) {
+    if (location.getWorld() != player().getWorld()) {
       return false;
     }
-    // A queued refresh may outlive a region change. Even a loaded chunk can belong to another thread.
-    if (!Synchronizer.isOwnedByCurrentRegion(location)) {
+    return sendBlockUpdate(new BlockPosition(location));
+  }
+
+  default void predictBlock(BlockPosition position, BlockState state, int sequence) {
+    if (world().predictBlockState(position, state, sequence) && receives(MessageChannel.DEBUG_BLOCK_CACHE)) {
+      debugBlock(position, "Predict " + state.material() + (sequence >= 0 ? " #" + sequence : ""));
+    }
+  }
+
+  default void discardBlockPrediction(BlockPosition position) {
+    if (world().discardPredictionAt(position.getX(), position.getY(), position.getZ()) && receives(MessageChannel.DEBUG_BLOCK_CACHE)) {
+      debugBlock(position, "Restore " + world().stateAt(position).material());
+    }
+  }
+
+  default void debugBlock(BlockPosition position, String event) {
+    sendMessage(position + " " + event);
+    Modules.debugBoxes().recordBlockUpdate(this, position, event);
+  }
+
+  default boolean sendBlockUpdate(BlockPosition position) {
+    int stateId = world().confirmedBlockStateIdAt(position.getX(), position.getY(), position.getZ());
+    if (stateId < 0) {
       return false;
     }
-    if (!VolatileBlockAccess.isInLoadedChunk(location.getWorld(), location.getBlockX(), location.getBlockZ())) {
-      return false;
-    }
-    int serverStateId = BlockVariantNativeAccess.wireStateId(VolatileBlockAccess.blockAccess(location));
-    MutableSingleBlockChangePacket packet = WirePackets.createPlayPacket(Server.BLOCK_CHANGE, protocol);
-    packet.setBlockUpdate(new BlockUpdate(new BlockPosition(location), serverStateId));
+    MutableSingleBlockChangePacket packet = WirePackets.createPlayPacket(Server.BLOCK_CHANGE, binding().protocolVersion());
+    packet.setBlockUpdate(new BlockUpdate(position, stateId));
     PacketSender.send(this, packet);
     return true;
   }

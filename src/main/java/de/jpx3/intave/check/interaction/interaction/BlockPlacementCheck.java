@@ -12,10 +12,7 @@
 package de.jpx3.intave.check.interaction.interaction;
 
 import de.jpx3.intave.IntaveControl;
-import de.jpx3.intave.block.access.BlockInteractionAccess;
-import de.jpx3.intave.block.access.VolatileBlockAccess;
-import de.jpx3.intave.block.collision.Collision;
-import de.jpx3.intave.block.type.BlockTypeAccess;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.item.ItemStack;
@@ -34,9 +31,6 @@ import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.InventoryMetadata;
-import org.bukkit.Material;
-import org.bukkit.World;
-import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.OptionalInt;
@@ -54,7 +48,9 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
     inventory.lastBlockSequenceNumber = sequence.orElseGet(() -> user.meta().connection().simulatedBlockAckNum++);
 
     BlockPosition target = packet.blockPosition();
-    if (target == null || user.meta().movement().isInVehicle()) return null;
+    if (target == null || user.meta().movement().isInVehicle()) {
+      return null;
+    }
 
     int face = packet.directionId();
     RawVector3d hit = packet.hitPosition();
@@ -74,36 +70,33 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
       return null;
     }
 
-    Player player = user.player();
-    World world = player.getWorld();
     PlayerHand hand = packet.hand();
-    if (hand == null) hand = PlayerHand.MAIN_HAND;
+    if (hand == null) {
+      hand = PlayerHand.MAIN_HAND;
+    }
     ItemStack item = inventory.playerInventory().interactionItem(hand);
-    Material itemType = item == null ? Material.AIR : item.bukkitMaterial().orElse(Material.AIR);
+    Material itemType = item == null ? Material.AIR : item.material();
 
     InteractionType type;
     if (directItemUse) {
       type = EMPTY_INTERACT;
     } else {
-      Material clicked = VolatileBlockAccess.typeAccess(user, target);
-      if (clicked == Material.WHEAT || clicked == BlockTypeAccess.FARMLAND) return null;
+      Material clicked = user.blocks().typeAt(target);
+      if (clicked == Material.WHEAT || clicked == Material.FARMLAND) {
+        return null;
+      }
 
-      boolean replace = BlockInteractionAccess.replacedOnPlacement(user, world, target, itemType);
-      BlockPosition placement = parentCheck().emulator().placementPosition(
-        user.blockCache(), itemType, Direction.getFront(face), target, replace
-      );
-      Material present = user.blockCache().typeAt(placement);
-      boolean placing = itemType != Material.AIR && itemType != present
-        && !user.meta().abilities().inGameMode(GameMode.ADVENTURE)
-        && !BlockInteractionAccess.isClickable(clicked)
-        && itemType.isBlock() && !collides(user, world, placement, itemType);
+      BlockPlacement placement = BlockPlacement.resolve(user, itemType, target, Direction.getFront(face), y);
+      boolean placing = placement != null && !user.meta().abilities().inGameMode(GameMode.ADVENTURE)
+        && (!clicked.isInteractable() || user.meta().movement().isSneaking())
+        && !placement.intersectsPlayer(user);
       type = placing ? PLACE : INTERACT;
       if (IntaveControl.DEBUG_INTERACTION) {
-        user.sendMessage(type + " " + itemType + " " + face + " " + present + "/" + itemType);
+        user.sendMessage(type + " " + itemType + " " + face + " " + clicked + "/" + itemType);
       }
     }
     BlockInteraction interaction = new BlockInteraction(
-      meta.nextInteractionId++, null, world, player, target, face, type, itemType, item, hand, null,
+      meta.nextInteractionId++, null, user, target, face, type, itemType, item, hand, null,
       x, y, z, sequence.orElse(-1)
     );
     // A cooldown or slot switch can change usability before the deferred raytrace.
@@ -120,7 +113,9 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
         + interaction.type() + " " + interaction.itemTypeInHand() + " " + interaction.targetDirectionIndex()
         + " " + interaction.targetBlock().getY());
     }
-    if (!denied) return;
+    if (!denied) {
+      return;
+    }
     Correction correction = Correction.builderFor(Interaction.class)
       .withType(interaction.type().preventionType())
       .withReason("emulation_failed")
@@ -140,18 +135,9 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
   }
 
   public boolean collidesAtRaycast(User user, MovingObjectPosition hit, Material material) {
-    if (material == Material.AIR || !material.isBlock()) return false;
-    Player player = user.player();
-    World world = player.getWorld();
     BlockPosition target = hit.getBlockPos();
-    BlockPosition placement = BlockInteractionAccess.replacedOnPlacement(user, world, target, material)
-      ? target : target.offset(hit.sideHit);
-    return collides(user, world, placement, material);
-  }
-
-  private boolean collides(User user, World world, BlockPosition placement, Material material) {
-    return Collision.playerInImaginaryBlock(user, user.meta().movement(), world,
-      placement.getX(), placement.getY(), placement.getZ(), material, 0);
+    BlockPlacement placement = BlockPlacement.resolve(user, material, target, hit.sideHit, (float) (hit.hitVec.y() - target.getY()));
+    return placement != null && placement.intersectsPlayer(user);
   }
 
   @Nullable Violation.Builder violationForMiss(
@@ -175,7 +161,9 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
     if (lookingAtTarget && !impossibleFacing) {
       vl *= trustFactorSetting("k-multiplier", user.player()) / 100d;
     }
-    if (vl < 0.1) return null;
+    if (vl < 0.1) {
+      return null;
+    }
     return Violation.builderFor(Interaction.class).forUser(user)
       .withTranslatedMessage("violation.placement")
       .withDetails(placement + ", " + reason)

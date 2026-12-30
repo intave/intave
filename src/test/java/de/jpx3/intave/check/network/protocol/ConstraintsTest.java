@@ -11,7 +11,12 @@
 
 package de.jpx3.intave.check.network.protocol;
 
-import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.entity.type.EntityTypeData;
@@ -25,8 +30,8 @@ import de.jpx3.intave.module.feedback.key.KeyGenerators;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
 import de.jpx3.intave.packet.contract.Packet;
-import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Client;
+import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.PickItemFromBlockPacket;
 import de.jpx3.intave.packet.contract.immutable.PickItemFromEntityPacket;
@@ -56,12 +61,10 @@ import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.user.meta.IgnoredMovement;
 import de.jpx3.intave.version.MinecraftVersion;
-import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -137,7 +140,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
       receive(user, TELEPORT_ACCEPT, accept);
       if (protocol >= 769 && protocol < 777) receive(user, POSITION_LOOK);
       MutablePlayerLookPacket turn = packet(user, LOOK);
-      user.meta().movement().ignoreMovement(turn, MovementMetadata.IgnoredMovement.SERVER_ROTATION);
+      user.meta().movement().ignoreMovement(turn, IgnoredMovement.SERVER_ROTATION);
       PacketEventBus.dispatch(new PacketReceiveEvent(user, turn));
       PacketEventBus.dispatch(new PacketSendEvent(user, WirePackets.createPlayPacket(PacketType.Server.VEHICLE_MOVE, protocol)));
       receive(user, VEHICLE_MOVE);
@@ -184,7 +187,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
       PacketEventBus.dispatch(new PacketSendEvent(user, WirePackets.createPlayPacket(PacketType.Server.PLAYER_ROTATION, protocol)));
       receive(user, CLIENT_TICK_END);
       MutablePlayerLookPacket turn = packet(user, LOOK);
-      user.meta().movement().ignoreMovement(turn, MovementMetadata.IgnoredMovement.CANCEL);
+      user.meta().movement().ignoreMovement(turn, IgnoredMovement.CANCEL);
       PacketEventBus.dispatch(new PacketReceiveEvent(user, turn));
       attack(user);
       animate(user);
@@ -203,7 +206,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
       receive(user, VEHICLE_MOVE);
       receive(user, CLIENT_TICK_END);
       MutablePlayerLookPacket turn = packet(user, LOOK);
-      user.meta().movement().ignoreMovement(turn, MovementMetadata.IgnoredMovement.FORWARD);
+      user.meta().movement().ignoreMovement(turn, IgnoredMovement.FORWARD);
       PacketEventBus.dispatch(new PacketReceiveEvent(user, turn));
       attack(user);
       animate(user);
@@ -221,7 +224,7 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
   @Test
   void aTurnReplyCanArriveWhileMovementIsIgnored() {
     forEachProfile(user -> {
-      for (var reason : List.of(MovementMetadata.IgnoredMovement.CANCEL, MovementMetadata.IgnoredMovement.FORWARD)) {
+      for (var reason : List.of(IgnoredMovement.CANCEL, IgnoredMovement.FORWARD)) {
         PacketEventBus.dispatch(new PacketSendEvent(user,
           WirePackets.createPlayPacket(PacketType.Server.PLAYER_ROTATION, user.protocolVersion())));
         MutablePlayerLookPacket turn = packet(user, LOOK);
@@ -2514,11 +2517,17 @@ final class ConstraintsTest extends ProtocolPacketTestBase {
   private Material blockType;
 
   private void forEachMiningProfile(Consumer<User> scenario) throws Exception {
-    var cache = (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(), new Class<?>[]{BlockCache.class},
-      (proxy, method, args) -> {
-        assertEquals("peekStateAt", method.getName());
-        return blockType == Material.STONE ? BlockCacheEntry.stone() : BlockCacheEntry.empty();
-      });
+    var cache = new BlockView() {
+      @Override
+      public BlockState stateAt(int x, int y, int z) {
+        return blockType == Material.STONE ? Blocks.get(Material.STONE).defaultBlockState() : Blocks.AIR.defaultBlockState();
+      }
+
+      @Override
+      public BlockShape collisionShapeAt(int x, int y, int z) {
+        return blockType == Material.STONE ? BlockShapes.cubeAt(x, y, z) : BlockShapes.emptyShape();
+      }
+    };
     for (int protocol = FIRST_PROTOCOL; protocol <= LAST_PROTOCOL; protocol++) {
       blockType = Material.STONE;
       var user = user(protocol, cache);

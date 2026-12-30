@@ -34,8 +34,8 @@ import java.util.Map;
 
 import static de.jpx3.intave.block.state.property.BlockStateProperties.BOTTOM;
 import static de.jpx3.intave.block.state.property.BlockStateProperties.STABILITY_DISTANCE;
-import static de.jpx3.intave.share.Direction.Axis.X_AXIS;
-import static de.jpx3.intave.share.Direction.Axis.Y_AXIS;
+import static de.jpx3.intave.share.Axis.X_AXIS;
+import static de.jpx3.intave.share.Axis.Y_AXIS;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class BlockShapeContextTest {
@@ -46,8 +46,8 @@ final class BlockShapeContextTest {
 	@Test
 	void aRayAndAFallingBoxCanEnterTheCauldronButStopAtItsFloor() {
 		BlockState cauldron = world.state(Material.CAULDRON);
-		BlockShape outline = cauldron.outlineShape(user, world, POS).contextualized(POS);
-		BlockShape collision = cauldron.collisionShape(user, world, POS).contextualized(POS);
+		BlockShape outline = cauldron.outlineShape(user, world, POS).toWorldSpace(POS);
+		BlockShape collision = cauldron.collisionShape(user, world, POS).toWorldSpace(POS);
 		double x = POS.getX() + 0.5;
 		double y = POS.getY();
 		double z = POS.getZ() + 0.5;
@@ -141,7 +141,7 @@ final class BlockShapeContextTest {
 	}
 
 	@Test
-	void movingPistonsNormalizeTheTrackedWorldShapeExactlyOnce() {
+	void movingPistonsConvertTheTrackedShapeToLocalSpaceOnce() {
 		BlockState moving = world.state(Material.MOVING_PISTON);
 		PistonTick tick = PistonTick.EMPTY.start(new PistonMovement(POS, Direction.EAST, true, List.of()));
 		Position position = new Position(POS.getX(), POS.getY(), POS.getZ());
@@ -152,7 +152,7 @@ final class BlockShapeContextTest {
 		BlockShape local = moving.collisionShape(user, world, destination, simulation);
 		assertEquals(-1.0, local.min(X_AXIS));
 		assertEquals(0.0, local.max(X_AXIS));
-		assertEquals(POS.getX(), local.contextualized(destination).min(X_AXIS));
+		assertEquals(POS.getX(), local.toWorldSpace(destination).min(X_AXIS));
 	}
 
 	private static void equip(User user, EquipmentSlot slot, String item) {

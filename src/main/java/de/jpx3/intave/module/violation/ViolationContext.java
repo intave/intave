@@ -1,6 +1,18 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.violation;
 
 import com.google.common.collect.ImmutableList;
+import de.jpx3.intave.module.violation.placeholder.DetailScope;
 import de.jpx3.intave.module.violation.placeholder.ViolationPlaceholderContext;
 import de.jpx3.intave.user.i18n.Language;
 
@@ -145,12 +157,12 @@ public final class ViolationContext {
     return this.processCompleted;
   }
 
-  public ViolationPlaceholderContext placeholder(ViolationPlaceholderContext.DetailScope type) {
+  public ViolationPlaceholderContext placeholder(DetailScope type) {
     return placeholder(type, Language.ENGLISH);
   }
 
-  ViolationPlaceholderContext placeholder(ViolationPlaceholderContext.DetailScope type, Language language) {
-    boolean fullMessage = /*enterprise && */type == ViolationPlaceholderContext.DetailScope.FULL;
+  ViolationPlaceholderContext placeholder(DetailScope type, Language language) {
+    boolean fullMessage = /*enterprise && */type == DetailScope.FULL;
     return new ViolationPlaceholderContext(
       initialViolation.check().name(),
       initialViolation.messageFor(language),

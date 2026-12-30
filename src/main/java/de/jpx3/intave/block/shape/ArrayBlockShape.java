@@ -14,8 +14,8 @@ package de.jpx3.intave.block.shape;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.diagnostic.MemoryTraced;
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.BoundingBox;
-import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.Position;
 import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.doubles.DoubleSet;
@@ -45,7 +45,7 @@ final class ArrayBlockShape extends MemoryTraced implements BlockShape {
 
 
   @Override
-  public double allowedOffset(Direction.Axis axis, BoundingBox entity, double offset) {
+  public double allowedOffset(Axis axis, BoundingBox entity, double offset) {
     for (BlockShape shape : contents) {
       offset = shape.allowedOffset(axis, entity, offset);
     }
@@ -53,7 +53,7 @@ final class ArrayBlockShape extends MemoryTraced implements BlockShape {
   }
 
   @Override
-  public double min(Direction.Axis axis) {
+  public double min(Axis axis) {
     double min = Integer.MAX_VALUE;
     boolean hasMin = false;
     for (BlockShape content : contents) {
@@ -64,7 +64,7 @@ final class ArrayBlockShape extends MemoryTraced implements BlockShape {
   }
 
   @Override
-  public double max(Direction.Axis axis) {
+  public double max(Axis axis) {
     double max = Integer.MIN_VALUE;
     boolean hasMax = false;
     for (BlockShape content : contents) {
@@ -75,25 +75,25 @@ final class ArrayBlockShape extends MemoryTraced implements BlockShape {
   }
 
   @Override
-  public BlockShape contextualized(int posX, int posY, int posZ) {
+  public BlockShape toWorldSpace(int posX, int posY, int posZ) {
     BlockShape[] array = new BlockShape[contents.length];
     for (int i = 0; i < contents.length; i++) {
-      array[i] = contents[i].contextualized(posX, posY, posZ);
+      array[i] = contents[i].toWorldSpace(posX, posY, posZ);
     }
     return new ArrayBlockShape(array);
   }
 
   @Override
-  public BlockShape normalized(int posX, int posY, int posZ) {
+  public BlockShape toLocalSpace(int posX, int posY, int posZ) {
     BlockShape[] array = new BlockShape[contents.length];
     for (int i = 0; i < contents.length; i++) {
-      array[i] = contents[i].normalized(posX, posY, posZ);
+      array[i] = contents[i].toLocalSpace(posX, posY, posZ);
     }
     return new ArrayBlockShape(array);
   }
 
   @Override
-  public void appendUnsortedCoordsTo(Direction.Axis axis, DoubleSet appendTo) {
+  public void appendUnsortedCoordsTo(Axis axis, DoubleSet appendTo) {
     for (BlockShape content : contents) {
       content.appendUnsortedCoordsTo(axis, appendTo);
     }
@@ -141,7 +141,7 @@ final class ArrayBlockShape extends MemoryTraced implements BlockShape {
 
   private static final Reference<List<BoundingBox>> NULL_REFERENCE = new WeakReference<>(null);
   private static final Reference<List<BoundingBox>> EMPTY_REFERENCE = new WeakReference<>(Collections.emptyList());
-  private Reference<List<BoundingBox>> boundingBoxCache = NULL_REFERENCE;
+  private volatile Reference<List<BoundingBox>> boundingBoxCache = NULL_REFERENCE;
 
   @Override
   public List<BoundingBox> elementaryBoxes() {
@@ -164,8 +164,12 @@ final class ArrayBlockShape extends MemoryTraced implements BlockShape {
           boundingBoxes.addAll(newBoxes);
         }
       }
-      boundingBoxCache = boundingBoxes == null ? EMPTY_REFERENCE : new WeakReference<>(boundingBoxes);
-      boundingBoxes = boundingBoxes == null ? Collections.emptyList() : boundingBoxes;
+      if (boundingBoxes == null) {
+        boundingBoxCache = EMPTY_REFERENCE;
+        return Collections.emptyList();
+      }
+      boundingBoxes = Collections.unmodifiableList(boundingBoxes);
+      boundingBoxCache = new WeakReference<>(boundingBoxes);
     }
     return boundingBoxes;
   }

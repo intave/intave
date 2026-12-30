@@ -16,6 +16,7 @@ import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.check.movement.environment.PostTickSimulation;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
@@ -107,13 +108,13 @@ public final class PistonPush {
   }
 
   private static double overlap(Direction direction, BoundingBox surface, BoundingBox entity) {
-    Direction.Axis axis = direction.axis();
+    Axis axis = direction.axis();
     return direction.axisDirection().offset() > 0
       ? surface.max(axis) - entity.min(axis) : entity.max(axis) - surface.min(axis);
   }
 
   private void move(Direction pistonDirection, Direction direction, double distance) {
-    Direction.Axis axis = direction.axis();
+    Axis axis = direction.axis();
     int index = axis.ordinal();
     double previous = deltas[index];
     deltas[index] = Math.max(-0.51, Math.min(0.51, previous + distance * direction.axisDirection().offset()));
@@ -130,7 +131,7 @@ public final class PistonPush {
     player.setPosition(player.position().add(offset));
     moved = true;
 
-    boolean vertical = axis == Direction.Axis.Y_AXIS;
+    boolean vertical = axis == Axis.Y_AXIS;
     horizontalCollision = !vertical && Math.abs(requested - actual) >= 1.0E-5F;
     verticalCollision = vertical && requested != actual;
     onGround = verticalCollision && requested < 0;
@@ -142,7 +143,7 @@ public final class PistonPush {
     }
   }
 
-  private void changeVelocity(Direction.Axis axis, double value, double multiplier) {
+  private void changeVelocity(Axis axis, double value, double multiplier) {
     Consumer<Motion> change = motion -> changeAxis(motion, axis, value, multiplier);
     velocityChange = velocityChange == null ? change : velocityChange.andThen(change);
   }
@@ -217,7 +218,7 @@ public final class PistonPush {
     }
   }
 
-  private static void changeAxis(Motion motion, Direction.Axis axis, double value, double multiplier) {
+  private static void changeAxis(Motion motion, Axis axis, double value, double multiplier) {
     double updated = value + motion.partialMotionIn(axis) * multiplier;
     switch (axis) {
       case X_AXIS: motion.setMotionX(updated); break;

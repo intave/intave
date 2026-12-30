@@ -11,9 +11,10 @@
 
 package de.jpx3.intave.block.physics;
 
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.player.Enchantments;
 import org.bukkit.Bukkit;
-import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -28,11 +29,11 @@ final class ServerlessBukkitRegistryTest {
 	@Test
 	void materialSolidityDoesNotRequireBukkitRegistryWithoutServer() {
 		assertNull(Bukkit.getServer());
-		assertTrue(MaterialMagic.blockSolid(Material.STONE));
-		assertFalse(MaterialMagic.blockSolid(Material.AIR));
-		assertFalse(MaterialMagic.blockSolid(Material.FIRE));
-		assertFalse(MaterialMagic.blockSolid(Material.WATER));
-		assertFalse(MaterialMagic.blockSolid(Material.LAVA));
-		assertFalse(MaterialMagic.blockSolid(Material.LADDER));
+		assertTrue(Material.STONE.properties(Blocks.LATEST_PROTOCOL).suffocates());
+		assertFalse(Material.AIR.properties(Blocks.LATEST_PROTOCOL).suffocates());
+		assertFalse(Material.FIRE.properties(Blocks.LATEST_PROTOCOL).suffocates());
+		assertFalse(Material.WATER.properties(Blocks.LATEST_PROTOCOL).suffocates());
+		assertFalse(Material.LAVA.properties(Blocks.LATEST_PROTOCOL).suffocates());
+		assertFalse(Material.LADDER.properties(Blocks.LATEST_PROTOCOL).suffocates());
 	}
 }

@@ -13,9 +13,10 @@ package de.jpx3.intave.packet.wire.chunk;
 
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.share.ChunkBulkData;
-import de.jpx3.intave.share.ChunkData;
-import de.jpx3.intave.share.ChunkPalette;
-import de.jpx3.intave.share.ChunkSection;
+import de.jpx3.intave.share.ChunkColumnData;
+import de.jpx3.intave.share.PalettedContainer;
+import de.jpx3.intave.share.PalettedContainerType;
+import de.jpx3.intave.share.ChunkSectionData;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
@@ -56,7 +57,7 @@ final class MapChunkBulkWirePacketCodecsTest {
 	void mutationsPreservePayloadsAndMalformedLengthsAreRejected() {
 		int[] biomes = new int[256];
 		MapChunkBulkWirePacket.Protocol47 packet = new MapChunkBulkWirePacket.Protocol47(false,
-			Collections.singletonList(new ChunkBulkData(0, 0, 0, new ChunkData(Collections.emptyList(), biomes))));
+			Collections.singletonList(new ChunkBulkData(0, 0, 0, new ChunkColumnData(Collections.emptyList(), biomes))));
 		biomes[0] = 99;
 		packet.chunks().get(0).data().biomeIds()[0] = 99;
 		packet.setChunkCoordinates(0, -12, 27);
@@ -70,8 +71,8 @@ final class MapChunkBulkWirePacketCodecsTest {
 			input.clear().writeBoolean(false).writeByte(1).writeInt(0).writeInt(0).writeShort(0).writeZero(255);
 			assertThrows(IllegalArgumentException.class, () -> decodePayload(MapChunkBulkWirePacket.Protocol47.class, input));
 			assertThrows(IllegalArgumentException.class, () -> packet.setChunks(true,
-				Collections.singletonList(new ChunkBulkData(0, 0, 1, new ChunkData(Collections.singletonList(
-					new ChunkSection(-1, -1, ChunkPalette.single(ChunkPalette.Kind.BLOCK_STATES, 0), null, new byte[2048], null)
+				Collections.singletonList(new ChunkBulkData(0, 0, 1, new ChunkColumnData(Collections.singletonList(
+					new ChunkSectionData(-1, -1, PalettedContainer.single(PalettedContainerType.BLOCK_STATES, 0), null, new byte[2048], null)
 				), new int[256])))));
 			assertEquals(-12, packet.chunkX(0));
 			assertThrows(IllegalArgumentException.class, () -> new MapChunkBulkWirePacket.Protocol47(false, new int[0], new int[1], new int[0], new byte[0]));

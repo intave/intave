@@ -11,9 +11,7 @@
 
 package de.jpx3.intave.player.collider;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
@@ -23,6 +21,8 @@ import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.World;
 import org.junit.jupiter.api.Test;
 
@@ -79,7 +79,7 @@ final class StepUnderCeilingTest {
       }),
       (ignored, key) -> {
         switch (key) {
-          case "blockCache": return blocks;
+          case "blocks": return blocks;
           case "protocolVersion": return protocol;
           default: return null;
         }

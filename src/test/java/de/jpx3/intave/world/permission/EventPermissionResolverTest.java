@@ -1,23 +1,39 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.world.permission;
 
 import ac.intave.access.event.Cancellable;
 import ac.intave.access.event.EventHandler;
 import ac.intave.access.event.IntaveBlockBreakPermissionEvent;
 import ac.intave.access.event.IntaveBlockPlacePermissionEvent;
-import ac.intave.access.event.IntaveBucketActionPermissionEvent;
 import ac.intave.access.event.IntaveBucketActionPermissionEvent.BucketAction;
+import ac.intave.access.event.IntaveBucketActionPermissionEvent;
 import ac.intave.access.event.IntaveEvent;
+import ac.intave.access.event.IntaveInteractionPermissionEvent.Action;
 import ac.intave.access.event.IntaveInteractionPermissionEvent;
 import ac.intave.access.event.IntaveViolationEvent;
 import de.jpx3.intave.accessbackend.AccessEventDispatcher;
-import de.jpx3.intave.block.access.FakeFallbackBlock;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.item.ItemStack;
+import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
-import org.bukkit.Material;
-import org.bukkit.block.BlockFace;
-import org.bukkit.entity.Player;
-import org.bukkit.event.block.Action;
-import org.bukkit.inventory.ItemStack;
+import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.world.PacketTerrain;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -28,7 +44,6 @@ import static org.junit.jupiter.api.Assertions.*;
 final class EventPermissionResolverTest {
   private final AccessEventDispatcher events = new AccessEventDispatcher();
   private final EventPermissionResolver resolver = new EventPermissionResolver(events);
-  private final Player player = FakePlayerFactory.createPlayer();
 
   @Test
   void unrelatedListenersDoNotTriggerBlockLookups() {
@@ -37,17 +52,22 @@ final class EventPermissionResolverTest {
       void onViolation(IntaveViolationEvent event) {
       }
     });
-    var block = new FakeFallbackBlock(null) {
-      @Override
-      public Material getType() {
-        throw new AssertionError("Unexpected block lookup");
-      }
-    };
-    assertTrue(resolver.hasPermission(player, block));
+    assertTrue(resolver.hasPermission(null, BlockPosition.ORIGIN));
   }
 
   @Test
   void accessVetoesEachActionWithThePlayerAndBlockOrItemSnapshot() {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
+    var id = UUID.randomUUID();
+    var world = FakeWorldFactory.createWorld((method, args) -> method.equals("getUID") ? id : null);
+    var playerId = UUID.randomUUID();
+    var player = FakePlayerFactory.createPlayer((method, args) -> switch (method) {
+      case "getWorld" -> world;
+      case "getLocation" -> new org.bukkit.Location(world, 0, 64, 0);
+      case "getUniqueId" -> playerId;
+      default -> null;
+    });
+    var user = UserFactory.createTestUserFor(player, Blocks.LATEST_PROTOCOL);
     var received = new ArrayList<IntaveEvent>();
     var listener = new Object() {
       @EventHandler
@@ -58,31 +78,25 @@ final class EventPermissionResolverTest {
       }
     };
     events.register(listener);
-    var id = UUID.randomUUID();
-    var world = FakeWorldFactory.createWorld((method, args) -> method.equals("getUID") ? id : null);
-    var block = new FakeFallbackBlock(world) {
-      @Override public int getX() { return -1; }
-      @Override public int getY() { return 64; }
-      @Override public int getZ() { return 3; }
-      @Override public Material getType() { return Material.STONE; }
-    };
-    var item = new ItemStack(Material.STONE, 2) {
-      @Override public short getDurability() { return 1; }
-    };
-    assertFalse(resolver.hasPermission(player, block));
-    assertFalse(resolver.hasPermission(player, world, false, 1, 2, 3, 5, Material.DIRT, 7));
-    assertFalse(resolver.hasPermission(player, BucketAction.FILL_BUCKET, block, BlockFace.SELF, Material.BUCKET, null));
-    assertFalse(resolver.hasPermission(player, Action.RIGHT_CLICK_AIR, item, null, null));
+    var block = new BlockPosition(-1, 64, 3);
+    PacketTerrain.put(user, block, Material.STONE);
+    assertFalse(resolver.hasPermission(user, block));
+    var stairs = Blocks.get(Material.OAK_STAIRS).states().get(7);
+    assertFalse(resolver.hasPermission(user, false, new BlockPosition(1, 2, 3), Direction.EAST, stairs));
+    assertFalse(resolver.hasPermission(user, BucketAction.FILL_BUCKET, block, Material.BUCKET));
+    var item = new ItemStack(MinecraftKey.withDefaultNamespace("stone"), 2, user.protocolVersion());
+    assertFalse(resolver.hasPermission(user, Action.RIGHT_CLICK_AIR, item, null, null));
+    assertFalse(resolver.hasPermission(user, Action.RIGHT_CLICK_BLOCK, null, block, Direction.WEST));
     events.unregister(listener);
-    assertTrue(resolver.hasPermission(player, block));
+    assertTrue(resolver.hasPermission(user, block));
 
-    assertEquals(4, received.size());
+    assertEquals(5, received.size());
     var broken = assertInstanceOf(IntaveBlockBreakPermissionEvent.class, received.get(0));
     assertEquals(id, broken.block().worldId());
     assertEquals(-1, broken.block().x());
     assertEquals("STONE", broken.block().type());
     var placed = assertInstanceOf(IntaveBlockPlacePermissionEvent.class, received.get(1));
-    assertEquals("DIRT", placed.block().type());
+    assertEquals("OAK_STAIRS", placed.block().type());
     assertEquals(2, placed.block().y());
     assertFalse(placed.isMainHand());
     assertEquals(5, placed.enumDirection());
@@ -91,9 +105,13 @@ final class EventPermissionResolverTest {
     assertEquals(BucketAction.FILL_BUCKET, bucket.bucketAction());
     assertEquals("SELF", bucket.blockFace());
     assertTrue(bucket.itemInHand().isEmpty());
-    var interact = assertInstanceOf(IntaveInteractionPermissionEvent.class, received.get(3));
-    assertTrue(interact.block().isEmpty());
-    assertTrue(interact.blockFace().isEmpty());
-    assertEquals(2, interact.itemStack().orElseThrow().amount());
+    var air = assertInstanceOf(IntaveInteractionPermissionEvent.class, received.get(3));
+    assertTrue(air.block().isEmpty());
+    assertTrue(air.blockFace().isEmpty());
+    assertEquals(2, air.itemStack().orElseThrow().amount());
+    var clicked = assertInstanceOf(IntaveInteractionPermissionEvent.class, received.get(4));
+    assertEquals("STONE", clicked.block().orElseThrow().type());
+    assertEquals("WEST", clicked.blockFace().orElseThrow());
+    assertTrue(clicked.itemStack().isEmpty());
   }
 }

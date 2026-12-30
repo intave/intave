@@ -24,10 +24,6 @@ import java.util.List;
 public final class ScreenHistory {
   private static final int MAX_TRACKED_SCREENS = 64;
 
-  public enum Menu {
-    BEACON, CRAFTER, OTHER
-  }
-
   private final List<Window> windows = new ArrayList<>();
   private final List<Editor> editors = new ArrayList<>();
   private int confirmedEditors;
@@ -56,20 +52,20 @@ public final class ScreenHistory {
   }
 
   public void sentMenu(WindowOpen packet) {
-    Menu menu = Menu.OTHER;
+    ScreenMenu menu = ScreenMenu.OTHER;
     if (packet instanceof OpenScreenPacket && ((OpenScreenPacket) packet).isBeaconMenu()) {
-      menu = Menu.BEACON;
+      menu = ScreenMenu.BEACON;
     } else if ("minecraft:crafter_3x3".equals(packet.menuType())) {
-      menu = Menu.CRAFTER;
+      menu = ScreenMenu.CRAFTER;
     }
     recordWindow(packet.containerId(), menu);
   }
 
   public void sentClose() {
-    recordWindow(0, Menu.OTHER);
+    recordWindow(0, ScreenMenu.OTHER);
   }
 
-  private void recordWindow(int id, Menu menu) {
+  private void recordWindow(int id, ScreenMenu menu) {
     if (windows.size() == MAX_TRACKED_SCREENS) {
       windows.clear();
       unknownMenu = true;
@@ -146,7 +142,7 @@ public final class ScreenHistory {
     return false;
   }
 
-  public boolean possible(Menu menu, Integer id) {
+  public boolean possible(ScreenMenu menu, Integer id) {
     if (unknownMenu) {
       return true;
     }
@@ -166,7 +162,7 @@ public final class ScreenHistory {
     // Later opens, even with a reused ID, can still be in flight.
     for (int i = 0; i < windows.size(); i++) {
       Window window = windows.get(i);
-      if (window.id == id && (!beacon || window.menu == Menu.BEACON)) {
+      if (window.id == id && (!beacon || window.menu == ScreenMenu.BEACON)) {
         windows.subList(0, i + 1).clear();
         pendingMenu = !windows.isEmpty();
         break;
@@ -177,14 +173,14 @@ public final class ScreenHistory {
   private static final class Window {
     private final long sentAt = System.nanoTime();
     private final int id;
-    private final Menu menu;
+    private final ScreenMenu menu;
 
-    private Window(int id, Menu menu) {
+    private Window(int id, ScreenMenu menu) {
       this.id = id;
       this.menu = menu;
     }
 
-    private boolean matches(Menu menu, Integer id) {
+    private boolean matches(ScreenMenu menu, Integer id) {
       return this.menu == menu && (id == null || this.id == id);
     }
   }

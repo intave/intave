@@ -19,20 +19,14 @@ import java.util.Objects;
 import java.util.concurrent.locks.Lock;
 
 public final class SetOrAddMotion extends TickAmbiguousUpdate {
-  public enum Mode {
-    REPLACE,
-    ADD,
-    REPLACE_Y
-  }
-
   private final Motion motion;
-  private final Mode mode;
+  private final MotionUpdateMode mode;
   private final Integer vehicleId;
   private volatile CausalConstraint constraint;
   private volatile boolean corrected;
   private long sentBeforeTeleport = Long.MAX_VALUE;
 
-  private SetOrAddMotion(Motion motion, Mode mode, Integer vehicleId, CausalConstraint constraint) {
+  private SetOrAddMotion(Motion motion, MotionUpdateMode mode, Integer vehicleId, CausalConstraint constraint) {
     this.motion = motion.copy();
     this.mode = mode;
     this.vehicleId = vehicleId;
@@ -78,7 +72,7 @@ public final class SetOrAddMotion extends TickAmbiguousUpdate {
   }
 
   public boolean resetsPlayerMotion() {
-    return vehicleId == null && mode == Mode.REPLACE && motion.isZero();
+    return vehicleId == null && mode == MotionUpdateMode.REPLACE && motion.isZero();
   }
 
   public long sentBeforeTeleport() {
@@ -139,27 +133,27 @@ public final class SetOrAddMotion extends TickAmbiguousUpdate {
   }
 
   public static SetOrAddMotion replacement(Motion motion, MovementMetadata movement) {
-    return new SetOrAddMotion(motion, Mode.REPLACE, null, CausalConstraint.openEnded(
+    return new SetOrAddMotion(motion, MotionUpdateMode.REPLACE, null, CausalConstraint.openEnded(
       movement.currentTick(), movement.newSequenceNumber()));
   }
 
   public static SetOrAddMotion pendingOverride(Motion motion) {
-    return pending(motion, Mode.REPLACE, null);
+    return pending(motion, MotionUpdateMode.REPLACE, null);
   }
 
   public static SetOrAddMotion pendingAddition(Motion motion) {
-    return pending(motion, Mode.ADD, null);
+    return pending(motion, MotionUpdateMode.ADD, null);
   }
 
-  public static SetOrAddMotion pendingForPlayer(Motion motion, Mode mode) {
+  public static SetOrAddMotion pendingForPlayer(Motion motion, MotionUpdateMode mode) {
     return pending(motion, mode, null);
   }
 
-  public static SetOrAddMotion pendingForVehicle(Motion motion, Mode mode, int vehicleId) {
+  public static SetOrAddMotion pendingForVehicle(Motion motion, MotionUpdateMode mode, int vehicleId) {
     return pending(motion, mode, vehicleId);
   }
 
-  private static SetOrAddMotion pending(Motion motion, Mode mode, Integer vehicleId) {
+  private static SetOrAddMotion pending(Motion motion, MotionUpdateMode mode, Integer vehicleId) {
     return new SetOrAddMotion(motion, mode, vehicleId,
       CausalConstraint.openEnded(Long.MAX_VALUE, Long.MAX_VALUE)
     );

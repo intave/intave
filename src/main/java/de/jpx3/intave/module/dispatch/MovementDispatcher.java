@@ -11,23 +11,23 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import de.jpx3.intave.IntaveControl;
 import ac.intave.access.player.trust.TrustFactor;
+import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.accessbackend.player.PlayerAccessor;
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.block.type.Material;
-import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.special.BedWakeupPositionSearch;
+import de.jpx3.intave.block.state.property.BlockStateProperties;
 import de.jpx3.intave.block.tick.piston.PistonMovement;
 import de.jpx3.intave.block.tick.piston.PistonTick;
-import de.jpx3.intave.block.variant.BlockVariant;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.CheckService;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.check.movement.environment.Pose;
-import de.jpx3.intave.check.movement.update.SetOrAddMotion;
+import de.jpx3.intave.check.movement.update.MotionUpdateMode;
 import de.jpx3.intave.check.movement.update.PistonActionUpdate;
+import de.jpx3.intave.check.movement.update.SetOrAddMotion;
 import de.jpx3.intave.check.movement.update.ShulkerBoxActionUpdate;
 import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.executor.Synchronizer;
@@ -48,15 +48,15 @@ import de.jpx3.intave.module.test.record.TickRange;
 import de.jpx3.intave.module.test.record.action.PistonAction;
 import de.jpx3.intave.module.test.record.action.PistonSlimeAction;
 import de.jpx3.intave.module.test.record.action.ShulkerBoxAction;
-import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.CamelEntity;
+import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.Mountable;
 import de.jpx3.intave.module.tracker.entity.StriderEntity;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.*;
-import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.contract.immutable.AddEntityMotionPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableExplosionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
@@ -68,15 +68,13 @@ import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.*;
-import de.jpx3.intave.user.meta.MovementMetadata.IgnoredMovement;
+import de.jpx3.intave.user.meta.IgnoredMovement;
 import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.world.border.WorldBorder;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventPriority;
-import org.bukkit.event.block.BlockPistonExtendEvent;
-import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
@@ -125,24 +123,11 @@ public final class MovementDispatcher extends Module {
   private static final double PISTON_SYNC_DISTANCE = 8;
   // A sticky retraction can start a twelve-block chain two cells from the base.
   private static final double MAX_PISTON_DISTANCE = PISTON_SYNC_DISTANCE + 13;
-  private final PistonSnapshotCache pistonSnapshots = new PistonSnapshotCache();
 
 	private Movement physicsCheck;
   private TeleportController teleportController;
   private Interaction interactionRaytraceCheck;
   private Timer timerCheck;
-
-  @BukkitEventSubscription(priority = EventPriority.MONITOR, ignoreCancelled = true)
-  public void capturePistonExtension(BlockPistonExtendEvent event) {
-    if (event.isCancelled()) return;
-    pistonSnapshots.capture(event.getBlock(), event.getBlocks(), true);
-  }
-
-  @BukkitEventSubscription(priority = EventPriority.MONITOR, ignoreCancelled = true)
-  public void capturePistonRetraction(BlockPistonRetractEvent event) {
-    if (event.isCancelled()) return;
-    pistonSnapshots.capture(event.getBlock(), event.getBlocks(), false);
-  }
 
   @Override
   public void enable() {
@@ -189,7 +174,6 @@ public final class MovementDispatcher extends Module {
   public void receiveWorldChange(PlayerChangedWorldEvent event) {
     Player player = event.getPlayer();
     User user = UserRepository.userOf(player);
-    user.blockCache().invalidateAll();
     user.refreshSprintState();
   }
 
@@ -284,7 +268,6 @@ public final class MovementDispatcher extends Module {
       movement.baseMotionY = 0;
       movement.baseMotionZ = 0;
       movement.clearPostTickMotionCandidates();
-      user.blockCache().invalidateAll();
       meta.abilities().potions().clear();
     });
   }
@@ -647,7 +630,7 @@ public final class MovementDispatcher extends Module {
   }
 
   private void releaseScheduledItem(User user, InventoryMetadata inventory) {
-    org.bukkit.Material item = inventory.deferScheduledItemReleaseUntilTickEnd(true);
+    Material item = inventory.deferScheduledItemReleaseUntilTickEnd(true);
     if (item != null) {
       user.sendItemRelease(item);
       user.refreshInventory();
@@ -913,12 +896,12 @@ public final class MovementDispatcher extends Module {
     } else {
       Entity vehicle = user.meta().connection().serverEntityById(packet.entityId());
       if (vehicle != null && user.meta().movement().simulatedVehicle() == vehicle) {
-        trackVehicleMotion(user, event, vehicle, packet.motionSnapshot(), SetOrAddMotion.Mode.REPLACE);
+        trackVehicleMotion(user, event, vehicle, packet.motionSnapshot(), MotionUpdateMode.REPLACE);
       }
     }
   }
 
-  private void trackVehicleMotion(User user, PacketSendEvent event, Entity vehicle, Motion motion, SetOrAddMotion.Mode mode) {
+  private void trackVehicleMotion(User user, PacketSendEvent event, Entity vehicle, Motion motion, MotionUpdateMode mode) {
     MovementMetadata movement = user.meta().movement();
     SetOrAddMotion update = SetOrAddMotion.pendingForVehicle(motion, mode, vehicle.entityId());
     AtomicReference<PhysicsTestRecorder.VelocityCapture> capture = new AtomicReference<>();
@@ -958,7 +941,7 @@ public final class MovementDispatcher extends Module {
       if (vehicle != null && user.meta().movement().simulatedVehicle() == vehicle) {
         Motion motion = packet.motion();
         if (motion != null) {
-          trackVehicleMotion(user, event, vehicle, motion.copy(), SetOrAddMotion.Mode.ADD);
+          trackVehicleMotion(user, event, vehicle, motion.copy(), MotionUpdateMode.ADD);
         }
       }
     }
@@ -986,9 +969,8 @@ public final class MovementDispatcher extends Module {
     }
   }
 
-  @OnSend
+  @OnSend(stage = AFTER)
   public void onBlockAction(User user, BlockActionPacket packet, PacketSendEvent event) {
-    if (event.isCancelled()) return;
     Material block = packet.blockType();
     BlockPosition blockPosition = packet.blockPosition();
     if (block == null || blockPosition == null) {
@@ -997,9 +979,10 @@ public final class MovementDispatcher extends Module {
 
     if (block.name().endsWith("SHULKER_BOX")) {
       int openCount = packet.data();
-      if (user.protocolVersion() < VER_1_11 || (openCount != 0 && openCount != 1)) return;
-      BlockVariant variant = VolatileBlockAccess.variantAccess(user, blockPosition);
-      Direction facing = variant.enumProperty(Direction.class, "facing");
+      if (user.protocolVersion() < VER_1_11 || (openCount != 0 && openCount != 1)) {
+        return;
+      }
+      Direction facing = user.blocks().stateAt(blockPosition).property(BlockStateProperties.FACING);
       if (facing != null) {
         queueShulkerBoxAction(user, event, blockPosition, facing, openCount == 1);
       }
@@ -1024,32 +1007,46 @@ public final class MovementDispatcher extends Module {
       double dzToPiston = blockPosition.getZ() + 0.5 - movement.positionZ;
       double distanceSquared = dxToPiston * dxToPiston + dyToPiston * dyToPiston + dzToPiston * dzToPiston;
       boolean nearBase = distanceSquared <= PISTON_SYNC_DISTANCE * PISTON_SYNC_DISTANCE;
-      if (distanceSquared > MAX_PISTON_DISTANCE * MAX_PISTON_DISTANCE) return;
+      if (distanceSquared > MAX_PISTON_DISTANCE * MAX_PISTON_DISTANCE) {
+        return;
+      }
       boolean movesBlocks = extending || (sticky && action == 1);
-      PistonSnapshotCache.Snapshot snapshot = movesBlocks && user.protocolVersion() >= VER_1_9
-        ? pistonSnapshots.lookup(user.meta().connection().playerWorldId, blockPosition, extending)
-        : PistonSnapshotCache.Snapshot.EMPTY;
+      PistonStructure snapshot = movesBlocks && user.protocolVersion() >= VER_1_9
+        ? PistonStructure.resolve(user, blockPosition, facing, extending)
+        : PistonStructure.EMPTY;
       if (!explicitTicks && !snapshot.slimeSources.isEmpty()) {
         queuePistonAction(user, event, snapshot.slimeSources, extending ? facing : facing.getOpposite());
       }
       PistonMovement piston = explicitTicks
         ? new PistonMovement(blockPosition, facing, extending, snapshot.blocks) : null;
-      if (!nearBase && (piston == null || !piston.near(movement.position(), PISTON_SYNC_DISTANCE))) return;
+      if (!nearBase && (piston == null || !piston.near(movement.position(), PISTON_SYNC_DISTANCE))) {
+        return;
+      }
 
+      long epoch = user.world().epoch();
       Modules.feedback().synchronize(user, event, () -> {
+        if (epoch != user.world().epoch()) {
+          return;
+        }
         // The block event and its trailing marker are handled in the same client bundle.
         // Keep this ordering even if several tick ends occur between position reports.
         if (piston != null) {
           movement.pistonTick = movement.pistonTick.start(piston);
           MovementRecording recording = Modules.physicsTestRecorder().recordingSessionOf(user);
-          if (recording != null) recording.insertAction(new PistonAction(recording.ticks(), piston));
+          if (recording != null) {
+            recording.insertAction(new PistonAction(recording.ticks(), piston));
+          }
         }
-        if (!nearBase) return;
+        if (!nearBase) {
+          return;
+        }
         // The observer can see another entity pushed even when standing outside the piston.
         user.meta().connection().entityPistons.start(blockPosition, facing, extending, sticky, user.protocolVersion() < VER_1_9);
         // The explicit tick already accounts for this displacement. Only clients
         // without a tick-end packet need the legacy allowance as well as entity tracking.
-        if (explicitTicks) return;
+        if (explicitTicks) {
+          return;
+        }
         BlockPosition head = blockPosition.offset(facing);
 
         RawVector3d directionVec = facing.directionVector();
@@ -1113,8 +1110,12 @@ public final class MovementDispatcher extends Module {
     MovementMetadata movement = user.meta().movement();
     AtomicReference<ShulkerBoxActionUpdate> update = new AtomicReference<>(null);
     AtomicLong recordingStart = new AtomicLong(-1);
+    long epoch = user.world().epoch();
     Modules.feedback().doubleSynchronize(user, event,
       () -> {
+        if (epoch != user.world().epoch()) {
+          return;
+        }
         update.set(ShulkerBoxActionUpdate.openEnded(
           position, direction, opening, movement
         ));
@@ -1201,8 +1202,12 @@ public final class MovementDispatcher extends Module {
     }
     AtomicReference<PistonActionUpdate> update = new AtomicReference<>(null);
     AtomicLong recordingStart = new AtomicLong(-1);
+    long epoch = user.world().epoch();
     Modules.feedback().doubleSynchronize(user, event,
       () -> {
+        if (epoch != user.world().epoch()) {
+          return;
+        }
         update.set(PistonActionUpdate.openEnded(
           movementDirection, slimeSources, movement
         ));

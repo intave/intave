@@ -12,7 +12,7 @@
 package de.jpx3.intave.check.movement.recording;
 
 import de.jpx3.intave.check.movement.evaluation.DefaultSimulationEvaluator;
-import de.jpx3.intave.check.movement.simulator.BoatSimulator;
+import de.jpx3.intave.check.movement.simulator.BoatStatus;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
@@ -88,7 +88,7 @@ final class BoatMovementRecordingTest {
     List<Integer> floating = new ArrayList<>();
     MovementRecordingPhysicsTests.processRecordingResource("physics_test_runs/vehicle/boat_below_zero.ptr", (tick, simulation, actual) -> {
       var environment = simulation.environment();
-      if (environment.boatStatus() != BoatSimulator.Status.IN_WATER || environment.previousBoatStatus() != BoatSimulator.Status.IN_WATER) {
+      if (environment.boatStatus() != BoatStatus.IN_WATER || environment.previousBoatStatus() != BoatStatus.IN_WATER) {
         return;
       }
       assertEquals(-56 + 8.0 / 9.0, environment.boatWaterLevel(), 1.0E-5);
@@ -104,7 +104,7 @@ final class BoatMovementRecordingTest {
     MovementRecordingPhysicsTests.processRecordingResource("physics_test_runs/vehicle/boat_successive_water_drops.ptr", (tick, simulation, actual) -> {
       var environment = simulation.environment();
       assertEquals(actual.motionY(), simulation.offsetMotion().motionY(), 1.0E-6, "Vertical motion at frame " + tick);
-      if (environment.previousBoatStatus() != BoatSimulator.Status.IN_AIR || environment.boatStatus() != BoatSimulator.Status.IN_WATER) {
+      if (environment.previousBoatStatus() != BoatStatus.IN_AIR || environment.boatStatus() != BoatStatus.IN_WATER) {
         return;
       }
       landings.add(tick);
@@ -124,10 +124,10 @@ final class BoatMovementRecordingTest {
         return;
       }
       var environment = simulation.environment();
-      assertEquals(BoatSimulator.Status.IN_WATER, environment.boatStatus());
+      assertEquals(BoatStatus.IN_WATER, environment.boatStatus());
       assertEquals(actual.motionY(), simulation.offsetMotion().motionY(), 1.0E-6);
       if (tick == 56) {
-        assertEquals(BoatSimulator.Status.IN_AIR, environment.previousBoatStatus());
+        assertEquals(BoatStatus.IN_AIR, environment.previousBoatStatus());
         assertEquals(-0.3415, actual.motionY(), 1.0E-6);
         assertEquals(0, simulation.actualMotion().motionY(), 1.0E-6);
         assertEquals(0, evaluator.calculateVerticalViolationIncrease(
@@ -161,7 +161,7 @@ final class BoatMovementRecordingTest {
   @Test
   void leavingPackedIceSwitchesToAirDragUntilTheBoatLands() throws IOException {
     var evaluator = new DefaultSimulationEvaluator();
-    List<BoatSimulator.Status> contacts = new ArrayList<>();
+    List<BoatStatus> contacts = new ArrayList<>();
     MovementRecordingPhysicsTests.processRecordingResource("physics_test_runs/vehicle/boat_packed_ice_ledge.ptr", (tick, simulation, actual) -> {
       var environment = simulation.environment();
       assertEquals(actual.motionZ(), simulation.offsetMotion().motionZ(), 1.0E-6, "Coasting at frame " + tick);
@@ -181,12 +181,12 @@ final class BoatMovementRecordingTest {
         environment.user(), environment, predicted.motionX(), predicted.motionZ(),
         actual.motionX(), actual.motionZ(), false, false, new HashSet<>()
       ), "Ledge displacement at frame " + tick);
-      if (status == BoatSimulator.Status.IN_AIR) {
+      if (status == BoatStatus.IN_AIR) {
         assertEquals(49, tick);
         assertEquals(-0.04, actual.motionY(), 1.0E-6);
       }
     });
-    assertEquals(List.of(BoatSimulator.Status.ON_LAND, BoatSimulator.Status.IN_AIR, BoatSimulator.Status.ON_LAND), contacts);
+    assertEquals(List.of(BoatStatus.ON_LAND, BoatStatus.IN_AIR, BoatStatus.ON_LAND), contacts);
   }
 
   @Test
@@ -220,7 +220,7 @@ final class BoatMovementRecordingTest {
       var environment = simulation.environment();
       var movement = environment.user().meta().movement();
       var predicted = simulation.offsetMotion();
-      assertEquals(BoatSimulator.Status.IN_WATER, environment.boatStatus());
+      assertEquals(BoatStatus.IN_WATER, environment.boatStatus());
       assertEquals(actual.motionZ(), predicted.motionZ(), 1.0E-6, "Paddle displacement at frame " + tick);
       if (movement.input.forward() != simulation.configuration().forward()) {
         changes.add(tick);

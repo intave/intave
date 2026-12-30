@@ -33,10 +33,10 @@ public final class MoveFrame {
 	private static final StreamCodec<ByteBuf, ByteBuf, Pose> POSE_CODEC = STRING.beforeAndAfter(Pose::valueOf, Pose::name).nullable(BOOLEAN);
 	private static final StreamCodec<ByteBuf, ByteBuf, MovementFrameState> MOVEMENT_STATE_CODEC = MovementFrameState.STREAM_CODEC.nullable(BOOLEAN);
 	private static final StreamCodec<ByteBuf, ByteBuf, Boolean> CLIENT_GROUND_CODEC = BOOLEAN.nullable(BOOLEAN);
-	private static final StreamCodec<ByteBuf, ByteBuf, Map<BlockPosition, MaterialVariantStore>> LEGACY_BLOCKS_CODEC = StreamCodec.mapCodec(BlockPosition.LEGACY_STREAM_CODEC, MaterialVariantStore.STREAM_CODEC, INTEGER);
-	private static final StreamCodec<ByteBuf, ByteBuf, Map<BlockPosition, MaterialVariantStore>> BLOCKS_CODEC = StreamCodec.mapCodec(BlockPosition.STREAM_CODEC, MaterialVariantStore.STREAM_CODEC, INTEGER);
+	private static final StreamCodec<ByteBuf, ByteBuf, Map<BlockPosition, BlockStateKey>> LEGACY_BLOCKS_CODEC = StreamCodec.mapCodec(BlockPosition.LEGACY_STREAM_CODEC, BlockStateKey.STREAM_CODEC, INTEGER);
+	private static final StreamCodec<ByteBuf, ByteBuf, Map<BlockPosition, BlockStateKey>> BLOCKS_CODEC = StreamCodec.mapCodec(BlockPosition.STREAM_CODEC, BlockStateKey.STREAM_CODEC, INTEGER);
 
-	private final Map<BlockPosition, MaterialVariantStore> dirtyBlocks;
+	private final Map<BlockPosition, BlockStateKey> dirtyBlocks;
 	private final Position moveTo;
 	private final Rotation rotateTo;
 	private final Input input;
@@ -98,19 +98,19 @@ public final class MoveFrame {
 		throw new IllegalStateException("Unsupported movement frame format version: " + version);
 	});
 
-	public MoveFrame(@Nullable Position moveTo, @Nullable Rotation rotateTo, Map<BlockPosition, MaterialVariantStore> dirtyBlocks, Input input, boolean gliding, @Nullable Pose physicalPose) {
+	public MoveFrame(@Nullable Position moveTo, @Nullable Rotation rotateTo, Map<BlockPosition, BlockStateKey> dirtyBlocks, Input input, boolean gliding, @Nullable Pose physicalPose) {
 		this(moveTo, rotateTo, dirtyBlocks, input, gliding, physicalPose, null);
 	}
 
-	public MoveFrame(@Nullable Position moveTo, @Nullable Rotation rotateTo, Map<BlockPosition, MaterialVariantStore> dirtyBlocks, Input input, boolean gliding, @Nullable Pose physicalPose, @Nullable MovementFrameState movementState) {
+	public MoveFrame(@Nullable Position moveTo, @Nullable Rotation rotateTo, Map<BlockPosition, BlockStateKey> dirtyBlocks, Input input, boolean gliding, @Nullable Pose physicalPose, @Nullable MovementFrameState movementState) {
 		this(moveTo, rotateTo, dirtyBlocks, input, gliding, physicalPose, movementState, null);
 	}
 
-	public MoveFrame(@Nullable Position moveTo, @Nullable Rotation rotateTo, Map<BlockPosition, MaterialVariantStore> dirtyBlocks, Input input, boolean gliding, @Nullable Pose physicalPose, @Nullable MovementFrameState movementState, @Nullable Boolean clientOnGround) {
+	public MoveFrame(@Nullable Position moveTo, @Nullable Rotation rotateTo, Map<BlockPosition, BlockStateKey> dirtyBlocks, Input input, boolean gliding, @Nullable Pose physicalPose, @Nullable MovementFrameState movementState, @Nullable Boolean clientOnGround) {
 		this(moveTo, rotateTo, new HashMap<>(dirtyBlocks), input, gliding, physicalPose, movementState, clientOnGround, null);
 	}
 
-	MoveFrame(@Nullable Position moveTo, @Nullable Rotation rotateTo, Map<BlockPosition, MaterialVariantStore> dirtyBlocks,
+	MoveFrame(@Nullable Position moveTo, @Nullable Rotation rotateTo, Map<BlockPosition, BlockStateKey> dirtyBlocks,
 		Input input, boolean gliding, @Nullable Pose physicalPose, @Nullable MovementFrameState movementState,
 		@Nullable Boolean clientOnGround, @Nullable VehicleFrame vehicle) {
 		this.moveTo = moveTo;
@@ -132,7 +132,7 @@ public final class MoveFrame {
 		return vehicle;
 	}
 
-	public Map<BlockPosition, MaterialVariantStore> blocks() {
+	public Map<BlockPosition, BlockStateKey> blocks() {
 		return dirtyBlocks;
 	}
 
@@ -161,7 +161,7 @@ public final class MoveFrame {
 	}
 
 	private static StreamCodec<ByteBuf, ByteBuf, MoveFrame> baseStreamCodec(
-		StreamCodec<ByteBuf, ByteBuf, Map<BlockPosition, MaterialVariantStore>> blocksCodec
+		StreamCodec<ByteBuf, ByteBuf, Map<BlockPosition, BlockStateKey>> blocksCodec
 	) {
 		return StreamCodec.compound(
 			POSITION_CODEC, MoveFrame::moveTo,

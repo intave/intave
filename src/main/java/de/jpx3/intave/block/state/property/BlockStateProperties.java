@@ -12,7 +12,7 @@
 package de.jpx3.intave.block.state.property;
 
 import de.jpx3.intave.share.*;
-import de.jpx3.intave.share.Direction.Axis;
+import de.jpx3.intave.share.Axis;
 
 public final class BlockStateProperties {
 	public static final Property<Boolean> ACTIVE = BooleanProperty.named("active");

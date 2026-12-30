@@ -14,9 +14,6 @@ package de.jpx3.intave.module.tracker.block;
 import de.jpx3.intave.block.BlockRegistry;
 import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.type.Material;
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.cache.BlockCaches;
-import de.jpx3.intave.block.shape.resolve.MockShapeResolverPipeline;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.feedback.PendingCountingFeedbackObserver;
 import de.jpx3.intave.packet.contract.Packet;
@@ -29,12 +26,15 @@ import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BlockUpdate;
+import de.jpx3.intave.share.ChunkColumnData;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -57,15 +57,16 @@ public class BlockUpdateTrackerBenchmark {
   private final BlockUpdateTracker tracker = new BlockUpdateTracker();
   private final Packet[] singles = new Packet[128];
   private final Packet[] batches = new Packet[128];
+  private final Packet[] graniteBatches = new Packet[128];
   private final Packet[] alternatingBatches = new Packet[128];
   private NativeFeedbackTestSupport feedback;
-  private BlockCache cache;
   private User user;
   private Packet nearby;
   private int cursor;
 
   @Setup
   public void setUp() throws Exception {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
     feedback = new NativeFeedbackTestSupport();
     World world = FakeWorldFactory.createWorld(-64, 320);
     Player player = FakePlayerFactory.createPlayer((method, args) -> switch (method) {
@@ -73,25 +74,22 @@ public class BlockUpdateTrackerBenchmark {
       case "getLocation" -> new Location(world, 0, 64, 0);
       default -> null;
     });
-    MockShapeResolverPipeline shapes = MockShapeResolverPipeline.createStoneDefault();
-    cache = BlockCaches.cacheForPlayerWithResolver(player, shapes);
-    user = UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
-      case "protocolVersion" -> CLIENT_PROTOCOL;
-      case "blockCache" -> cache;
-      default -> null;
-    });
+    user = UserFactory.createTestUserFor(player, CLIENT_PROTOCOL);
     UserRepository.manuallyRegisterUser(player, user);
     user.meta().movement().setVerifiedLastPosition(new Position(0, 64, 0), "benchmark");
     user.meta().connection().pendingBlockUpdates = new PendingCountingFeedbackObserver();
     BlockRegistry registry = Blocks.forProtocol(CLIENT_PROTOCOL);
     int stone = registry.defaultStateId(Material.STONE);
     int granite = registry.defaultStateId(Material.GRANITE);
+    user.world().stageChunkUpdate(0, 0, registry, ChunkColumnData.EMPTY, true).run();
     nearby = single(1, 0, stone);
     for (int i = 0; i < batches.length; i++) {
       int x = 640 + (i % 32) * 16;
       int z = (i / 32) * 16;
+      user.world().stageChunkUpdate(x >> 4, z >> 4, registry, ChunkColumnData.EMPTY, true).run();
       singles[i] = single(x, z, stone);
       batches[i] = batch(x, z, stone, stone);
+      graniteBatches[i] = batch(x, z, granite, granite);
       alternatingBatches[i] = batch(x, z, stone, granite);
     }
   }
@@ -112,41 +110,48 @@ public class BlockUpdateTrackerBenchmark {
     return packet;
   }
 
-  private PacketSendEvent send(Packet packet) {
+  private void sendAndAcknowledge(Packet packet) {
     PacketSendEvent event = new PacketSendEvent(user, packet);
     tracker.sentBlockUpdate(user, (BlockUpdates) packet, event);
-    return event;
+    PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, event.sendAfter().get(0)));
   }
 
   @Benchmark
   public void distantSingle() {
-    send(singles[cursor++ & (singles.length - 1)]);
+    sendAndAcknowledge(singles[cursor++ & (singles.length - 1)]);
   }
 
   @Benchmark
   @OperationsPerInvocation(BATCH_SIZE)
   public void distantBatchPerBlock() {
-    send(batches[cursor++ & (batches.length - 1)]);
+    sendAndAcknowledge(batches[cursor++ & (batches.length - 1)]);
   }
 
   @Benchmark
   @OperationsPerInvocation(BATCH_SIZE)
   public void distantAlternatingBatchPerBlock() {
-    send(alternatingBatches[cursor++ & (alternatingBatches.length - 1)]);
+    sendAndAcknowledge(alternatingBatches[cursor++ & (alternatingBatches.length - 1)]);
+  }
+
+  @Benchmark
+  @OperationsPerInvocation(2 * BATCH_SIZE)
+  public void distantChangingBatchPerBlock() {
+    int index = cursor++ & (batches.length - 1);
+    sendAndAcknowledge(graniteBatches[index]);
+    sendAndAcknowledge(batches[index]);
   }
 
   @Benchmark
   public void nearbySingleWithAcknowledgement() {
-    PacketSendEvent sent = send(nearby);
-    PacketEventBus.dispatch(NativeFeedbackTestSupport.acknowledgement(user, sent.sendAfter().get(0)));
+    sendAndAcknowledge(nearby);
   }
 
   @TearDown
   public void verifyApplied() throws Exception {
     try {
       int x = cursor == 0 ? 1 : 640;
-      if (cache.peekStateAt(x, 64, 0) != null || user.meta().connection().pendingBlockUpdates.pending() != 0) {
-        throw new AssertionError("Block updates must invalidate cached positions and be acknowledged");
+      if (user.world().stateAt(x, 64, 0).material() != Material.STONE || user.meta().connection().pendingBlockUpdates.pending() != 0) {
+        throw new AssertionError("Block updates must reach the client world and be acknowledged");
       }
     } finally {
       UserRepository.unregisterUser(user.player());

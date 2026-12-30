@@ -29,7 +29,6 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 
 import java.util.Collections;
 import java.util.UUID;
-import java.util.function.BiFunction;
 
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
@@ -37,20 +36,6 @@ import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_3;
 
 /** Private practice player tracked like a normal entity on the viewer's connection. */
 abstract class StationaryBot {
-  enum Kind {
-    SHIELD("ShieldBot", "shield", ShieldBot::new),
-    ATTACK("AttackBot", "attackbot", AttackBot::new);
-
-    final String name, messageKey;
-    final BiFunction<Integer, MovementMetadata, StationaryBot> factory;
-
-    Kind(String name, String messageKey, BiFunction<Integer, MovementMetadata, StationaryBot> factory) {
-      this.name = name;
-      this.messageKey = messageKey;
-      this.factory = factory;
-    }
-  }
-
   private static final double SPAWN_DISTANCE = 2.5;
   static final float STANDING_EYE_HEIGHT = 1.62f;
   final int entityId;

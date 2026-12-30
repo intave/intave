@@ -26,6 +26,8 @@ import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -143,6 +145,12 @@ public final class UserRepository {
 
   public static void applyOnAll(Consumer<? super User> consumer) {
     repository.forEachValue(consumer);
+  }
+
+  public static List<User> snapshot() {
+    List<User> users = new ArrayList<>();
+    applyOnAll(users::add);
+    return users;
   }
 
   public static void applyOnOnlineUsers(Consumer<? super User> consumer) {

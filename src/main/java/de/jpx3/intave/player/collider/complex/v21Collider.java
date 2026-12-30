@@ -27,7 +27,7 @@ import it.unimi.dsi.fastutil.floats.FloatSet;
 
 import java.util.Arrays;
 
-import static de.jpx3.intave.share.Direction.Axis.*;
+import static de.jpx3.intave.share.Axis.*;
 
 public final class v21Collider implements Collider {
   private static final double HORIZONTAL_COLLISION_EPSILON = 1.0E-5F;

@@ -28,7 +28,7 @@ public final class BambooBlock extends Block {
 	private static final BlockProperties PROPERTIES = BlockProperties.builder()
 		.hardness(1.0F)
 		.doesNotSuffocate()
-		.offsetType(BlockProperties.OffsetType.XZ)
+		.offsetType(OffsetType.XZ)
 		.build();
 
 	public static final Property<Integer> AGE = BlockStateProperties.AGE_1;

@@ -13,7 +13,7 @@ package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.share.ChunkData;
+import de.jpx3.intave.share.ChunkColumnData;
 import de.jpx3.intave.world.WorldHeight;
 
 import static de.jpx3.intave.packet.contract.PacketType.Server.MAP_CHUNK;
@@ -22,7 +22,9 @@ public interface MapChunkPacket extends Packet, ChunkLoad {
 	/** Reads the dimension's sections and returns the number of unused bytes in the section buffer. */
 	int readSections(WorldHeight.Bounds dimension);
 
-	ChunkData chunkData();
+	ChunkColumnData chunkData();
+
+	boolean fullChunk();
 
 	@Override
 	default int chunkCount() {

@@ -19,7 +19,7 @@ import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.block.StateDefinition;
 import de.jpx3.intave.block.state.property.BlockStateProperties;
 import de.jpx3.intave.block.state.property.Property;
-import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.DoubleBlockHalf;
 import de.jpx3.intave.share.DripstoneThickness;
 import de.jpx3.intave.share.Half;
@@ -98,7 +98,7 @@ final class BlockStatePropertiesTest {
 		assertSame(NORTH_REDSTONE, BlockStateTables.property("NORTH_REDSTONE"));
 		assertTrue(AGE_3.parse("4").isEmpty());
 		assertEquals(4, AGE_7.parse("4").orElseThrow());
-		assertEquals(Direction.Axis.X_AXIS, HORIZONTAL_AXIS.parse("x").orElseThrow());
+		assertEquals(Axis.X_AXIS, HORIZONTAL_AXIS.parse("x").orElseThrow());
 		assertTrue(HORIZONTAL_AXIS.parse("y").isEmpty());
 		assertTrue(FACING_HOPPER.parse("up").isEmpty());
 		assertTrue(NOTEBLOCK_INSTRUMENT_761.parse("trumpet").isEmpty());

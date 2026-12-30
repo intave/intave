@@ -12,8 +12,8 @@
 package de.jpx3.intave.block.shape;
 
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.BoundingBox;
-import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.Position;
 import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.doubles.DoubleSet;
@@ -27,17 +27,17 @@ final class EmptyBlockShape implements BlockShape {
   EmptyBlockShape() {}
 
   @Override
-  public BlockShape contextualized(int posX, int posY, int posZ) {
+  public BlockShape toWorldSpace(int posX, int posY, int posZ) {
     return this;
   }
 
   @Override
-  public BlockShape normalized(int posX, int posY, int posZ) {
+  public BlockShape toLocalSpace(int posX, int posY, int posZ) {
     return this;
   }
 
   @Override
-  public void appendUnsortedCoordsTo(Direction.Axis axis, DoubleSet appendTo) {
+  public void appendUnsortedCoordsTo(Axis axis, DoubleSet appendTo) {
 
   }
 
@@ -77,17 +77,17 @@ final class EmptyBlockShape implements BlockShape {
   }
 
   @Override
-  public double allowedOffset(Direction.Axis axis, BoundingBox entity, double offset) {
+  public double allowedOffset(Axis axis, BoundingBox entity, double offset) {
     return offset;
   }
 
   @Override
-  public double min(Direction.Axis axis) {
+  public double min(Axis axis) {
     return 0;
   }
 
   @Override
-  public double max(Direction.Axis axis) {
+  public double max(Axis axis) {
     return 0;
   }
 

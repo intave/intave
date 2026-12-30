@@ -11,9 +11,13 @@
 
 package de.jpx3.intave.check.movement.misc;
 
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.simulator.Simulators;
@@ -79,7 +83,7 @@ final class BaseSimulatorPoseInputTest {
 	@Test
 	void synchronizedSpinSurvivesPoseUpdatesAndEndsWithCollisionFallback() {
 		for (int protocol : new int[]{VER_1_13_2, VER_1_14, VER_1_21_4, VER_26_3}) {
-			var movement = flyingSneakEnvironment(protocol, new UpperSlabBlockCache());
+			var movement = flyingSneakEnvironment(protocol, new UpperSlabBlockView());
 			movement.user().meta().abilities().setFlying(false);
 			movement.autoSpinAttack = true;
 			movement.updatePose();
@@ -245,7 +249,7 @@ final class BaseSimulatorPoseInputTest {
 		Motion standing = simulate(VER_26_1_1, Pose.STANDING, false, false);
 		Motion forcedCrouching = simulate(
 			VER_26_1_1, Pose.CROUCHING, false, false,
-			false, false, new UpperSlabBlockCache()
+			false, false, new UpperSlabBlockView()
 		);
 
 		assertEquals(standing.motionX * 0.3D, forcedCrouching.motionX, EPSILON);
@@ -279,7 +283,7 @@ final class BaseSimulatorPoseInputTest {
 	@Test
 	void activeFlightStillUsesCrouchingFallbackWhenStandingIsObstructed() {
 		MovementMetadata environment = flyingSneakEnvironment(
-			VER_1_14, new UpperSlabBlockCache()
+			VER_1_14, new UpperSlabBlockView()
 		);
 
 		environment.updatePose();
@@ -328,7 +332,7 @@ final class BaseSimulatorPoseInputTest {
 
 	private static MovementMetadata flyingSneakEnvironment(
 		int protocolVersion,
-		BlockCache blockCache
+		BlockView blockView
 	) {
 		World world = FakeWorldFactory.createWorld(
 			(methodName, _) -> switch (methodName) {
@@ -347,7 +351,7 @@ final class BaseSimulatorPoseInputTest {
 			}
 		);
 		User user = UserFactory.createTestUserFor(player, (usr, key) -> switch (key) {
-			case "blockCache" -> blockCache;
+			case "blocks" -> blockView;
 			case "protocolVersion" -> protocolVersion;
 			default -> null;
 		});
@@ -386,11 +390,11 @@ final class BaseSimulatorPoseInputTest {
 		boolean inWater,
 		boolean sneaking,
 		boolean lastSneaking,
-		BlockCache blockCache
+		BlockView blockView
 	) {
 		return simulate(
 			protocolVersion, pose, gliding, inWater,
-			sneaking, lastSneaking, blockCache, 0.0D
+			sneaking, lastSneaking, blockView, 0.0D
 		);
 	}
 
@@ -401,7 +405,7 @@ final class BaseSimulatorPoseInputTest {
 		boolean inWater,
 		boolean sneaking,
 		boolean lastSneaking,
-		BlockCache blockCache,
+		BlockView blockView,
 		double waterMovementEfficiency
 	) {
 		World world = FakeWorldFactory.createWorld(
@@ -421,7 +425,7 @@ final class BaseSimulatorPoseInputTest {
 			}
 		);
 		User user = UserFactory.createTestUserFor(player, (usr, key) -> switch (key) {
-			case "blockCache" -> blockCache;
+			case "blocks" -> blockView;
 			case "protocolVersion" -> protocolVersion;
 			default -> null;
 		});
@@ -459,92 +463,20 @@ final class BaseSimulatorPoseInputTest {
 		assertEquals(expected.motionZ, actual.motionZ, EPSILON);
 	}
 
-	private static final class UpperSlabBlockCache implements BlockCache {
+	private static final class UpperSlabBlockView implements BlockView {
 		private static final BlockShape SHAPE = BoundingBox.fromBounds(
 			0.0D, 51.6D, 0.0D,
 			1.0D, 52.0D, 1.0D
 		);
-		private static final BlockCacheEntry STATE = new BlockCacheEntry(
-			SHAPE, SHAPE, org.bukkit.Material.STONE, 0
-		);
-
 		@Override
-		public @NotNull BlockCacheEntry stateAt(int posX, int posY, int posZ) {
-			return posX == 0 && posY == 51 && posZ == 0 ? STATE : BlockCacheEntry.empty();
+		public @NotNull BlockState stateAt(int x, int y, int z) {
+			return x == 0 && y == 51 && z == 0 ? Blocks.get(Material.STONE).defaultBlockState() : Blocks.AIR.defaultBlockState();
 		}
 
 		@Override
-		public boolean isClientSpeculatingAt(int posX, int posY, int posZ) {
-			return false;
+		public BlockShape collisionShapeAt(int x, int y, int z) {
+			return x == 0 && y == 51 && z == 0 ? SHAPE : BlockShapes.emptyShape();
 		}
 
-		@Override
-		public void setClientSpeculationValue(
-			World world, int posX, int posY, int posZ,
-			org.bukkit.Material type, int variant, int sequenceNumber
-		) {
-		}
-
-		@Override
-		public void undoClientSpeculation(World world, int posX, int posY, int posZ) {
-		}
-
-		@Override
-		public void moveClientSpeculationsToOverride(World world, int requiredSequenceNumber) {
-		}
-
-		@Override
-		public boolean currentlyInOverride(int posX, int posY, int posZ) {
-			return false;
-		}
-
-		@Override
-		public void lockOverride(int posX, int posY, int posZ) {
-		}
-
-		@Override
-		public void unlockOverride(int posX, int posY, int posZ) {
-		}
-
-		@Override
-		public void invalidateOverride(int posX, int posY, int posZ) {
-		}
-
-		@Override
-		public int numOfIndexedReplacements() {
-			return 0;
-		}
-
-		@Override
-		public int numOfLocatedReplacements() {
-			return 0;
-		}
-
-		@Override
-		public void invalidateOverridesInBounds(
-			int chunkXMinPos, int chunkXMaxPos,
-			int chunkZMinPos, int chunkZMaxPos
-		) {
-		}
-
-		@Override
-		public boolean hasOverridesInBounds(
-			int chunkXMinPos, int chunkXMaxPos,
-			int chunkZMinPos, int chunkZMaxPos
-		) {
-			return false;
-		}
-
-		@Override
-		public void invalidateAll() {
-		}
-
-		@Override
-		public void invalidateCache() {
-		}
-
-		@Override
-		public void invalidateCacheAt(int posX, int posY, int posZ) {
-		}
 	}
 }

@@ -14,7 +14,6 @@ package de.jpx3.intave.block;
 import de.jpx3.intave.block.type.Material;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -22,7 +21,7 @@ import static de.jpx3.intave.block.type.Material.*;
 import static de.jpx3.intave.version.ProtocolVersions.*;
 
 final class BlockOrder {
-	private final List<Material> blocks = new ArrayList<>(Arrays.asList(Material.values()));
+	private final List<Material> blocks = new ArrayList<>(Material.blocks());
 
 	static List<Material> forProtocol(int protocol) {
 		BlockOrder order = new BlockOrder();

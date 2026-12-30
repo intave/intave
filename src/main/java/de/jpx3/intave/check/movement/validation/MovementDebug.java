@@ -13,7 +13,6 @@ package de.jpx3.intave.check.movement.validation;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.block.fluid.Fluid;
-import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.evaluation.EvaluationTag;
 import de.jpx3.intave.check.movement.validation.MovementValidation.Validator;
@@ -182,7 +181,7 @@ final class MovementDebug {
       debug += ChatColor.ITALIC + " eu" + movementData.ticksPast(ENTITY_USE) + chatColor;
     }
     if (movementData.inWater()) {
-      Fluid fluid = Fluids.fluidAt(user, validation.previousPosition.getX(),
+      Fluid fluid = user.blocks().fluidAt(validation.previousPosition.getX(),
         validation.previousPosition.getY(), validation.previousPosition.getZ());
       debug += ChatColor.ITALIC + " " + (fluid.falling() ? "falling" : "") + "water@" + formatDouble(fluid.height(), 2) + "/" + fluid.level() + chatColor;
     }

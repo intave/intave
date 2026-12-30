@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.command;
 
 import java.util.*;
@@ -8,13 +19,13 @@ final class LevenshteinPicker {
     if (!levenshteinCandidates.isEmpty()) {
       for (String candidate : levenshteinCandidates.keySet()) {
         if (needle.equalsIgnoreCase(candidate)) {
-          return new SearchResult(Result.CONFIDENT, Collections.singletonList(candidate));
+          return new SearchResult(MatchConfidence.CONFIDENT, Collections.singletonList(candidate));
         }
       }
       if (levenshteinCandidates.size() == 1) {
         String haystack = levenshteinCandidates.keySet().iterator().next();
         Integer distance = levenshteinCandidates.values().iterator().next();
-        return new SearchResult(distance == 0 ? Result.CONFIDENT : Result.MAYBE, Collections.singletonList(haystack));
+        return new SearchResult(distance == 0 ? MatchConfidence.CONFIDENT : MatchConfidence.MAYBE, Collections.singletonList(haystack));
       } else {
         Map<String, Integer> sortedLevenshteinCandidates = sortHashMapByValues(levenshteinCandidates);
         int best = sortedLevenshteinCandidates.values().iterator().next();
@@ -24,7 +35,7 @@ final class LevenshteinPicker {
             candidatesSameAsBest.add(key);
           }
         });
-        Result result = candidatesSameAsBest.size() > 1 ? Result.INCONCLUSIVE : (best < 1 ? Result.CONFIDENT : Result.MAYBE);
+        MatchConfidence result = candidatesSameAsBest.size() > 1 ? MatchConfidence.INCONCLUSIVE : (best < 1 ? MatchConfidence.CONFIDENT : MatchConfidence.MAYBE);
         return new SearchResult(result, candidatesSameAsBest);
       }
     } else {
@@ -71,17 +82,17 @@ final class LevenshteinPicker {
   }
 
   public static class SearchResult {
-    private static final SearchResult EMPTY = new SearchResult(Result.NONE, Collections.emptyList());
+    private static final SearchResult EMPTY = new SearchResult(MatchConfidence.NONE, Collections.emptyList());
 
-    private final Result result;
+    private final MatchConfidence result;
     private final List<String> matches;
 
-    public SearchResult(Result result, List<String> matches) {
+    public SearchResult(MatchConfidence result, List<String> matches) {
       this.result = result;
       this.matches = matches;
     }
 
-    public Result result() {
+    public MatchConfidence result() {
       return result;
     }
 
@@ -92,12 +103,5 @@ final class LevenshteinPicker {
     public static SearchResult empty() {
       return EMPTY;
     }
-  }
-
-  public enum Result {
-    CONFIDENT,
-    INCONCLUSIVE,
-    MAYBE,
-    NONE
   }
 }

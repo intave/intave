@@ -168,7 +168,7 @@ final class RecordEventSink extends EventSink {
       double dy = movement.positionY() - movement.lastPositionY();
       double dz = movement.positionZ() - movement.lastPositionZ();
       List<BlockUpdate> updates = nearbyBlocks.dirtyNearbyBlocks(
-        user.blockCache(), movement.boundingBox(), movement.lookVector(),
+        user.blocks(), movement.boundingBox(), movement.lookVector(),
         Math.sqrt(dx * dx + dy * dy + dz * dz)
       );
       if (!updates.isEmpty()) {

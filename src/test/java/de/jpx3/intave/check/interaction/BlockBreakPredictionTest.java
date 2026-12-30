@@ -12,12 +12,11 @@
 package de.jpx3.intave.check.interaction;
 
 import de.jpx3.intave.block.Blocks;
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.cache.BlockCaches;
-import de.jpx3.intave.block.shape.BlockShape;
-import de.jpx3.intave.block.shape.BlockShapes;
-import de.jpx3.intave.block.shape.ShapeResolverPipeline;
+import de.jpx3.intave.block.state.property.BlockStateProperties;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.interaction.interaction.BlockInteraction;
+import de.jpx3.intave.check.interaction.interaction.EmulationResult;
 import de.jpx3.intave.check.interaction.interaction.InteractionEmulator;
 import de.jpx3.intave.check.interaction.interaction.InteractionType;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
@@ -41,11 +40,12 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.world.PacketTerrain;
 import de.jpx3.intave.world.permission.BlockBreakPermissionCheck;
+import de.jpx3.intave.world.permission.BucketActionPermissionCheck;
 import de.jpx3.intave.world.permission.WorldPermission;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.World;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,7 +55,7 @@ import java.lang.reflect.Field;
 import java.util.List;
 import java.util.UUID;
 
-import static de.jpx3.intave.check.interaction.interaction.InteractionEmulator.EmulationResult.*;
+import static de.jpx3.intave.check.interaction.interaction.EmulationResult.*;
 import static de.jpx3.intave.check.interaction.interaction.InteractionType.BREAK;
 import static de.jpx3.intave.check.interaction.interaction.InteractionType.START_BREAK;
 import static de.jpx3.intave.packet.contract.PacketType.Server.BLOCK_CHANGE;
@@ -67,25 +67,16 @@ import static org.junit.jupiter.api.Assertions.*;
 final class BlockBreakPredictionTest {
   private static final BlockPosition FLOOR = new BlockPosition(0, 63, 0);
   private static final int SEQUENCE = 19;
-  private static final ShapeResolverPipeline CUBES = new ShapeResolverPipeline() {
-    @Override
-    public BlockShape collisionShapeOf(World world, User user, Material type, int variant, int x, int y, int z) {
-      return BlockShapes.originCube().contextualized(x, y, z);
-    }
-
-    @Override
-    public BlockShape outlineShapeOf(World world, User user, Material type, int variant, int x, int y, int z) {
-      return collisionShapeOf(world, user, type, variant, x, y, z);
-    }
-  };
 
   private NativeFeedbackTestSupport feedback;
   private InteractionEmulator emulator;
   private Field permissionCheck;
   private Object previousPermission;
+  private Field bucketCheck;
+  private Object previousBucketCheck;
   private boolean allowed = true;
   private User user;
-  private BlockCache cache;
+  private BlockView cache;
 
   @BeforeEach
   void setUp() throws Exception {
@@ -96,7 +87,11 @@ final class BlockBreakPredictionTest {
     permissionCheck = WorldPermission.class.getDeclaredField("blockBreakPermissionCheck");
     permissionCheck.setAccessible(true);
     previousPermission = permissionCheck.get(null);
-    permissionCheck.set(null, (BlockBreakPermissionCheck) (player, block) -> allowed);
+    permissionCheck.set(null, (BlockBreakPermissionCheck) (user, block) -> allowed);
+    bucketCheck = WorldPermission.class.getDeclaredField("bucketActionPermissionCheck");
+    bucketCheck.setAccessible(true);
+    previousBucketCheck = bucketCheck.get(null);
+    bucketCheck.set(null, (BucketActionPermissionCheck) (user, action, block, bucket) -> allowed);
   }
 
   @AfterEach
@@ -105,6 +100,7 @@ final class BlockBreakPredictionTest {
       UserRepository.unregisterUser(user.player());
     }
     permissionCheck.set(null, previousPermission);
+    bucketCheck.set(null, previousBucketCheck);
     feedback.close();
   }
 
@@ -119,13 +115,86 @@ final class BlockBreakPredictionTest {
 
       deliver(new BlockChangedAckWirePacket(SEQUENCE));
       assertEquals(Material.DEEPSLATE, cache.typeAt(FLOOR));
-      assertEquals(2, cache.variantIndexAt(FLOOR));
+      assertEquals(2, cache.stateAt(FLOOR).indexInBlock());
       assertFalse(cache.collisionShapeAt(FLOOR).isEmpty());
-      assertFalse(cache.isClientSpeculatingAt(0, 63, 0));
+      assertFalse(cache.hasSequencedPrediction(0, 63, 0));
 
-      deliverBlockUpdate(de.jpx3.intave.block.type.Material.AIR);
-      assertNull(cache.peekStateAt(0, 63, 0));
+      deliverBlockUpdate(Material.AIR);
+      assertEquals(Material.AIR, cache.typeAt(FLOOR));
     }
+  }
+
+  @Test
+  void queuedDigCannotPredictIntoANewWorldAtTheSameCoordinates() {
+    standOnFloor(VER_1_21, Material.STONE, 0);
+    var queued = new BlockInteraction(1, null, user, FLOOR, Direction.UP.getIndex(), BREAK, Material.IRON_PICKAXE,
+      null, PlayerHand.MAIN_HAND, STOP_DESTROY_BLOCK, Float.NaN, Float.NaN, Float.NaN, SEQUENCE);
+    user.world().resetWorldState();
+    PacketTerrain.put(user, FLOOR, Material.DIRT);
+    assertFalse(emulator.emulate(queued).isSuccessful());
+    assertEquals(Material.DIRT, cache.typeAt(FLOOR));
+    assertEquals(0, user.world().pendingPredictionCount());
+  }
+
+  @Test
+  void breakingWaterloggedSlabsAndAquaticPlantsLeavesSourceWater() {
+    for (var material : List.of(Material.OAK_SLAB, Material.KELP, Material.SEAGRASS)) {
+      standOnFloor(VER_1_21, material, 0);
+      var state = Blocks.forProtocol(user.protocolVersion()).get(material).defaultBlockState();
+      if (material == Material.OAK_SLAB) {
+        state = state.withProperty(BlockStateProperties.WATERLOGGED, true);
+      }
+      PacketTerrain.put(user, FLOOR, state);
+      assertEquals(SUCCEEDED, mine(BREAK, STOP_DESTROY_BLOCK, SEQUENCE));
+      assertEquals(Material.WATER, cache.typeAt(FLOOR));
+      assertTrue(cache.fluidAt(FLOOR).isSource());
+      deliver(new BlockChangedAckWirePacket(SEQUENCE));
+      assertSame(state, cache.stateAt(FLOOR));
+    }
+  }
+
+  @Test
+  void bucketsChangeOnlyTheWaterloggedPropertyAndRespectInteractionPriority() {
+    standOnFloor(VER_1_21, Material.OAK_TRAPDOOR, 0);
+    var trapdoor = Blocks.forProtocol(user.protocolVersion()).get(Material.OAK_TRAPDOOR).defaultBlockState();
+    PacketTerrain.put(user, FLOOR, trapdoor);
+    use(Material.WATER_BUCKET);
+    assertTrue(cache.stateAt(FLOOR).property(BlockStateProperties.OPEN));
+    assertTrue(cache.fluidAt(FLOOR).isDry());
+    deliver(new BlockChangedAckWirePacket(SEQUENCE));
+    user.meta().movement().setSneaking(true);
+    use(Material.WATER_BUCKET);
+    var filled = trapdoor.withProperty(BlockStateProperties.WATERLOGGED, true);
+    assertSame(filled, cache.stateAt(FLOOR));
+    assertEquals(Material.AIR, cache.typeAt(FLOOR.up()));
+    allowed = false;
+    use(Material.BUCKET);
+    assertSame(filled, cache.stateAt(FLOOR));
+    allowed = true;
+    use(Material.BUCKET);
+    assertSame(trapdoor, cache.stateAt(FLOOR));
+    deliver(new BlockChangedAckWirePacket(SEQUENCE));
+    assertEquals(0, user.world().pendingPredictionCount());
+  }
+
+  @Test
+  void aBucketOnlyPicksUpSourceWater() {
+    standOnFloor(VER_1_21, Material.STONE, 0);
+    var water = Blocks.forProtocol(user.protocolVersion()).get(Material.WATER).defaultBlockState();
+    PacketTerrain.put(user, FLOOR.up(), water.withProperty(BlockStateProperties.LEVEL, 3));
+    use(Material.BUCKET);
+    assertEquals(0, user.world().pendingPredictionCount());
+    PacketTerrain.put(user, FLOOR.up(), water);
+    use(Material.BUCKET);
+    assertEquals(Material.AIR, cache.typeAt(FLOOR.up()));
+    deliver(new BlockChangedAckWirePacket(SEQUENCE));
+    assertSame(water, cache.stateAt(FLOOR.up()));
+  }
+
+  private void use(Material item) {
+    var click = new BlockInteraction(1, null, user, FLOOR, Direction.UP.getIndex(), InteractionType.INTERACT,
+      item, null, PlayerHand.MAIN_HAND, null, 0.5F, 1, 0.5F, SEQUENCE);
+    assertEquals(SUCCEEDED, emulator.emulate(click));
   }
 
   @Test
@@ -140,17 +209,17 @@ final class BlockBreakPredictionTest {
   @Test
   void blockUpdatesSupersedeTheRetainedFloorOnlyAtAcknowledgement() {
     for (int protocol : new int[]{VER_1_21, VER_1_21_11}) {
-      for (var material : List.of(de.jpx3.intave.block.type.Material.STONE, de.jpx3.intave.block.type.Material.AIR)) {
+      for (var material : List.of(Material.STONE, Material.AIR)) {
         standOnFloor(protocol, Material.STONE, 0);
         assertEquals(SUCCEEDED, mine(BREAK, STOP_DESTROY_BLOCK, SEQUENCE));
         deliverBlockUpdate(material);
-        assertTrue(cache.isClientSpeculatingAt(0, 63, 0));
+        assertTrue(cache.hasSequencedPrediction(0, 63, 0));
         assertEquals(Material.AIR, cache.typeAt(FLOOR));
 
         deliver(new BlockChangedAckWirePacket(SEQUENCE));
-        assertFalse(cache.isClientSpeculatingAt(0, 63, 0));
-        assertFalse(cache.currentlyInOverride(0, 63, 0));
-        assertNull(cache.peekStateAt(0, 63, 0));
+        assertFalse(cache.hasSequencedPrediction(0, 63, 0));
+        assertFalse(cache.hasPrediction(0, 63, 0));
+        assertEquals(material, cache.typeAt(FLOOR));
       }
     }
   }
@@ -160,12 +229,12 @@ final class BlockBreakPredictionTest {
     standOnFloor(VER_1_21, Material.STONE, 0);
     assertEquals(SUCCEEDED, mine(START_BREAK, START_DESTROY_BLOCK, SEQUENCE));
     assertEquals(Material.STONE, cache.typeAt(FLOOR));
-    assertFalse(cache.isClientSpeculatingAt(0, 63, 0));
+    assertFalse(cache.hasSequencedPrediction(0, 63, 0));
 
     allowed = false;
     assertEquals(FAILED_CRITICAL, mine(BREAK, STOP_DESTROY_BLOCK, SEQUENCE + 1));
     assertEquals(Material.STONE, cache.typeAt(FLOOR));
-    assertFalse(cache.isClientSpeculatingAt(0, 63, 0));
+    assertFalse(cache.hasSequencedPrediction(0, 63, 0));
   }
 
   @Test
@@ -173,7 +242,7 @@ final class BlockBreakPredictionTest {
     for (int protocol : new int[]{VER_1_18_2, VER_1_19, VER_1_21}) {
       standOnFloor(protocol, Material.STONE, 0);
       assertEquals(SUCCEEDED, mine(BREAK, STOP_DESTROY_BLOCK, protocol == VER_1_19 ? SEQUENCE : -1));
-      assertFalse(cache.isClientSpeculatingAt(0, 63, 0));
+      assertFalse(cache.hasSequencedPrediction(0, 63, 0));
       assertEquals(Material.AIR, cache.typeAt(FLOOR));
     }
   }
@@ -191,10 +260,8 @@ final class BlockBreakPredictionTest {
       case "getUniqueId" -> id;
       default -> null;
     });
-    cache = BlockCaches.cacheForPlayerWithResolver(player, CUBES);
     user = UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
       case "protocolVersion" -> protocol;
-      case "blockCache" -> cache;
       default -> null;
     });
     UserRepository.manuallyRegisterUser(player, user);
@@ -205,16 +272,17 @@ final class BlockBreakPredictionTest {
     movement.setLastPosition(0.5, 64, 0.5);
     movement.setVerifiedLastPosition(start, "standing");
     movement.setVerifiedPosition(start);
-    cache.override(world, 0, 63, 0, floor, variant, "floor");
+    cache = user.blocks();
+    PacketTerrain.put(user, FLOOR, Blocks.forProtocol(protocol).get(floor).states().get(variant));
   }
 
-  private InteractionEmulator.EmulationResult mine(InteractionType type, PlayerDigAction action, int sequence) {
+  private EmulationResult mine(InteractionType type, PlayerDigAction action, int sequence) {
     Material tool = cache.typeAt(FLOOR) == Material.DIRT ? Material.NETHERITE_SHOVEL : Material.IRON_PICKAXE;
-    return emulator.emulate(new BlockInteraction(1, null, user.player().getWorld(), user.player(), FLOOR,
+    return emulator.emulate(new BlockInteraction(1, null, user, FLOOR,
       Direction.UP.getIndex(), type, tool, null, PlayerHand.MAIN_HAND, action, Float.NaN, Float.NaN, Float.NaN, sequence));
   }
 
-  private void deliverBlockUpdate(de.jpx3.intave.block.type.Material material) {
+  private void deliverBlockUpdate(Material material) {
     int protocol = user.protocolVersion();
     MutableSingleBlockChangePacket update = WirePackets.createPlayPacket(BLOCK_CHANGE, protocol);
     update.setBlockUpdate(new BlockUpdate(FLOOR, Blocks.forProtocol(protocol).defaultStateId(material)));

@@ -13,6 +13,9 @@ package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.share.BlockUpdate;
+
+import java.util.List;
 
 import static de.jpx3.intave.packet.contract.PacketType.Server.EXPLOSION;
 
@@ -24,6 +27,8 @@ public interface ExplosionPacket extends Packet, MotionUpdate {
 	double z();
 
 	float power();
+
+	List<BlockUpdate> destroyedBlocks(int protocol);
 
 	@Override
 	default MotionUpdate.Mode motionMode() {

@@ -70,7 +70,7 @@ public class Inventory {
       ),
       stringField("type", Item::type),
       integerField("amount", Item::amount),
-      field("category", ItemCategory.JSON_CODEC, Item::category, ItemCategory.OTHER),
+      field("category", InventoryItemCategory.JSON_CODEC, Item::category, InventoryItemCategory.OTHER),
       booleanField("glowing", Item::glowing),
       doubleField("baseQuality", Item::baseQuality),
       doubleField("enchantmentQuality", Item::enchantmentQuality),
@@ -83,21 +83,21 @@ public class Inventory {
 
     private final String type;
     private final int amount;
-    private final ItemCategory category;
+    private final InventoryItemCategory category;
     private final boolean glowing;
     private final double baseQuality;
     private final double enchantmentQuality;
     private final @Nullable Float durabilityFraction;
 
     public Item(
-      String type, int amount, ItemCategory category,
+      String type, int amount, InventoryItemCategory category,
       boolean glowing, double baseQuality, double enchantmentQuality
     ) {
       this(type, amount, category, glowing, baseQuality, enchantmentQuality, null);
     }
 
     public Item(
-      String type, int amount, ItemCategory category,
+      String type, int amount, InventoryItemCategory category,
       boolean glowing, double baseQuality, double enchantmentQuality,
       @Nullable Float durabilityFraction
     ) {
@@ -118,7 +118,7 @@ public class Inventory {
       return amount;
     }
 
-    public ItemCategory category() {
+    public InventoryItemCategory category() {
       return category;
     }
 
@@ -169,7 +169,7 @@ public class Inventory {
       String name = stack.type().path().toUpperCase(Locale.ROOT);
       Material material = Material.getMaterial(name);
       boolean block = material != null && stack.type().namespace().equals("minecraft") && Blocks.forProtocol(protocol).get(material) != null;
-      ItemCategory category = ItemCategory.of(name, block);
+      InventoryItemCategory category = InventoryItemCategory.of(name, block);
       double[] strength;
       if (category.isArmor()) {
         strength = armorValueOf(name, enchantments.enchantmentLevel(PROTECTION));
@@ -214,99 +214,8 @@ public class Inventory {
     }
   }
 
-  public enum ItemCategory {
-    SWORD(0, new double[]{6.4, 6.4, 8.0, 9.6, 11.2, 12.8}),
-    PICKAXE(1, new double[]{2.4, 2.4, 3.6, 4.8, 6, 7.2, 8.4}),
-    SHOVEL(2, new double[]{2.5, 2.5, 3.5, 4.5, 5.5, 10.4}),
-    AXE(3, new double[]{5.6, 7.0, 7.2, 8.1, 9.0, 10.0}),
-    BOW(4),
-
-    HELMET(5),
-    CHESTPLATE(6),
-    LEGGINGS(7),
-    BOOTS(8),
-
-    BLOCK(9),
-
-    OTHER(10)
-
-    ;
-
-    public static final StreamCodec<JsonReader, JsonWriter, ItemCategory> JSON_CODEC =
-      enumCodec(ItemCategory.class);
-
-    private final int id;
-    private final double[] attackDamage;
-
-    ItemCategory(int id, double[] attackDamage) {
-      this.id = id;
-      this.attackDamage = attackDamage;
-    }
-
-    ItemCategory(int id) {
-      this.id = id;
-      this.attackDamage = new double[]{1, 1, 1, 1, 1, 1};
-    }
-
-    public int id() {
-      return id;
-    }
-
-    public double attackDamage(int slot) {
-      if (slot < 0 || slot >= attackDamage.length) {
-        return 0.0;
-      }
-      return attackDamage[slot];
-    }
-
-    private static ItemCategory of(String name, boolean block) {
-      if (block) return BLOCK;
-      if (name.endsWith("_HELMET") || name.endsWith("_CHESTPLATE") || name.endsWith("_LEGGINGS") || name.endsWith("_BOOTS")) {
-        EquipmentSlot slot = EquipmentSlot.of(name);
-        return slot == null ? OTHER : slot.category();
-      }
-      if (name.endsWith("_SWORD")) return SWORD;
-      if (name.endsWith("_PICKAXE")) return PICKAXE;
-      if (name.endsWith("_SHOVEL")) return SHOVEL;
-      if (name.endsWith("_AXE")) return AXE;
-      return OTHER;
-    }
-
-    private static final Map<Integer, ItemCategory> cache = new HashMap<>();
-
-    public static ItemCategory of(int id) {
-      ItemCategory category = cache.get(id);
-      if (category == null) {
-        for (ItemCategory value : values()) {
-          if (value.id() == id) {
-            category = value;
-            break;
-          }
-        }
-        cache.put(id, category);
-      }
-      return category;
-    }
-
-    public boolean isArmor() {
-      return this == HELMET || this == CHESTPLATE || this == LEGGINGS || this == BOOTS;
-    }
-
-    public boolean isTool() {
-      return this == PICKAXE || this == SHOVEL || this == AXE;
-    }
-
-    public boolean isSword() {
-      return this == SWORD;
-    }
-
-    public boolean isBlock() {
-      return this == BLOCK;
-    }
-  }
-
   private static double[] armorValueOf(String type, int protection) {
-    EquipmentSlot slot = EquipmentSlot.of(type);
+    ArmorSlot slot = ArmorSlot.of(type);
     ArmorMaterial material = ArmorMaterial.of(type);
     if (slot == null || material == null) {
       return new double[]{0.0, 0.0};
@@ -314,7 +223,7 @@ public class Inventory {
     return new double[]{material.damageReductionAmount(slot), (1.0 - (protection / 25f))};
   }
 
-  private static double[] toolDamage(ItemCategory itemCategory, String typeName, int sharpness) {
+  private static double[] toolDamage(InventoryItemCategory itemCategory, String typeName, int sharpness) {
     int slot = 0;
     if (typeName.startsWith("NETHERITE")) {
       slot = 5;
@@ -371,40 +280,8 @@ public class Inventory {
       return maxDamageFactor;
     }
 
-    public int damageReductionAmount(EquipmentSlot slot) {
+    public int damageReductionAmount(ArmorSlot slot) {
       return damageReductionAmountArray[slot.index()];
-    }
-  }
-
-  public enum EquipmentSlot {
-    HELMET(3, ItemCategory.HELMET),
-    CHESTPLATE(2, ItemCategory.CHESTPLATE),
-    LEGGINGS(1, ItemCategory.LEGGINGS),
-    BOOTS(0, ItemCategory.BOOTS),
-    ;
-
-    private final int index;
-    private final ItemCategory category;
-
-    EquipmentSlot(int index, ItemCategory category) {
-      this.index = index;
-      this.category = category;
-    }
-
-    public int index() {
-      return index;
-    }
-
-    public ItemCategory category() {
-      return category;
-    }
-
-    private static EquipmentSlot of(String name) {
-      try {
-        return valueOf(name.substring(name.indexOf('_') + 1));
-      } catch (IllegalArgumentException ignored) {
-        return null;
-      }
     }
   }
 

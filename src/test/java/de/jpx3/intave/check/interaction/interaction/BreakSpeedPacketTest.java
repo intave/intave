@@ -12,20 +12,21 @@
 package de.jpx3.intave.check.interaction.interaction;
 
 import ac.intave.access.event.CorrectionType;
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.mining.MiningSpeed;
-import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
-import de.jpx3.intave.item.ItemEnchantments;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.check.combat.killaura.CivbreakHeuristic;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.interaction.InteractionTestSupport;
 import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.item.ItemEnchantments;
 import de.jpx3.intave.module.CorrectionTestExtension;
-import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.correction.CorrectionListener;
 import de.jpx3.intave.module.correction.CorrectionProcessor;
+import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.contract.Packet;
@@ -47,11 +48,12 @@ import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.share.BlockPosition;
-import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.BlockUpdate;
 import de.jpx3.intave.share.Cancellable;
+import de.jpx3.intave.share.ChunkColumnData;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.GameMode;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.MovingObjectPosition;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.share.PlayerHand;
@@ -70,7 +72,6 @@ import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.Server;
 import org.bukkit.block.Block;
 import org.bukkit.event.block.BlockPlaceEvent;
@@ -86,7 +87,6 @@ import java.lang.reflect.Proxy;
 import java.util.*;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
-import java.util.function.ToIntFunction;
 
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
@@ -110,19 +110,11 @@ final class BreakSpeedPacketTest {
   private final MockFullBlockStaticPlane blocks = new MockFullBlockStaticPlane();
   private Binding binding;
   private int inventoryUpdates;
-  private boolean loaded = true;
-  private final Block block = (Block) Proxy.newProxyInstance(Block.class.getClassLoader(), new Class<?>[]{Block.class},
-    (proxy, method, args) -> switch (method.getName()) {
-      case "getType" -> Material.LEGACY_STONE;
-      case "getData" -> (byte) 3;
-      default -> throw new AssertionError(method);
-    });
   private int serverStateId = 6787;
   private float blockDamage = 0.25f;
   private long nowMillis = 1_000;
   private MinecraftVersion savedVersion;
   private Object savedExecutor;
-  private Object savedStateId;
   private RestartCheck restart;
   private CompletionDurationCheck completion;
 
@@ -133,12 +125,6 @@ final class BreakSpeedPacketTest {
     Field executor = field(Synchronizer.class, "synchronizationExecutor");
     savedExecutor = executor.get(null);
     executor.set(null, (Executor) scheduled::add);
-    Field stateId = field(BlockVariantNativeAccess.class, "flattenedStateId");
-    savedStateId = stateId.get(null);
-    stateId.set(null, (ToIntFunction<Block>) input -> {
-      assertSame(block, input);
-      return serverStateId;
-    });
     channel.pipeline().addLast("decoder", new ChannelInboundHandlerAdapter());
     channel.pipeline().addLast("encoder", new ChannelOutboundHandlerAdapter());
     binding = Binding.bind(channel);
@@ -156,7 +142,6 @@ final class BreakSpeedPacketTest {
     linker.disable();
     binding.close();
     channel.finishAndReleaseAll();
-    field(BlockVariantNativeAccess.class, "flattenedStateId").set(null, savedStateId);
     field(Synchronizer.class, "synchronizationExecutor").set(null, savedExecutor);
     field(MinecraftVersion.class, "currentVersion").set(null, savedVersion);
   }
@@ -729,7 +714,7 @@ final class BreakSpeedPacketTest {
     User user = user(777);
     cancelStop(user);
     assertCorrection(777, 6787);
-    loaded = false;
+    user.world().unloadChunk(TARGET.getX() >> 4, TARGET.getZ() >> 4);
     cancelStop(user);
     assertNull(channel.readOutbound());
     assertEquals(2, inventoryUpdates);
@@ -744,8 +729,8 @@ final class BreakSpeedPacketTest {
       event -> observed.add(((SingleBlockChangePacket) event.packet()).blockUpdate().stateId()), BLOCK_CHANGE);
     try {
       cancelStop(user);
-      assertTrue(observed.isEmpty());
-      assertNull(channel.readOutbound());
+      assertEquals(List.of(19), observed);
+      assertCorrection(47, 19);
       assertEquals(1, inventoryUpdates);
     } finally {
       PacketEventBus.removeListener(listener);
@@ -756,30 +741,32 @@ final class BreakSpeedPacketTest {
   void legacyCorrectionDoesNotSendMetadataToAModernClient() throws Exception {
     MinecraftVersion.setCurrent(VER1_8_0);
     cancelStop(user(777));
-    assertNull(channel.readOutbound());
+    assertCorrection(777, serverStateId);
     assertEquals(1, inventoryUpdates);
   }
 
   @Test
-  void matchingNumericIdsInDifferentProtocolsStillOnlyRefreshTheInventory() throws Exception {
+  void matchingNumericIdsInDifferentProtocolsUseTheClientWorld() throws Exception {
     serverStateId = 1;
     cancelStop(user(774));
     assertEquals(1, inventoryUpdates);
-    assertNull(channel.readOutbound());
+    assertCorrection(774, serverStateId);
   }
 
   @Test
   void raytraceRefreshesTheTargetAndItsSixNeighborsOnMatchingProtocols() throws Exception {
     User user = miningUser(777);
-    var method = Interaction.class.getDeclaredMethod("refreshBlocksAround", User.class, Location.class);
+    var method = Interaction.class.getDeclaredMethod("refreshBlocksAround", User.class, BlockPosition.class);
     method.setAccessible(true);
-    method.invoke(enabledCheck(Interaction.class), user, TARGET.toLocation(user.player().getWorld()));
+    method.invoke(enabledCheck(Interaction.class), user, TARGET);
     assertNull(channel.readOutbound());
     scheduled.remove().run();
     assertEquals(1, inventoryUpdates);
     var expected = new ArrayList<BlockPosition>();
     expected.add(TARGET);
-    for (Direction face : Direction.values()) expected.add(TARGET.offset(face));
+    for (Direction face : Direction.values()) {
+      expected.add(TARGET.offset(face));
+    }
     for (BlockPosition position : expected) {
       ByteBuf bytes = channel.readOutbound();
       assertNotNull(bytes);
@@ -792,6 +779,12 @@ final class BreakSpeedPacketTest {
       }
     }
     assertNull(channel.readOutbound());
+
+    method.invoke(enabledCheck(Interaction.class), user, TARGET);
+    user.world().resetWorldState();
+    scheduled.remove().run();
+    assertNull(channel.readOutbound());
+    assertEquals(1, inventoryUpdates);
   }
 
   @Test
@@ -812,7 +805,7 @@ final class BreakSpeedPacketTest {
     var checks = new InteractionTestSupport();
     User user = user(777);
     user.meta().abilities().setGameMode(GameMode.CREATIVE);
-    user.player().getInventory().setItem(0, new ItemStack(Material.DIAMOND_SWORD));
+    user.player().getInventory().setItem(0, new ItemStack(org.bukkit.Material.DIAMOND_SWORD));
     blocks.horizontalFill(TARGET.getY());
     var meta = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
     MutableBlockDigPacket packet = WirePackets.createPlayPacket(BLOCK_DIG, 777);
@@ -917,9 +910,8 @@ final class BreakSpeedPacketTest {
     var checks = new InteractionTestSupport();
     User user = user(777);
     blocks.horizontalFill(TARGET.getY());
-    var world = user.player().getWorld();
     var hit = new MovingObjectPosition(3, 65, -2, Direction.UP, TARGET.up());
-    var digging = new BlockInteraction(0, null, world, user.player(), TARGET, Direction.UP.getIndex(),
+    var digging = new BlockInteraction(0, null, user, TARGET, Direction.UP.getIndex(),
       InteractionType.BREAK, Material.AIR, null, PlayerHand.MAIN_HAND, STOP_DESTROY_BLOCK, 0, 0, 0, 83);
     var miss = new RaytraceEvaluation(digging, hit);
     assertEquals(TARGET, miss.targetBlock());
@@ -1139,7 +1131,7 @@ final class BreakSpeedPacketTest {
   }
 
   private void holdNextBreak(User user, Interaction.InteractionMeta meta) throws Exception {
-    pendingInteractions(meta).add(new BlockInteraction(0, null, user.player().getWorld(), user.player(), TARGET,
+    pendingInteractions(meta).add(new BlockInteraction(0, null, user, TARGET,
       1, InteractionType.START_BREAK, null, null, null, START_DESTROY_BLOCK, 0, 0, 0, -1));
     meta.remainingBlockStart = 1;
   }
@@ -1278,7 +1270,7 @@ final class BreakSpeedPacketTest {
     var mining = field(CivbreakHeuristic.CivbreakMeta.class, "isMining");
     mining.setBoolean(civbreak.metaOf(user), true);
     interaction.isBreakingBlock = user.meta().attack().inBreakProcess = true;
-    loaded = false;
+    user.world().unloadChunk(TARGET.getX() >> 4, TARGET.getZ() >> 4);
     dig(user, DROP_ITEM, false);
     assertTrue(interaction.isBreakingBlock);
     assertTrue(mining.getBoolean(civbreak.metaOf(user)));
@@ -1512,8 +1504,7 @@ final class BreakSpeedPacketTest {
   }
 
   private BlockInteraction placement(User user, MutableUseItemOnPacket packet) {
-    // Start after placement classification, which requires a live Bukkit material registry.
-    return new BlockInteraction(0, null, user.player().getWorld(), user.player(), TARGET,
+    return new BlockInteraction(0, null, user, TARGET,
       Direction.UP.getIndex(), InteractionType.PLACE, Material.DIRT, null, packet.hand(), null,
       0.5f, 1, 0.5f, packet.sequenceNumber().orElse(-1));
   }
@@ -1584,8 +1575,7 @@ final class BreakSpeedPacketTest {
 
   private User user(int protocol) throws Exception {
     var world = FakeWorldFactory.createWorld((name, args) -> switch (name) {
-      case "isChunkLoaded" -> loaded;
-      case "getBlockAt" -> block;
+      case "isChunkLoaded", "getBlockAt" -> throw new AssertionError("Unexpected Bukkit terrain read");
       default -> null;
     });
     UUID id = UUID.randomUUID();
@@ -1599,7 +1589,7 @@ final class BreakSpeedPacketTest {
     });
     User user = UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
       case "binding" -> binding;
-      case "blockCache" -> blocks;
+      case "blocks" -> blocks;
       case "protocolVersion" -> protocol;
       case "latency" -> 0;
       default -> null;
@@ -1608,6 +1598,14 @@ final class BreakSpeedPacketTest {
     field(Binding.class, "protocolVersion").set(binding, protocol);
     setHotbarItem(user, 0, null);
     user.meta().movement().setOnGround(true);
+    int idOnWire = protocol == 47 ? 19 : serverStateId;
+    user.world().stageChunkUpdate(TARGET.getX() >> 4, TARGET.getZ() >> 4, Blocks.forProtocol(protocol), ChunkColumnData.EMPTY, true).run();
+    var updates = new ArrayList<BlockUpdate>();
+    updates.add(new BlockUpdate(TARGET, idOnWire));
+    for (Direction side : Direction.values()) {
+      updates.add(new BlockUpdate(TARGET.offset(side), idOnWire));
+    }
+    user.world().stageBlockUpdates(updates).run();
     return user;
   }
 

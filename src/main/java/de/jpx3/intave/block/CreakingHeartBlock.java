@@ -12,9 +12,9 @@
 package de.jpx3.intave.block;
 
 import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.Creaking;
 import de.jpx3.intave.share.CreakingHeartState;
-import de.jpx3.intave.share.Direction.Axis;
 
 import static de.jpx3.intave.block.state.property.BlockStateProperties.*;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_4;

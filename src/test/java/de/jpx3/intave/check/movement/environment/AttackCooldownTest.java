@@ -26,7 +26,7 @@ final class AttackCooldownTest {
 	void debugShowsMissingTicksInvalidSpeedAndRespawnLoading() {
 		AttackCooldown cooldown = new AttackCooldown();
 		for (int tick = 0; tick < 6; tick++) cooldown.tick();
-		cooldown.possibleReset(AttackCooldown.ResetCause.DIG_ABORT, false);
+		cooldown.possibleReset(AttackCooldownResetCause.DIG_ABORT, false);
 		assertEquals("§d|§6|||||||||", cooldown.debugSummary(4.0, false));
 		assertTrue(cooldown.debugDetails(4.0, false).contains("Idle ticks can go unreported."));
 		cooldown.respawn(769);
@@ -48,7 +48,7 @@ final class AttackCooldownTest {
 		assertEquals("§8||||||||||", cooldown.debugSummary(1.0, true));
 		cooldown.tick();
 		cooldown.tick();
-		cooldown.possibleReset(AttackCooldown.ResetCause.SWING, true);
+		cooldown.possibleReset(AttackCooldownResetCause.SWING, true);
 		assertEquals("§d|§6||||§8|||||", cooldown.debugSummary(4.0, true));
 	}
 

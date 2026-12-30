@@ -12,9 +12,10 @@
 package de.jpx3.intave.module.debug;
 
 import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.fluid.Fluids;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.wire.entity.EntityMetadataWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntityPositionWirePacket;
@@ -45,12 +46,14 @@ final class BlockInspectionOverlay implements DebugOverlay.Ticking {
 
   @Override
   public void update(User user, IntUnaryOperator allocate, Consumer<int[]> destroy) {
-    if (ticksUntilSample-- > 0) return;
+    if (ticksUntilSample-- > 0) {
+      return;
+    }
     boolean displays = user.protocolVersion() >= VER_1_19_4;
     ticksUntilSample = displays ? 1 : 3;
     MovementMetadata movement = user.meta().movement();
     Position eyes = movement.position().add(0, movement.eyeHeight(), 0);
-    BlockCache cache = user.blockCache();
+    BlockView blocks = user.blocks();
     MovingObjectPosition hit = Raytracing.targetedBlock(user, eyes);
     if (hit == null) {
       if (label != null) {
@@ -65,25 +68,31 @@ final class BlockInspectionOverlay implements DebugOverlay.Ticking {
     }
 
     BlockPosition pos = hit.getBlockPos();
-    BlockCacheEntry state = cache.stateAt(pos.getX(), pos.getY(), pos.getZ());
-    Set<BoundingBox> solid = new LinkedHashSet<>(state.collisionShape().elementaryBoxes());
-    Set<BoundingBox> outline = new LinkedHashSet<>(state.outlineShape().elementaryBoxes());
+    BlockState state = blocks.stateAt(pos);
+    BlockShape collisionShape = blocks.playerCollisionShapeAt(state, pos);
+    BlockShape outlineShape = blocks.outlineShapeAt(state, pos);
+    Set<BoundingBox> solid = new LinkedHashSet<>(collisionShape.elementaryBoxes());
+    Set<BoundingBox> outline = new LinkedHashSet<>(outlineShape.elementaryBoxes());
     int selectionCount = outline.size();
     outline.removeAll(solid);
     boolean details = !displays || movement.isSneaking();
     BlockInspectionText text = new BlockInspectionText(user.protocolVersion(), state, hit, eyes);
     text.shapes(solid.size(), selectionCount, outline.size());
-    text.fluid(Fluids.fluidStateOf(state.type(), state.variantIndex()), details);
-    if (details) text.details(state, hit);
-    text.cache(cache.isClientSpeculatingAt(pos.getX(), pos.getY(), pos.getZ()),
-      cache.currentlyInOverride(pos.getX(), pos.getY(), pos.getZ()), details);
+    text.fluid(blocks.fluidAt(pos), details);
+    if (details) {
+      text.details(state, hit);
+    }
+    text.terrain(blocks.hasSequencedPrediction(pos.getX(), pos.getY(), pos.getZ()),
+      blocks.hasPrediction(pos.getX(), pos.getY(), pos.getZ()), details);
     if (displays) {
       IntStream.Builder retired = IntStream.builder();
       collisions.update(user, solid, allocate, retired);
       selection.update(user, outline, allocate, retired);
       destroy.accept(retired.build().toArray());
-      double top = state.outlineShape().outline().maxY;
-      if (!solid.isEmpty()) top = Math.max(top, state.collisionShape().outline().maxY);
+      double top = outlineShape.outline().maxY;
+      if (!solid.isEmpty()) {
+        top = Math.max(top, collisionShape.outline().maxY);
+      }
       if (label == null) {
         label = new InspectionLabel(allocate.applyAsInt(1));
         markerId = allocate.applyAsInt(1);
@@ -94,7 +103,9 @@ final class BlockInspectionOverlay implements DebugOverlay.Ticking {
       solid.forEach(box -> DebugBoxRenderer.particles(user, box));
       outline.forEach(box -> DebugBoxRenderer.particles(user, box));
       String message = text.chat();
-      if (!message.equals(lastChatText)) user.sendMessage(message);
+      if (!message.equals(lastChatText)) {
+        user.sendMessage(message);
+      }
       lastChatText = message;
     }
   }
@@ -103,7 +114,9 @@ final class BlockInspectionOverlay implements DebugOverlay.Ticking {
     // A block display starts at its lower corner. Rest the cube on the face at the ray intersection.
     float half = HIT_SIZE / 2;
     Position corner = hit.hitVec.add(hit.sideHit.directionVector().scale(half)).add(-half, -half, -half).toPosition();
-    if (corner.equals(markerPosition)) return;
+    if (corner.equals(markerPosition)) {
+      return;
+    }
     int protocol = user.protocolVersion();
     if (markerPosition == null) {
       int stateId = Blocks.forProtocol(protocol).defaultStateId(HIT_MATERIAL);

@@ -12,7 +12,7 @@
 package de.jpx3.intave.check.movement.evaluation;
 
 import de.jpx3.intave.block.collision.Collision;
-import de.jpx3.intave.block.type.BlockTypeAccess;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.environment.MoveMetric;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.math.Hypot;
@@ -64,7 +64,7 @@ public final class LegacyWebContact {
     double uncertainty = reportsEveryTick && omittedPositions == 0
       ? 0 : movement.user().meta().protocol().flyingPacketUncertaintyRadius();
     BoundingBox bounds = BoundingBox.fromPosition(movement.user(), movement, origin);
-    if (!Collision.rasterizedTypeSearch(movement.user(), bounds.shrink(0.001 + uncertainty), BlockTypeAccess.WEB)) {
+    if (!Collision.rasterizedTypeSearch(movement.user(), bounds.shrink(0.001 + uncertainty), Material.COBWEB)) {
       return Deviation.NONE;
     }
 

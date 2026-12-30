@@ -11,10 +11,9 @@
 
 package de.jpx3.intave.benchmark.movement;
 
-import de.jpx3.intave.IntavePlugin;
 import ac.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.physics.BlockPhysics;
+import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.check.movement.environment.MoveMetric;
 import de.jpx3.intave.check.movement.update.SetOrAddMotion;
@@ -33,7 +32,7 @@ import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
-import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.world.PacketTerrain;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 
@@ -70,7 +69,6 @@ final class MovementProbe implements AutoCloseable {
     set(IntavePlugin.class, plugin, "configService", config);
     set(IntavePlugin.class, null, "singletonInstance", plugin);
     ItemProperties.setup();
-    BlockPhysics.setup(MinecraftVersion.current());
     // Initialize the fallback user before report capture installs its offline Bukkit server.
     UserRepository.setup();
     reports = modules.captureReports();
@@ -91,7 +89,7 @@ final class MovementProbe implements AutoCloseable {
     }
   }
 
-  List<Observation> replay(BlockCache blocks, Frame start, List<Frame> frames) {
+  List<Observation> replay(BlockView blocks, Frame start, List<Frame> frames) {
     var user = createUser(blocks, start);
     UserRepository.manuallyRegisterUser(user.player(), user);
     try {
@@ -121,7 +119,7 @@ final class MovementProbe implements AutoCloseable {
     }
   }
 
-  private User createUser(BlockCache blocks, Frame start) {
+  private User createUser(BlockView blocks, Frame start) {
     Position origin = start.position();
     var world = FakeWorldFactory.createWorld((name, args) -> name.equals("isChunkLoaded") ? true : null);
     var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
@@ -132,13 +130,13 @@ final class MovementProbe implements AutoCloseable {
     });
     User user = UserFactory.createTestUserFor(player, (u, key) -> switch (key) {
       case "protocolVersion" -> VER_1_8;
-      case "blockCache" -> blocks;
+      case "blocks" -> blocks;
       case "trustFactor" -> TrustFactor.YELLOW;
       case "justJoined" -> false;
       default -> null;
     });
     user.meta().abilities().setGameMode(de.jpx3.intave.share.GameMode.SURVIVAL);
-    user.meta().connection().pendingClientChunkLoad(0, 0).run();
+    PacketTerrain.pendingChunk(user, 0, 0).run();
     var movement = user.meta().movement();
     movement.setPosition(origin.getX(), origin.getY(), origin.getZ());
     movement.setLastPosition(origin);

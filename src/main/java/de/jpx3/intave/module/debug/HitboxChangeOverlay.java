@@ -14,7 +14,7 @@ package de.jpx3.intave.module.debug;
 import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.module.tracker.entity.Entity.HitboxChange.Cause;
+import de.jpx3.intave.module.tracker.entity.HitboxChangeCause;
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.share.BoundingBox;
@@ -190,20 +190,20 @@ final class HitboxChangeOverlay implements DebugOverlay.Ticking {
   }
 
   private static final class Style {
-    static final EnumMap<Cause, Style> BY_CAUSE = new EnumMap<>(Cause.class);
+    static final EnumMap<HitboxChangeCause, Style> BY_CAUSE = new EnumMap<>(HitboxChangeCause.class);
 
     static {
-      BY_CAUSE.put(Cause.LERP, new Style("Lerp", Material.LIGHT_BLUE_CONCRETE, Material.LIGHT_BLUE_STAINED_GLASS, "#8DE8FF"));
-      BY_CAUSE.put(Cause.SNAP_RECONCILE, new Style("Snap", Material.YELLOW_CONCRETE, Material.YELLOW_STAINED_GLASS, "#FFE270"));
-      BY_CAUSE.put(Cause.CLIENT_TICK_DIMENSIONS, new Style("Tick size", Material.MAGENTA_CONCRETE, Material.MAGENTA_STAINED_GLASS, "#FF98E4"));
-      BY_CAUSE.put(Cause.RELATIVE_MOVE, new Style("Move", Material.LIME_CONCRETE, Material.LIME_STAINED_GLASS, "#A8F178"));
-      BY_CAUSE.put(Cause.TELEPORT, new Style("TP", Material.RED_CONCRETE, Material.RED_STAINED_GLASS, "#FF807A"));
-      BY_CAUSE.put(Cause.POSITION_SYNC, new Style("Sync", Material.ORANGE_CONCRETE, Material.ORANGE_STAINED_GLASS, "#FFBC55"));
-      BY_CAUSE.put(Cause.SPAWN, new Style("Spawn", Material.WHITE_CONCRETE, Material.WHITE_STAINED_GLASS, "white"));
-      BY_CAUSE.put(Cause.METADATA_DIMENSIONS, new Style("Resize"));
-      BY_CAUSE.put(Cause.SCALE_ATTRIBUTE, new Style("Scale"));
-      BY_CAUSE.put(Cause.LEGACY_SLEEP, new Style("Sleep"));
-      BY_CAUSE.put(Cause.TYPE_CHANGE, new Style("Type"));
+      BY_CAUSE.put(HitboxChangeCause.LERP, new Style("Lerp", Material.LIGHT_BLUE_CONCRETE, Material.LIGHT_BLUE_STAINED_GLASS, "#8DE8FF"));
+      BY_CAUSE.put(HitboxChangeCause.SNAP_RECONCILE, new Style("Snap", Material.YELLOW_CONCRETE, Material.YELLOW_STAINED_GLASS, "#FFE270"));
+      BY_CAUSE.put(HitboxChangeCause.CLIENT_TICK_DIMENSIONS, new Style("Tick size", Material.MAGENTA_CONCRETE, Material.MAGENTA_STAINED_GLASS, "#FF98E4"));
+      BY_CAUSE.put(HitboxChangeCause.RELATIVE_MOVE, new Style("Move", Material.LIME_CONCRETE, Material.LIME_STAINED_GLASS, "#A8F178"));
+      BY_CAUSE.put(HitboxChangeCause.TELEPORT, new Style("TP", Material.RED_CONCRETE, Material.RED_STAINED_GLASS, "#FF807A"));
+      BY_CAUSE.put(HitboxChangeCause.POSITION_SYNC, new Style("Sync", Material.ORANGE_CONCRETE, Material.ORANGE_STAINED_GLASS, "#FFBC55"));
+      BY_CAUSE.put(HitboxChangeCause.SPAWN, new Style("Spawn", Material.WHITE_CONCRETE, Material.WHITE_STAINED_GLASS, "white"));
+      BY_CAUSE.put(HitboxChangeCause.METADATA_DIMENSIONS, new Style("Resize"));
+      BY_CAUSE.put(HitboxChangeCause.SCALE_ATTRIBUTE, new Style("Scale"));
+      BY_CAUSE.put(HitboxChangeCause.LEGACY_SLEEP, new Style("Sleep"));
+      BY_CAUSE.put(HitboxChangeCause.TYPE_CHANGE, new Style("Type"));
     }
 
     final String shortName;

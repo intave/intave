@@ -20,9 +20,7 @@ import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.resource.Resources;
-import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.MinecraftKey;
-import de.jpx3.intave.version.ServerProtocolVersion;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -38,7 +36,6 @@ import static de.jpx3.intave.version.ProtocolVersions.*;
 /** Vanilla mining defaults for each client protocol. */
 final class MiningBlock {
   private static final MinecraftKey TOOL = MinecraftKey.withDefaultNamespace("tool");
-  private static final boolean LEGACY_MATERIALS = org.bukkit.Material.getMaterial("OAK_PLANKS") == null;
   private static final NavigableMap<Integer, Map<String, MiningBlock>> VERSIONS = load();
   final float hardness;
   final boolean requiresTool;
@@ -48,19 +45,6 @@ final class MiningBlock {
     this.hardness = hardness;
     this.requiresTool = requiresTool;
     this.tools = tools;
-  }
-
-  static String name(BlockCacheEntry entry) {
-    int server = ServerProtocolVersion.current();
-    if (server >= VER_1_8 && server < VER_1_13 && (entry.type().name().startsWith("LEGACY_") || LEGACY_MATERIALS)) {
-      int id = entry.type().getId() << 4 | (entry.variantIndex() & 15);
-      try {
-        return Blocks.forProtocol(server).stateById(id).material().name().toLowerCase(Locale.ROOT);
-      } catch (IllegalArgumentException unknownState) {
-        return null;
-      }
-    }
-    return entry.type().name().toLowerCase(Locale.ROOT);
   }
 
   static MiningBlock get(int protocol, String name) {

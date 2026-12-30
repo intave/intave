@@ -18,6 +18,7 @@ import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.Plane;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.World;
 
@@ -57,7 +58,7 @@ public final class HopperBlock extends Block {
 		SHAPES.put(Direction.DOWN, merge(body, originFromX16(6, 0, 6, 10, 4, 10)));
 		INTERACTION_SHAPES.put(Direction.DOWN, cavity);
 
-		for (Direction side : Direction.Plane.HORIZONTAL) {
+		for (Direction side : Plane.HORIZONTAL) {
 			int centerX = 8 + side.offsetX() * 6;
 			int centerZ = 8 + side.offsetZ() * 6;
 			BlockShape spout = originFromX16(centerX - 2, 4, centerZ - 2, centerX + 2, 8, centerZ + 2);

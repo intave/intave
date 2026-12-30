@@ -19,7 +19,7 @@ import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.user.User;
 
-import static de.jpx3.intave.share.Direction.Axis.*;
+import static de.jpx3.intave.share.Axis.*;
 
 public final class v8Collider implements Collider {
   private final boolean tryExpandedStep;

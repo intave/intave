@@ -19,13 +19,14 @@ import de.jpx3.intave.share.ChestType;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.DoorHingeSide;
 import de.jpx3.intave.share.Half;
+import de.jpx3.intave.share.Plane;
 import de.jpx3.intave.share.RedstoneSide;
 import de.jpx3.intave.share.StairsShape;
 import de.jpx3.intave.share.WallSide;
 import org.junit.jupiter.api.Test;
 
 import static de.jpx3.intave.block.state.property.BlockStateProperties.*;
-import static de.jpx3.intave.share.Direction.Axis.*;
+import static de.jpx3.intave.share.Axis.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class BlockFamilyShapesTest {
@@ -34,7 +35,7 @@ final class BlockFamilyShapesTest {
 
 	@Test
 	void cornersRotateTogetherWithTheStepAndMirrorForTheTopHalf() {
-		for (Direction facing : Direction.Plane.HORIZONTAL) {
+		for (Direction facing : Plane.HORIZONTAL) {
 			BlockState stairs = world.state(Material.OAK_STAIRS).withProperty(HORIZONTAL_FACING, facing);
 			Direction left = facing.rotateYCCW();
 			for (Half half : Half.values()) {

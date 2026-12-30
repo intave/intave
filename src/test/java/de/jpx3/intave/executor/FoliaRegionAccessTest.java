@@ -1,11 +1,20 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.executor;
 
 import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.module.dispatch.DesyncWatchdog;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
-import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.version.ServerProtocolVersion;
 import net.bytebuddy.ByteBuddy;
 import net.bytebuddy.dynamic.loading.ClassLoadingStrategy;
 import net.bytebuddy.implementation.FixedValue;
@@ -24,8 +33,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_21;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_4;
 import static java.lang.reflect.Modifier.PUBLIC;
 import static java.lang.reflect.Modifier.STATIC;
 import static org.junit.jupiter.api.Assertions.*;
@@ -67,50 +74,35 @@ class FoliaRegionAccessTest {
   }
 
   @Test
-  void blockUpdateChecksTargetOwnershipBeforeAnyChunkAccess() throws Exception {
-    assertChunkReads(false, VER_1_21_4, 0);
-    assertChunkReads(true, VER_1_21_4, 1);
+  void blockUpdateSkipsUnknownTerrainWithoutConsultingTheRegion() {
+    World world = inaccessibleWorld();
+    assertFalse(userIn(world).sendBlockUpdate(new Location(world, -17, 72, 32)));
   }
 
   @Test
-  void blockUpdateSkipsChunkAccessForADifferentClientProtocol() throws Exception {
-    assertChunkReads(true, VER_1_21, 0);
+  void blockUpdateRejectsOtherWorldsBeforeReadingTerrain() {
+    assertFalse(userIn(inaccessibleWorld()).sendBlockUpdate(new Location(inaccessibleWorld(), -17, 72, 32)));
   }
 
-  private void assertChunkReads(boolean owned, int clientProtocol, int expectedReads) throws Exception {
-    var tasks = new ByteBuddy().subclass(Object.class).name(Tasks.class.getName())
-      .defineMethod("isFoliaServer", boolean.class, PUBLIC | STATIC).intercept(FixedValue.value(true)).make();
-    var bukkit = new ByteBuddy().subclass(Object.class).name(Bukkit.class.getName())
-      .defineMethod("isOwnedByCurrentRegion", boolean.class, PUBLIC | STATIC)
-      .withParameters(Location.class).intercept(FixedValue.value(owned))
-      .defineMethod("isOwnedByCurrentRegion", boolean.class, PUBLIC | STATIC)
-      .withParameters(Entity.class).intercept(FixedValue.value(true))
-      .defineMethod("isGlobalTickThread", boolean.class, PUBLIC | STATIC).intercept(FixedValue.value(false)).make();
-    var server = new ByteBuddy().subclass(Object.class).name(ServerProtocolVersion.class.getName())
-      .defineMethod("current", int.class, PUBLIC | STATIC).intercept(FixedValue.value(VER_1_21_4)).make();
-    var client = new ByteBuddy().subclass(Object.class).name(Binding.class.getName())
-      .defineMethod("protocolVersion", int.class, PUBLIC).intercept(FixedValue.value(clientProtocol)).make();
-    Class<?> type = new ByteBuddy().redefine(User.class).make()
-      .include(tasks, bukkit, server, client, new ByteBuddy().redefine(Synchronizer.class).make())
-      .load(getClass().getClassLoader(), ClassLoadingStrategy.Default.CHILD_FIRST).getLoaded();
-    Object binding = type.getMethod("binding").getReturnType().getConstructor().newInstance();
-    Object user = Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) -> {
-      if (method.getName().equals("binding")) {
-        return binding;
-      }
-      return InvocationHandler.invokeDefault(proxy, method, args);
-    });
-    AtomicInteger reads = new AtomicInteger();
-    World world = (World) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{World.class},
+  private World inaccessibleWorld() {
+    return (World) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{World.class},
       (proxy, method, args) -> {
-        if (method.getName().equals("isChunkLoaded")) {
-          assertArrayEquals(new Object[]{-2, 2}, args);
-          reads.incrementAndGet();
-        }
-        return false;
+        throw new AssertionError(method);
       });
-    Location target = new Location(world, -17, 72, 32);
-    assertEquals(false, type.getMethod("sendBlockUpdate", Location.class).invoke(user, target));
-    assertEquals(expectedReads, reads.get());
+  }
+
+  private User userIn(World world) {
+    var terrain = de.jpx3.intave.world.World.create();
+    var player = (Player) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Player.class},
+      (proxy, method, args) -> {
+        assertEquals("getWorld", method.getName());
+        return world;
+      });
+    return (User) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{User.class},
+      (proxy, method, args) -> switch (method.getName()) {
+        case "player" -> player;
+        case "world" -> terrain;
+        default -> InvocationHandler.invokeDefault(proxy, method, args);
+      });
   }
 }

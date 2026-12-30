@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.movement;
 
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.simulator.Simulators;
@@ -64,7 +64,7 @@ public final class LinearityTest {
 		MockFullBlockStaticPlane plane = MockFullBlockStaticPlane.createWithHorizontalPlaneAt(0);
 
 		testUser = UserFactory.createTestUserFor(player, (usr, s) -> switch (s) {
-			case "blockCache" -> plane;
+			case "blocks" -> plane;
 			case "protocolVersion" -> protocolVersion;
 			default -> null;
 		});

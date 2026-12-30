@@ -19,6 +19,7 @@ import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.Block;
 import de.jpx3.intave.block.BlockRegistry;
 import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.item.codec.ComponentItemStackCodec;
 import de.jpx3.intave.item.codec.NbtItemStackProtocol393Codec;
@@ -30,7 +31,6 @@ import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.version.ServerProtocolVersion;
 import io.netty.buffer.ByteBuf;
-import org.bukkit.Material;
 
 import java.util.*;
 
@@ -225,7 +225,7 @@ public final class ItemStack implements Itemlike {
 		return tag == null ? 0 : tag.getInt("Damage", 0);
 	}
 
-	private int damage() {
+	public int damage() {
 		return protocol < 393 ? legacyDataOrZero() : tagOrComponentDamage();
 	}
 
@@ -432,8 +432,42 @@ public final class ItemStack implements Itemlike {
 		}
 	}
 
-	/** Resolves this item's type against the running server's Bukkit materials. */
-	public Optional<Material> bukkitMaterial() {
+	public Material material() {
+		if (!type.namespace().equals("minecraft")) {
+			return Material.AIR;
+		}
+		if (protocol < ProtocolVersions.VER_1_13 && ItemRegistry.supportedProtocolVersions().contains(protocol)) {
+			int id = ItemRegistry.forProtocol(protocol).idOf(type);
+			if (id >= 0 && id < 256) {
+				BlockRegistry registry = Blocks.forProtocol(protocol);
+				int state = id << 4 | (legacyDataOrZero() & 15);
+				if (registry.hasStateId(state)) {
+					return registry.stateById(state).material();
+				}
+			}
+			// These legacy items used separate IDs from the blocks they place.
+			switch (type.path()) {
+				case "bed": return Material.RED_BED;
+				case "banner": return Material.WHITE_BANNER;
+				case "wooden_door": return Material.OAK_DOOR;
+				case "reeds": return Material.SUGAR_CANE;
+				case "melon": return Material.MELON_SLICE;
+				case "netherbrick": return Material.NETHER_BRICK;
+			}
+		}
+		switch (type.path()) {
+			case "grass": return Material.SHORT_GRASS;
+			case "grass_path": return Material.DIRT_PATH;
+			case "chain": return Material.IRON_CHAIN;
+			case "sign": return Material.OAK_SIGN;
+		}
+		Material material = Material.getMaterial(type.path().toUpperCase(Locale.ROOT));
+		return material == null ? Material.AIR : material;
+	}
+
+	/** @deprecated Use {@link #material()} unless calling Bukkit. */
+	@Deprecated
+	public Optional<org.bukkit.Material> bukkitMaterial() {
 		String name = type.path().toUpperCase(Locale.ROOT);
 		if (MinecraftVersions.VER1_13_0.below()) {
 			int server = ServerProtocolVersion.current();
@@ -455,10 +489,10 @@ public final class ItemStack implements Itemlike {
 				return Optional.empty();
 			}
 			if (LegacyBukkitMaterials.HAS_NUMERIC_IDS) {
-				return Optional.ofNullable(Material.getMaterial(id));
+				return Optional.ofNullable(org.bukkit.Material.getMaterial(id));
 			}
 		}
-		return Optional.ofNullable(Material.getMaterial(name));
+		return Optional.ofNullable(org.bukkit.Material.getMaterial(name));
 	}
 
 	// Recordings can emulate a legacy server while running against a modern Bukkit API.
@@ -503,7 +537,7 @@ public final class ItemStack implements Itemlike {
 
 		private static boolean hasNumericIds() {
 			try {
-				Material.class.getMethod("getMaterial", int.class);
+				org.bukkit.Material.class.getMethod("getMaterial", int.class);
 				return true;
 			} catch (NoSuchMethodException ignored) {
 				return false;

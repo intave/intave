@@ -12,7 +12,8 @@
 package de.jpx3.intave.module.test;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.check.movement.update.SetOrAddMotion;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.check.movement.update.MotionUpdateMode;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.test.record.MovementFrameState;
@@ -23,9 +24,9 @@ import de.jpx3.intave.module.test.record.action.ItemCooldownAction;
 import de.jpx3.intave.module.test.record.action.ItemUsePacketAction;
 import de.jpx3.intave.module.test.record.action.RainChangeAction;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
-import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.HeldItemSlot;
+import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.packet.contract.immutable.PlayerActionPacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerInputPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
@@ -37,7 +38,6 @@ import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
-import org.bukkit.Material;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -119,7 +119,7 @@ public final class PhysicsTestRecorder extends Module {
 		movementRecording.insertFrame(
 			boundingBox, input,
 			position, rotation,
-			user.blockCache(),
+			user.blocks(),
 			user.meta().abilities().attributeSnapshot(),
 			movement.gliding,
 			movement.pose(),
@@ -211,7 +211,7 @@ public final class PhysicsTestRecorder extends Module {
 		return beginVelocity(user, motion, null);
 	}
 
-	public @Nullable VelocityCapture beginVelocity(User user, Motion motion, @Nullable SetOrAddMotion.Mode vehicleMode) {
+	public @Nullable VelocityCapture beginVelocity(User user, Motion motion, @Nullable MotionUpdateMode vehicleMode) {
 		MovementRecording movementRecording = recordingSessionOf(user);
 		return movementRecording == null ? null : new VelocityCapture(movementRecording, movementRecording.beginVelocity(motion, vehicleMode));
 	}

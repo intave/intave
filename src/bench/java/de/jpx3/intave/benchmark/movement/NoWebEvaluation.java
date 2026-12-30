@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.benchmark.movement;
 
-import de.jpx3.intave.benchmark.movement.CobwebCourse.Scenario;
 
 import java.io.File;
 
@@ -23,7 +22,7 @@ public final class NoWebEvaluation {
     var report = new MovementReport();
     System.out.printf("%-17s %-17s %5s %7s %8s %11s%n", "Scenario", "Profile", "Ticks", "Peak VL", "Reports", "Setback at");
     try (var probe = new MovementProbe()) {
-      for (Scenario scenario : Scenario.values()) {
+      for (CobwebScenario scenario : CobwebScenario.values()) {
         for (var mode : AugustusNoWeb.values()) {
           if (mode.appliesTo(scenario)) {
             var frames = CobwebCourse.trajectory(scenario, mode);

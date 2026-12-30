@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.world.raytrace;
 
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.combat.Hitbox;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.player.attribute.Attribute;
@@ -37,7 +37,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.UUID;
 
-import static de.jpx3.intave.player.attribute.AttributeModifier.Operation.ADD_NUMBER;
+import static de.jpx3.intave.player.attribute.AttributeOperation.ADD_NUMBER;
 import static de.jpx3.intave.world.raytrace.EntityRaytraceBlockConstraint.IGNORE_BLOCKS;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -184,7 +184,7 @@ class RaytracingReachTest {
     Player player = playerIn(GameMode.SURVIVAL);
     MockFullBlockStaticPlane blocks = MockFullBlockStaticPlane.createWithHorizontalPlaneAt(-10);
     User user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
-      case "blockCache" -> blocks;
+      case "blocks" -> blocks;
       case "protocolVersion" -> ProtocolVersions.VER_1_21_4;
       default -> null;
     });
@@ -213,7 +213,7 @@ class RaytracingReachTest {
     Player player = playerIn(GameMode.SURVIVAL);
     var blocks = MockFullBlockStaticPlane.createWithHorizontalPlaneAt(-10);
     User user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
-      case "blockCache" -> blocks;
+      case "blocks" -> blocks;
       case "protocolVersion" -> ProtocolVersions.VER_26_3;
       default -> null;
     });
@@ -236,7 +236,7 @@ class RaytracingReachTest {
     Player player = playerIn(GameMode.SURVIVAL);
     MockFullBlockStaticPlane blocks = MockFullBlockStaticPlane.createWithHorizontalPlaneAt(-10);
     User user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
-      case "blockCache" -> blocks;
+      case "blocks" -> blocks;
       case "protocolVersion" -> ProtocolVersions.VER_1_21_11;
       default -> null;
     });

@@ -12,6 +12,7 @@
 package de.jpx3.intave.block;
 
 import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.shape.ShapeCacheBehavior;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.share.BlockPosition;
@@ -25,6 +26,32 @@ import static de.jpx3.intave.version.ProtocolVersions.*;
 public abstract class CrossCollisionBlock extends Block {
 	CrossCollisionBlock(Material material, BlockProperties properties, StateDefinition definition) {
 		super(material, properties, definition);
+	}
+
+	@Override
+	public ShapeCacheBehavior shapeCacheBehavior(int protocolVersion) {
+		return protocolVersion < VER_1_13 ? ShapeCacheBehavior.NEIGHBORS : ShapeCacheBehavior.STATE;
+	}
+
+	@Override
+	public BlockState stateForPlacement(BlockPlaceContext context) {
+		BlockState state = super.stateForPlacement(context);
+		if (context.user.protocolVersion() < VER_1_13) {
+			return state;
+		}
+		World world = context.user.blocks();
+		BlockPosition position = context.position;
+		return connectedState(state, context,
+			connectsTo(context.user, world, position.north(), Direction.NORTH),
+			connectsTo(context.user, world, position.east(), Direction.EAST),
+			connectsTo(context.user, world, position.south(), Direction.SOUTH),
+			connectsTo(context.user, world, position.west(), Direction.WEST));
+	}
+
+	protected BlockState connectedState(
+		BlockState state, BlockPlaceContext context, boolean north, boolean east, boolean south, boolean west
+	) {
+		return state.withProperty(NORTH, north).withProperty(EAST, east).withProperty(SOUTH, south).withProperty(WEST, west);
 	}
 
 	@Override

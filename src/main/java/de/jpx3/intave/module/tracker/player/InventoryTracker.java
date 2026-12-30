@@ -13,7 +13,7 @@ package de.jpx3.intave.module.tracker.player;
 
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.block.collision.Collision;
-import de.jpx3.intave.block.type.BlockTypeAccess;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
@@ -121,7 +121,7 @@ public final class InventoryTracker extends Module {
     MovementMetadata movementData = user.meta().movement();
     // 1.8 BlockPortal only sets the portal flag for unmounted entities.
     if (user.protocolVersion() == 47 && movementData.isInVehicle()) return false;
-    return Collision.rasterizedTypeSearch(user, movementData.boundingBox(), BlockTypeAccess.NETHER_PORTAL);
+    return Collision.rasterizedTypeSearch(user, movementData.boundingBox(), Material.NETHER_PORTAL);
   }
 
   //////////////////////////////////////////////////////////////////////////////

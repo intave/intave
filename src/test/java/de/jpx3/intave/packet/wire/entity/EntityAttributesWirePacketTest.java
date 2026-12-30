@@ -15,7 +15,7 @@ import de.jpx3.intave.packet.contract.immutable.EntityAttributesPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityAttributesPacket;
 import de.jpx3.intave.packet.wire.WirePacketTestSupport;
 import de.jpx3.intave.packet.wire.WirePackets;
-import de.jpx3.intave.player.attribute.AttributeModifier;
+import de.jpx3.intave.player.attribute.AttributeOperation;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -66,9 +66,9 @@ final class EntityAttributesWirePacketTest {
 			assertEquals(2, modifiers.size());
 			if (protocol < 767) assertEquals(SPRINT, modifiers.get(0).id());
 			else assertEquals("minecraft:sprinting", modifiers.get(0).key().fullKey());
-			assertEquals(AttributeModifier.Operation.ADD_PERCENTAGE, modifiers.get(0).operation());
+			assertEquals(AttributeOperation.ADD_PERCENTAGE, modifiers.get(0).operation());
 			assertEquals(-0.125, modifiers.get(1).amount());
-			assertEquals(AttributeModifier.Operation.MULTIPLY_PERCENTAGE, modifiers.get(1).operation());
+			assertEquals(AttributeOperation.MULTIPLY_PERCENTAGE, modifiers.get(1).operation());
 		}
 	}
 

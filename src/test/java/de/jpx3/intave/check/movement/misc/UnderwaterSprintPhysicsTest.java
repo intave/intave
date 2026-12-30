@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.movement.misc;
 
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.share.Position;
@@ -61,9 +61,9 @@ final class UnderwaterSprintPhysicsTest {
 				default -> null;
 			}
 		);
-		MockFullBlockStaticPlane blockCache = new MockFullBlockStaticPlane();
+		MockFullBlockStaticPlane blockView = new MockFullBlockStaticPlane();
 		user = UserFactory.createTestUserFor(player, (usr, key) -> switch (key) {
-			case "blockCache" -> blockCache;
+			case "blocks" -> blockView;
 			case "protocolVersion" -> VER_1_21_5;
 			default -> null;
 		});

@@ -11,9 +11,9 @@
 
 package de.jpx3.intave.check.movement.misc;
 
-import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
-import de.jpx3.intave.block.physics.BlockPhysics;
 import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.PlaybackBlockView;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.evaluation.DefaultSimulationEvaluator;
 import de.jpx3.intave.check.movement.search.PostTickMotionType;
@@ -24,7 +24,7 @@ import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemEnchantments;
 import de.jpx3.intave.item.ItemStack;
-import de.jpx3.intave.module.test.record.MaterialVariantStore;
+import de.jpx3.intave.module.test.record.BlockStateKey;
 import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
@@ -39,7 +39,6 @@ import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
-import org.bukkit.Material;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
@@ -68,14 +67,13 @@ final class BaseSimulatorRiptideTest {
   private final PlayerHandTracker hands = new PlayerHandTracker();
   private User user;
   private MovementMetadata movement;
-  private PlaybackBlockCacheView blocks;
+  private PlaybackBlockView blocks;
 
   @AfterEach
   void reset() {
     if (user != null) UserRepository.unregisterUser(user.player());
     user = null;
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
-    BlockPhysics.setup(MinecraftVersions.VER1_21_4);
   }
 
   @TestFactory
@@ -130,7 +128,7 @@ final class BaseSimulatorRiptideTest {
   }
 
   private void angledLaunchClipsOverhangBeforeClearingItsEdge() {
-    blocks.updateBlocks(Map.of(new BlockPosition(1, 85, 0), MaterialVariantStore.of(Material.OAK_TRAPDOOR, 0)));
+    blocks.updateBlocks(Map.of(new BlockPosition(1, 85, 0), BlockStateKey.of(Material.OAK_TRAPDOOR, 0)));
     release(MAIN_HAND, 10, RELEASE_USE_ITEM);
     // The release uses the rotation sent with this movement. Y clips before X clears the trapdoor.
     movement.setRotation(90, -80);
@@ -178,7 +176,7 @@ final class BaseSimulatorRiptideTest {
   @Test
   void ceilingClipsTheLiftAndCancelsTheUpwardImpulseBeforeTravel() {
     setup(VER_26_2, 0.85);
-    blocks.updateBlocks(Map.of(new BlockPosition(1, 82, 0), MaterialVariantStore.of(Material.STONE, 0)));
+    blocks.updateBlocks(Map.of(new BlockPosition(1, 82, 0), BlockStateKey.of(Material.STONE, 0)));
     release(MAIN_HAND, 10, RELEASE_USE_ITEM);
     tick(0, 2.0D - 1.8F);
     assertEquals(REST, movement.baseMotionY(), EPSILON);
@@ -189,7 +187,7 @@ final class BaseSimulatorRiptideTest {
   void leavingShallowWaterUsesAirTravelEvenWithoutRain() {
     setup(VER_1_21_11, 0.5);
     movement.raining = false;
-    blocks.updateBlocks(Map.of(new BlockPosition(0, 80, 0), MaterialVariantStore.of(Material.WATER, 0)));
+    blocks.updateBlocks(Map.of(new BlockPosition(0, 80, 0), BlockStateKey.of(Material.WATER, 0)));
     movement.setInWater(true);
     release(MAIN_HAND, 10, RELEASE_USE_ITEM);
     tick(0, LIFT + LAUNCH);
@@ -200,7 +198,7 @@ final class BaseSimulatorRiptideTest {
   @Test
   void clippedLiftAppliesSoulSandSlowingBeforeHorizontalTravel() {
     setup(VER_1_21_11, 0.85, Material.SOUL_SAND, 79.875D);
-    blocks.updateBlocks(Map.of(new BlockPosition(1, 82, 0), MaterialVariantStore.of(Material.STONE, 0)));
+    blocks.updateBlocks(Map.of(new BlockPosition(1, 82, 0), BlockStateKey.of(Material.STONE, 0)));
     release(MAIN_HAND, 10, RELEASE_USE_ITEM);
     movement.setRotation(90, 0);
     double dx = -3.0D * 0.4F;
@@ -432,13 +430,12 @@ final class BaseSimulatorRiptideTest {
       VER_26_4, MinecraftVersions.VER26_4
     ).get(protocol);
     MinecraftVersion.setCurrent(version);
-    BlockPhysics.setup(version);
     var recording = MovementRecording.create(protocol, version);
     recording.collisionShapes().put(Material.STONE, Map.of(0, BlockShapes.originCube()));
     recording.collisionShapes().put(Material.SOUL_SAND, Map.of(0, BoundingBox.originFromX16(0, 0, 0, 16, 14, 16)));
     recording.collisionShapes().put(Material.OAK_TRAPDOOR, Map.of(0, BoundingBox.originFromX16(0, 13, 0, 16, 16, 16)));
-    blocks = new PlaybackBlockCacheView(recording);
-    blocks.updateBlocks(Map.of(new BlockPosition(0, 79, 0), MaterialVariantStore.of(floor, 0)));
+    blocks = new PlaybackBlockView(recording);
+    blocks.updateBlocks(Map.of(new BlockPosition(0, 79, 0), BlockStateKey.of(floor, 0)));
     var start = Position.of(x, y, 0.5);
     var world = FakeWorldFactory.createWorld((name, args) -> switch (name) {
       case "isChunkLoaded", "isChunkInUse" -> true;
@@ -454,7 +451,7 @@ final class BaseSimulatorRiptideTest {
       default -> null;
     });
     user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
-      case "blockCache" -> blocks;
+      case "blocks" -> blocks;
       case "protocolVersion" -> protocol;
       default -> null;
     });

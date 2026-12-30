@@ -20,12 +20,10 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.module.violation.ViolationContext;
 import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
-import de.jpx3.intave.user.User;
 import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.block.Block;
-import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockPlaceEvent;
 
 import java.util.ArrayList;
@@ -58,34 +56,39 @@ public final class Speed extends PlayerCheckPart<Scaffold> {
 
 	@BukkitEventSubscription
 	public void blockPlacement(BlockPlaceEvent place) {
-		Player player = place.getPlayer();
-		User user = userOf(player);
+		User user = owningUser();
+		BlockPosition block = new BlockPosition(place.getBlockPlaced().getLocation());
+		int againstY = place.getBlockAgainst().getY();
+		boolean cancelled = place.isCancelled();
+		long placedAt = System.currentTimeMillis();
+		user.world().runOnEventLoopIfEpochMatches(user.world().epoch(), () -> analyzePlacement(block, againstY, cancelled, placedAt));
+	}
+
+	private void analyzePlacement(BlockPosition block, int againstY, boolean cancelled, long placedAt) {
+		User user = owningUser();
 		MovementMetadata movementData = user.meta().movement();
 		Effects potions = user.meta().abilities().potions();
 
-		Block block = place.getBlockPlaced();
-		Block blockAgainst = place.getBlockAgainst();
-
-		if (parentCheck().isBridgingPlacement(block, player)) {
+		if (parentCheck().isBridgingPlacement(block, user)) {
 			List<Long> placementSpeedHistory = this.placementSpeedHistory;
 
 			if (placementSpeedHistory.size() >= CHECK_LENGTH) {
 				placementSpeedHistory.remove(0);
 			}
 
-			if (block.getY() == blockAgainst.getY()) {
-				placementSpeedHistory.add(System.currentTimeMillis() - lastPlacement);
-				lastPlacement = System.currentTimeMillis();
+			if (block.getY() == againstY) {
+				placementSpeedHistory.add(placedAt - lastPlacement);
+				lastPlacement = placedAt;
 			} else {
-				placementSpeedHistory.add(System.currentTimeMillis() - lastPlacement + 1000);
+				placementSpeedHistory.add(placedAt - lastPlacement + 1000);
 			}
 
 			if (placementSpeedHistory.size() >= CHECK_LENGTH) {
 				double average = placementSpeedHistory.stream().mapToDouble(value -> value).average().orElse(500);
 				boolean inOneLine = placementHistory.isStraight(2);
 
-				boolean noSneaking = System.currentTimeMillis() - movementData.lastTimeSneaking > 8000;
-				boolean recentJump = System.currentTimeMillis() - movementData.lastTimeJumped < 750;
+				boolean noSneaking = placedAt - movementData.lastTimeSneaking > 8000;
+				boolean recentJump = placedAt - movementData.lastTimeJumped < 750;
 				float yawToNextNinetyDeg = Math.abs(user.meta().movement().rotationYaw()) % 90;
 				boolean ninetyDegreeAngle = yawToNextNinetyDeg < 10 || yawToNextNinetyDeg > 80;
 
@@ -106,10 +109,9 @@ public final class Speed extends PlayerCheckPart<Scaffold> {
 				int speedAmplifier = potions.speed().level();
 				minAverage /= 0.15 * speedAmplifier * speedAmplifier + 1;
 
-//        player.sendMessage(average + "/" + minAverage + " " + noHardFault + "hf " + ninetyDegreeAngle + "90 " + noSneaking + "ns " + recentJump + "rj " + inOneLine + "il");
 				if (average < minAverage) {
 					Violation violation = Violation.builderFor(Scaffold.class)
-						.forPlayer(player).withDefaultThreshold()
+						.forPlayer(user.player()).withDefaultThreshold()
 						.withTranslatedMessage(COMMON_FLAG_MESSAGE_KEY)
 						.withDetails(((int) average / 50) + " t/b, limit at " + ((int) minAverage / 50) + " t/b")
 						.appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
@@ -124,8 +126,8 @@ public final class Speed extends PlayerCheckPart<Scaffold> {
 			}
 		}
 
-		if (!place.isCancelled()) {
-			placementHistory.add(new BlockPosition(block.getX(), block.getY(), block.getZ()));
+		if (!cancelled) {
+			placementHistory.add(block);
 		}
 	}
 }

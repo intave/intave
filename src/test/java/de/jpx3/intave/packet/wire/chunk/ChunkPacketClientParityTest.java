@@ -15,10 +15,10 @@ import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.wire.WirePackets;
-import de.jpx3.intave.share.ChunkData;
+import de.jpx3.intave.share.ChunkColumnData;
 import de.jpx3.intave.share.ChunkLightData;
-import de.jpx3.intave.share.ChunkPalette;
-import de.jpx3.intave.share.ChunkSection;
+import de.jpx3.intave.share.PalettedContainer;
+import de.jpx3.intave.share.ChunkSectionData;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.DynamicTest;
@@ -123,7 +123,7 @@ final class ChunkPacketClientParityTest {
 		for (int protocol : registry(CLIENTBOUND).supportedProtocolVersions()) {
 			if (protocol < 477) continue;
 			tests.add(dynamicTest("protocol " + protocol + " signed section counters", () -> {
-				var codec = ChunkSection.streamCodec(protocol, false);
+				var codec = ChunkSectionData.streamCodec(protocol, false);
 				ByteBuf input = Unpooled.buffer(), output = Unpooled.buffer();
 				try {
 					input.writeShort(0);
@@ -138,7 +138,7 @@ final class ChunkPacketClientParityTest {
 					for (int count = Short.MIN_VALUE; count <= Short.MAX_VALUE; count++) {
 						input.readerIndex(0).setShort(0, count);
 						if (protocol >= 775) input.setShort(2, ~count);
-						ChunkSection section = codec.decode(input);
+						ChunkSectionData section = codec.decode(input);
 						assertFalse(input.isReadable());
 						assertEquals(count, section.nonAirCount());
 						assertEquals(protocol >= 775, section.hasFluidCount());
@@ -236,14 +236,14 @@ final class ChunkPacketClientParityTest {
 
 	private void checkFields(Packet packet, int protocol, String name, Headers range) {
 		if (range != null) {
-			ChunkPalette palette;
+			PalettedContainer palette;
 			if (packet instanceof ChunksBiomesPacket update) {
 				assertEquals(2, update.chunks().get(0).sections().size());
 				palette = update.chunks().get(0).sections().get(0);
 			} else {
-				List<ChunkSection> sections = ((MapChunkPacket) packet).chunkData().sections();
+				List<ChunkSectionData> sections = ((MapChunkPacket) packet).chunkData().sections();
 				assertEquals(2, sections.size());
-				ChunkSection first = sections.get(0);
+				ChunkSectionData first = sections.get(0);
 				assertEquals(-1, first.nonAirCount());
 				if (protocol >= 775) assertEquals(4097, first.fluidCount());
 				palette = name.startsWith("block") ? first.blockStates() : first.biomes();
@@ -258,7 +258,7 @@ final class ChunkPacketClientParityTest {
 			assertEquals(palette.value(1), palette.value(palette.size() - 1));
 		} else if (protocol < 107) {
 			String[] parts = name.split("-");
-			ChunkData data = ((ChunkLoad) packet).chunkData(0);
+			ChunkColumnData data = ((ChunkLoad) packet).chunkData(0);
 			assertEquals(parts[0].equals("1"), data.skyLight());
 			assertEquals(Integer.parseInt(parts[1]), data.sections().size());
 			assertEquals(parts.length == 2 || parts[2].equals("1") ? 256 : 0, data.biomeIds().length);
@@ -268,7 +268,7 @@ final class ChunkPacketClientParityTest {
 			assertEquals(2, chunk.chunkData().sections().size());
 			if (name.startsWith("count")) {
 				int count = Integer.parseInt(name.substring(5));
-				ChunkSection first = chunk.chunkData().sections().get(0);
+				ChunkSectionData first = chunk.chunkData().sections().get(0);
 				assertEquals(count, first.nonAirCount());
 				assertEquals(protocol >= 775 ? ~count : -1, first.fluidCount());
 			} else if (name.equals("repeatedHeight")) {
@@ -371,7 +371,7 @@ final class ChunkPacketClientParityTest {
 		} else if (packet instanceof LightUpdatePacket light) {
 			checkLight(light.lightData());
 		} else if (packet instanceof ChunksBiomesPacket biomes) {
-			List<ChunkPalette> sections = biomes.chunks().get(0).sections();
+			List<PalettedContainer> sections = biomes.chunks().get(0).sections();
 			assertEquals(2, sections.size());
 			checkBiomes(protocol, sections.get(0), sections.get(1));
 		} else if (packet instanceof ChunkBatchFinishedPacket finished) {
@@ -411,9 +411,9 @@ final class ChunkPacketClientParityTest {
 		}
 	}
 
-	private void checkSections(int protocol, ChunkData data) {
+	private void checkSections(int protocol, ChunkColumnData data) {
 		assertEquals(2, data.sections().size());
-		ChunkSection first = data.sections().get(0), second = data.sections().get(1);
+		ChunkSectionData first = data.sections().get(0), second = data.sections().get(1);
 		int scale = protocol < 393 ? 16 : 1;
 		int paletteSize = protocol >= 107 && protocol <= 109 ? 16 : 17;
 		for (int i = 0; i < 4096; i++) {
@@ -434,7 +434,7 @@ final class ChunkPacketClientParityTest {
 		if (protocol < 573) assertEquals(protocol < 393 ? 255 : 4, data.biomeIds()[255]);
 	}
 
-	private void checkBiomes(int protocol, ChunkPalette first, ChunkPalette second) {
+	private void checkBiomes(int protocol, PalettedContainer first, PalettedContainer second) {
 		assertEquals(protocol >= 778 ? 4096 : 64, first.size());
 		assertEquals(first.size(), second.size());
 		for (int i = 0; i < first.size(); i++) {

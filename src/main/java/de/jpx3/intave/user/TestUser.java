@@ -11,14 +11,15 @@
 
 package de.jpx3.intave.user;
 
+import ac.intave.access.player.trust.TrustFactor;
 import ac.intave.cloud.protocol.Packet;
 import ac.intave.cloud.protocol.listener.Serverbound;
-import ac.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.fluid.FluidFlow;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.inside.BlockInsideCheck;
 import de.jpx3.intave.block.inside.BlockInsideChecks;
+import de.jpx3.intave.block.view.BlockView;
+import de.jpx3.intave.block.view.PacketBlockView;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.connect.customclient.CustomClientSupportConfig;
@@ -28,8 +29,8 @@ import de.jpx3.intave.module.feedback.FeedbackObserver;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.violation.placeholder.PlayerContext;
 import de.jpx3.intave.module.violation.placeholder.UserContext;
-import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.ConnectionState;
+import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.Collider;
@@ -47,10 +48,7 @@ import de.jpx3.intave.user.permission.PermissionCache;
 import de.jpx3.intave.user.storage.PlayerStorage;
 import de.jpx3.intave.user.storage.Storage;
 import de.jpx3.intave.user.storage.Storages;
-import de.jpx3.intave.world.NonSharedWorld;
-import de.jpx3.intave.world.World;
 import net.md_5.bungee.api.chat.BaseComponent;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
 import java.util.List;
@@ -65,7 +63,6 @@ final class TestUser implements User {
   private final Player player;
   private PlayerStorage storage;
   private final MetadataBundle meta;
-  private final World world = new NonSharedWorld();
   private final Map<Pose, HitboxSize> poseSizes;
   private final BiFunction<User, String, Object> callback;
   private final CustomClientSupportConfig customClientSupportConfig = CustomClientSupportConfig.createDefault();
@@ -134,11 +131,6 @@ final class TestUser implements User {
   @Override
   public MetadataBundle meta() {
     return meta;
-  }
-
-  @Override
-  public World world() {
-    return world;
   }
 
   @Override
@@ -219,9 +211,12 @@ final class TestUser implements User {
     return storage.storageOf(storageClass);
   }
 
+  private final BlockView packetBlocks = new PacketBlockView(this);
+
   @Override
-  public BlockCache blockCache() {
-    return (BlockCache) callback.apply(this, "blockCache");
+  public BlockView blocks() {
+    BlockView blocks = (BlockView) callback.apply(this, "blocks");
+    return blocks == null ? packetBlocks : blocks;
   }
 
   @Override
@@ -340,21 +335,6 @@ final class TestUser implements User {
   @Override
   public HitboxSize sizeOf(Pose pose) {
     return poseSizes.get(pose).scaled(pose.scale(this));
-  }
-
-  @Override
-  public void clearTypeTranslations() {
-
-  }
-
-  @Override
-  public void applyTypeTranslation(Material from, Material to) {
-
-  }
-
-  @Override
-  public Material typeTranslationOf(Material source) {
-    return null;
   }
 
   @Override

@@ -13,6 +13,8 @@ package de.jpx3.intave.share;
 
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.codec.StreamCodec;
 
 import static de.jpx3.intave.codec.JsonStreamCodecs.field;
@@ -21,14 +23,14 @@ import static de.jpx3.intave.codec.JsonStreamCodecs.object;
 public final class PositionedBlockState {
   public static final StreamCodec<JsonReader, JsonWriter, PositionedBlockState> JSON_CODEC = object(
     field("position", BlockPosition.JSON_CODEC, PositionedBlockState::position, BlockPosition.ORIGIN),
-    field("state", BlockCacheEntry.JSON_CODEC, PositionedBlockState::state, BlockCacheEntry.empty()),
+    field("state", BlockState.JSON_CODEC, PositionedBlockState::state, Blocks.AIR.defaultBlockState()),
     PositionedBlockState::new
   );
 
   private final BlockPosition position;
-  private final BlockCacheEntry state;
+  private final BlockState state;
 
-  public PositionedBlockState(BlockPosition position, BlockCacheEntry state) {
+  public PositionedBlockState(BlockPosition position, BlockState state) {
     this.position = position;
     this.state = state;
   }
@@ -37,7 +39,7 @@ public final class PositionedBlockState {
     return position;
   }
 
-  public BlockCacheEntry state() {
+  public BlockState state() {
     return state;
   }
 }

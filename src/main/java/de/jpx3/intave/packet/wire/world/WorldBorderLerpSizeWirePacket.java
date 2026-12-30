@@ -14,7 +14,6 @@ package de.jpx3.intave.packet.wire.world;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.immutable.WorldBorderLerpSizePacket;
-import de.jpx3.intave.packet.wire.world.WorldBorderWirePacket.Action;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Objects;
@@ -29,7 +28,7 @@ public final class WorldBorderLerpSizeWirePacket extends AbstractWorldBorderWire
 		);
 
 	public WorldBorderLerpSizeWirePacket() {
-		action = Action.LERP_SIZE;
+		action = WorldBorderAction.LERP_SIZE;
 	}
 
 	public WorldBorderLerpSizeWirePacket(double oldSize, double newSize, long lerpTime) {
@@ -45,9 +44,10 @@ public final class WorldBorderLerpSizeWirePacket extends AbstractWorldBorderWire
 	}
 
 	@Override
-	public void setAction(Action value) {
+	public void setAction(WorldBorderAction value) {
 		markMutated();
-		if (Objects.requireNonNull(value, "action") != Action.LERP_SIZE)
+		if (Objects.requireNonNull(value, "action") != WorldBorderAction.LERP_SIZE) {
 			throw new IllegalArgumentException("Action is fixed for SET_BORDER_LERP_SIZE");
+		}
 	}
 }

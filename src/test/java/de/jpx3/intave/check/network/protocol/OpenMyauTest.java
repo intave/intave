@@ -188,7 +188,7 @@ final class OpenMyauTest {
       tests.add(mining("BedNuker SWAP after " + ticks + " ticks", c -> c.finishWithFasterTool(ticks)));
     }
     // Both modules can mine stone. BedNuker selects a surrounding block on an enclosed bed.
-    for (var conditions : LegacyMiningScenarios.Conditions.values()) {
+    for (var conditions : MiningConditions.values()) {
       for (int percent = 0; percent <= 100; percent++) {
         float progress = 0.3F * (percent / 100.0F);
         String setting = percent + "% " + conditions;

@@ -22,7 +22,7 @@ import de.jpx3.intave.world.World;
 import org.junit.jupiter.api.Test;
 
 import static de.jpx3.intave.block.state.property.BlockStateProperties.*;
-import static de.jpx3.intave.share.Direction.Axis.*;
+import static de.jpx3.intave.share.Axis.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class BambooBlockTest {
@@ -35,7 +35,7 @@ final class BambooBlockTest {
 	void stalkPropertiesSelectExistingStates() {
 		assertSame(Material.BAMBOO, BAMBOO.material());
 		BlockProperties properties = BAMBOO.properties(USER.protocolVersion());
-		assertSame(BlockProperties.OffsetType.XZ, properties.offsetType());
+		assertSame(OffsetType.XZ, properties.offsetType());
 		assertEquals(1.0F, properties.hardness());
 		assertFalse(properties.suffocates());
 		assertEquals(12, BAMBOO.states().size());
@@ -65,8 +65,8 @@ final class BambooBlockTest {
 		BlockPosition position = new BlockPosition(0, 64, 0);
 		for (BlockState state : BAMBOO.states()) {
 			boolean large = state.property(BAMBOO_LEAVES) == BambooLeaves.LARGE;
-			assertColumn(state.outlineShape(USER, WORLD, position).contextualized(position), 0.25D, 64, 0.25D, large ? 10 : 6);
-			assertColumn(state.collisionShape(USER, WORLD, position).contextualized(position), 0.25D, 64, 0.25D, 3);
+			assertColumn(state.outlineShape(USER, WORLD, position).toWorldSpace(position), 0.25D, 64, 0.25D, large ? 10 : 6);
+			assertColumn(state.collisionShape(USER, WORLD, position).toWorldSpace(position), 0.25D, 64, 0.25D, 3);
 		}
 	}
 
@@ -86,7 +86,7 @@ final class BambooBlockTest {
 		assertSame(outline, bare.outlineShape(USER, WORLD, BlockPosition.ORIGIN));
 		assertSame(collision, bare.collisionShape(USER, WORLD, BlockPosition.ORIGIN));
 		assertColumn(collision, 0.5D, 0, 0.5D, 3);
-		assertColumn(collision.contextualized(BlockPosition.ORIGIN), 0.25D, 0, 0.25D, 3);
+		assertColumn(collision.toWorldSpace(BlockPosition.ORIGIN), 0.25D, 0, 0.25D, 3);
 	}
 
 	@Test
@@ -98,9 +98,9 @@ final class BambooBlockTest {
 		assertSame(collision, state.collisionShape(USER, WORLD, top));
 		double centerX = 7.25D + 0.5D * (5 / 15.0F);
 		double centerZ = -2.75D + 0.5D * (2 / 15.0F);
-		assertColumn(collision.contextualized(bottom), centerX, 64, centerZ, 3);
-		assertColumn(collision.contextualized(top), centerX, 71, centerZ, 3);
-		assertColumn(state.outlineShape(USER, WORLD, top).contextualized(top), centerX, 71, centerZ, 6);
+		assertColumn(collision.toWorldSpace(bottom), centerX, 64, centerZ, 3);
+		assertColumn(collision.toWorldSpace(top), centerX, 71, centerZ, 3);
+		assertColumn(state.outlineShape(USER, WORLD, top).toWorldSpace(top), centerX, 71, centerZ, 6);
 	}
 
 	private static void assertColumn(BlockShape shape, double centerX, int bottom, double centerZ, int width) {

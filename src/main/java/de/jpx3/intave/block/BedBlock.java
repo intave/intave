@@ -11,23 +11,26 @@
 
 package de.jpx3.intave.block;
 
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.BedPart;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.World;
 
 import java.util.Map;
 
+import static de.jpx3.intave.block.shape.BlockShapes.*;
 import static de.jpx3.intave.block.state.property.BlockStateProperties.BED_PART;
 import static de.jpx3.intave.block.state.property.BlockStateProperties.HORIZONTAL_FACING;
 import static de.jpx3.intave.block.state.property.BlockStateProperties.OCCUPIED;
-import static de.jpx3.intave.block.shape.BlockShapes.*;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_14;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_12;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_14;
 
 public class BedBlock extends Block {
 	private static final BlockProperties LEGACY_PROPERTIES = BlockProperties.builder()
@@ -88,5 +91,13 @@ public class BedBlock extends Block {
 		}
 		Direction facing = state.property(HORIZONTAL_FACING);
 		return SHAPES.get(state.property(BED_PART) == BedPart.HEAD ? facing : facing.getOpposite());
+	}
+
+	@Override
+	public @Nullable Motion landed(BlockState state, BlockPosition position, SimulationEnvironment environment, Motion motion) {
+		if (environment.user().protocolVersion() < VER_1_12 || environment.isSneaking() || material() == Material.STRAW_BED) {
+			return null;
+		}
+		return motion.motionY < 0.0D ? motion.copy().multiplyYByFactor(-0.66F) : motion;
 	}
 }

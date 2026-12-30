@@ -21,9 +21,9 @@ import java.util.Objects;
  */
 public final class ChunkBulkData {
 	private final int x, z, sectionMask;
-	private final ChunkData data;
+	private final ChunkColumnData data;
 
-	public ChunkBulkData(int x, int z, int sectionMask, ChunkData data) {
+	public ChunkBulkData(int x, int z, int sectionMask, ChunkColumnData data) {
 		if ((sectionMask & ~0xffff) != 0) {
 			throw new IllegalArgumentException("Legacy chunk masks have 16 bits");
 		}
@@ -49,12 +49,12 @@ public final class ChunkBulkData {
 		return sectionMask;
 	}
 
-	public ChunkData data() {
+	public ChunkColumnData data() {
 		return data;
 	}
 
 	public static StreamCodec<ByteBuf, ByteBuf, ChunkBulkData> streamCodec(int x, int z, int sectionMask, boolean skyLight) {
-		return ChunkData.legacyBulkStreamCodec(Integer.bitCount(sectionMask), skyLight).beforeAndAfter(
+		return ChunkColumnData.legacyBulkStreamCodec(Integer.bitCount(sectionMask), skyLight).beforeAndAfter(
 			data -> new ChunkBulkData(x, z, sectionMask, data), ChunkBulkData::data
 		);
 	}

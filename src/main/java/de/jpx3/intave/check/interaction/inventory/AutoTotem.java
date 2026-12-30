@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.interaction.inventory;
 
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.interaction.Inventory;
 import de.jpx3.intave.executor.Synchronizer;
@@ -27,7 +28,6 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
-import org.bukkit.Material;
 import org.bukkit.inventory.PlayerInventory;
 
 import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
@@ -147,7 +147,7 @@ public final class AutoTotem extends MetaCheckPart<Inventory, AutoTotem.AutoTote
 	}
 
 	private boolean empty(org.bukkit.inventory.ItemStack item) {
-		return item == null || item.getAmount() <= 0 || item.getType() == Material.AIR;
+		return item == null || item.getAmount() <= 0 || Material.fromBukkit(item.getType()) == Material.AIR;
 	}
 
 	public static class AutoTotemMeta extends CheckCustomMetadata {

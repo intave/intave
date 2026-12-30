@@ -18,8 +18,6 @@ import java.util.Set;
 public final class Teleport {
 	public static final double CONFIRMATION_TOLERANCE = 0.001;
 
-	public enum LegacyMotionPacket { NONE, ENTITY_VELOCITY, EXPLOSION }
-
 	private final long uniqueId;
 	private final OptionalInt id;
 	private final PositionMoveRotation change;

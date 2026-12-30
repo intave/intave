@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.interaction.scaffold;
 
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.interaction.Scaffold;
 import de.jpx3.intave.module.Modules;
@@ -21,7 +22,6 @@ import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.user.User;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockPlaceEvent;
 
@@ -107,7 +107,7 @@ public final class JumpAndPlace extends PlayerCheckPart<Scaffold> {
 			return;
 		}
 		Material material = user.meta().inventory().heldItemType();
-		boolean hasPlaceable = material.isBlock() && material.isSolid();
+		boolean hasPlaceable = material.isBlock() && material.properties(user.protocolVersion()).hasCollision();
 		if (!hasPlaceable) {
 			return;
 		}
@@ -118,7 +118,7 @@ public final class JumpAndPlace extends PlayerCheckPart<Scaffold> {
 	public void on(BlockPlaceEvent place) {
 		Player player = place.getPlayer();
 
-		if (place.getBlock().getY() < player.getLocation().getBlockY()
+		if (place.getBlockPlaced().getY() < player.getLocation().getBlockY()
 			&& isOneLine(lastBlocksPlaced) && lastBlocksPlaced.contains(new BlockPosition(place.getBlockAgainst().getLocation()))) {
 			if (violationLevel > 5) {
 				Violation violation = Violation.builderFor(Scaffold.class)
@@ -138,7 +138,7 @@ public final class JumpAndPlace extends PlayerCheckPart<Scaffold> {
 		if (lastBlocksPlaced.size() > 5) {
 			lastBlocksPlaced.remove(0);
 		}
-		lastBlocksPlaced.add(new BlockPosition(place.getBlock().getLocation()));
+		lastBlocksPlaced.add(new BlockPosition(place.getBlockPlaced().getLocation()));
 	}
 
 	private boolean isOneLine(List<BlockPosition> blocks) {

@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.block;
 
-import de.jpx3.intave.block.BlockProperties.OffsetType;
 import de.jpx3.intave.block.shape.BlockClip;
 import de.jpx3.intave.block.shape.BlockRaytrace;
 import de.jpx3.intave.block.shape.BlockShape;
@@ -19,6 +18,7 @@ import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.shape.ShiftedBlockShape;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
@@ -31,8 +31,8 @@ import it.unimi.dsi.fastutil.doubles.DoubleOpenHashSet;
 import it.unimi.dsi.fastutil.doubles.DoubleSet;
 import org.junit.jupiter.api.Test;
 
+import static de.jpx3.intave.share.Axis.*;
 import static de.jpx3.intave.share.BoundingBox.originFromX16;
-import static de.jpx3.intave.share.Direction.Axis.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class BlockOffsetTest {
@@ -48,8 +48,8 @@ final class BlockOffsetTest {
 		assertSame(OffsetType.NONE, plain.offsetType());
 		assertSame(RawVector3d.ZERO, plain.offsetAt(ORIGIN));
 		BlockShape unshifted = new ShiftedBlockShape(BlockShapes.originCube(), plain);
-		assertEquals(BlockShapes.cubeAt(7, 64, -3).outline(), unshifted.contextualized(7, 64, -3).outline());
-		assertTrue(new ShiftedBlockShape(BlockShapes.emptyShape(), shifted).contextualized(ORIGIN).isEmpty());
+		assertEquals(BlockShapes.cubeAt(7, 64, -3).outline(), unshifted.toWorldSpace(7, 64, -3).outline());
+		assertTrue(new ShiftedBlockShape(BlockShapes.emptyShape(), shifted).toWorldSpace(ORIGIN).isEmpty());
 
 		BlockState state = new UnregisteredBlock(Material.STONE, shifted).defaultBlockState();
 		assertSame(BlockShapes.originCube(), state.outlineShape(USER, WORLD, ORIGIN));
@@ -64,8 +64,8 @@ final class BlockOffsetTest {
 		User withOffsets = BlockShapeWorld.user(315);
 		assertSame(RawVector3d.ZERO, flower.getOffset(beforeOffsets, ORIGIN));
 		assertEquals(-0.25, flower.getOffset(withOffsets, ORIGIN).x());
-		BlockShape fixed = flower.outlineShape(beforeOffsets, WORLD, ORIGIN).contextualized(ORIGIN);
-		BlockShape shifted = flower.outlineShape(withOffsets, WORLD, ORIGIN).contextualized(ORIGIN);
+		BlockShape fixed = flower.outlineShape(beforeOffsets, WORLD, ORIGIN).toWorldSpace(ORIGIN);
+		BlockShape shifted = flower.outlineShape(withOffsets, WORLD, ORIGIN).toWorldSpace(ORIGIN);
 		assertEquals(fixed.min(X_AXIS) - 0.25, shifted.min(X_AXIS));
 	}
 
@@ -102,9 +102,9 @@ final class BlockOffsetTest {
 		assertSame(lowered, state.getOffset(USER, ORIGIN));
 
 		BlockShape shape = new ShiftedBlockShape(BlockShapes.originCube(), properties);
-		assertEquals(lowered.y(), shape.contextualized(ORIGIN).min(Y_AXIS));
-		assertEquals(level.y(), shape.contextualized(-70, 0, 77).min(Y_AXIS));
-		assertEquals(80 + lowered.y(), shape.contextualized(0, 80, 0).min(Y_AXIS));
+		assertEquals(lowered.y(), shape.toWorldSpace(ORIGIN).min(Y_AXIS));
+		assertEquals(level.y(), shape.toWorldSpace(-70, 0, 77).min(Y_AXIS));
+		assertEquals(80 + lowered.y(), shape.toWorldSpace(0, 80, 0).min(Y_AXIS));
 
 		RawVector3d middle = state.getOffset(USER, new BlockPosition(1, 0, 1));
 		assertEquals((11 / 15.0F - 1.0D) * 0.2F, middle.y());
@@ -118,29 +118,29 @@ final class BlockOffsetTest {
 		BlockShape wideShape = new ShiftedBlockShape(shape, wide);
 		BlockShape narrowShape = new ShiftedBlockShape(shape, narrow);
 		assertSame(wide.offsetAt(ORIGIN), wide.offsetAt(-70, 77));
-		assertEquals(-0.25D, wideShape.contextualized(ORIGIN).min(X_AXIS));
-		assertEquals(-70.25D, wideShape.contextualized(-70, 32, 77).min(X_AXIS));
-		assertEquals(-0.125D, narrowShape.contextualized(ORIGIN).min(X_AXIS));
+		assertEquals(-0.25D, wideShape.toWorldSpace(ORIGIN).min(X_AXIS));
+		assertEquals(-70.25D, wideShape.toWorldSpace(-70, 32, 77).min(X_AXIS));
+		assertEquals(-0.125D, narrowShape.toWorldSpace(ORIGIN).min(X_AXIS));
 	}
 
 	@Test
-	void contextualizationResolvesOffsetsOnceAndNormalizationRestoresTheBase() {
+	void toWorldSpaceAppliesOffsetsOnceAndToLocalSpaceRestoresTheBase() {
 		BlockProperties properties = BlockProperties.builder().offsetType(OffsetType.XZ).build();
 		BlockShape base = originFromX16(5, 0, 5, 11, 16, 11);
 		BlockShape local = new ShiftedBlockShape(base, properties);
 		BlockPosition position = new BlockPosition(7, 64, -3);
-		assertSame(local, local.normalized(position));
+		assertSame(local, local.toLocalSpace(position));
 		assertEquals(base.outline(), local.outline());
 		RawVector3d offset = properties.offsetAt(position);
-		BlockShape world = local.contextualized(position);
-		assertSame(world, world.contextualized(position));
+		BlockShape world = local.toWorldSpace(position);
+		assertSame(world, world.toWorldSpace(position));
 		assertEquals(7 + base.min(X_AXIS) + offset.x(), world.min(X_AXIS));
 		assertEquals(64 + base.min(Y_AXIS), world.min(Y_AXIS));
 		assertEquals(-3 + base.max(Z_AXIS) + offset.z(), world.max(Z_AXIS));
-		BlockShape normalized = world.normalized(position);
-		assertEquals(base.outline(), normalized.outline());
-		assertEquals(world.outline(), normalized.contextualized(position).outline());
-		assertEquals(base.min(X_AXIS) - 0.25D, normalized.contextualized(ORIGIN).min(X_AXIS));
+		BlockShape restored = world.toLocalSpace(position);
+		assertEquals(base.outline(), restored.outline());
+		assertEquals(world.outline(), restored.toWorldSpace(position).outline());
+		assertEquals(base.min(X_AXIS) - 0.25D, restored.toWorldSpace(ORIGIN).min(X_AXIS));
 	}
 
 	@Test
@@ -149,7 +149,7 @@ final class BlockOffsetTest {
 		BlockProperties properties = BlockProperties.builder().offsetType(OffsetType.XZ).build();
 		BlockShape shape = new ShiftedBlockShape(originFromX16(5, 0, 5, 11, 16, 11), properties);
 		BlockPosition position = new BlockPosition(0, 64, 0);
-		BlockShape worldShape = shape.contextualized(position);
+		BlockShape worldShape = shape.toWorldSpace(position);
 		BoundingBox entity = BoundingBox.fromBounds(0.1, 66, 0.1, 0.2, 67, 0.2);
 		assertEquals(-1.0D, worldShape.allowedOffset(Y_AXIS, entity, -3.0D));
 		assertTrue(worldShape.strictlyInside(0.125, 64.5, 0.125));
@@ -166,10 +166,10 @@ final class BlockOffsetTest {
 	void worldBoxesAreCreatedInTheResolvedCoordinateSpace() {
 		BlockProperties properties = BlockProperties.builder().offsetType(OffsetType.XZ).build();
 		BlockShape shape = new ShiftedBlockShape(BlockShapes.originCube(), properties);
-		BlockShape shifted = shape.contextualized(ORIGIN);
+		BlockShape shifted = shape.toWorldSpace(ORIGIN);
 		assertFalse(shifted.isCubic());
 		assertFalse(shifted.hasFullDownFace());
-		assertFalse(shifted.outline().isOriginBox());
+		assertFalse(shifted.outline().isLocalSpace());
 		assertSame(shifted.elementaryBoxes(), shifted.elementaryBoxes());
 		assertEquals(-0.25D, shifted.min(X_AXIS));
 		assertEquals(0.75D, shifted.max(Z_AXIS));
@@ -179,13 +179,13 @@ final class BlockOffsetTest {
 	@Test
 	void fixedOffsetsApplyToQueriesOnEveryAxis() {
 		BlockShape shape = new ShiftedBlockShape(originFromX16(0, 0, 0, 8, 8, 8), 0.25, -0.125, 0.375);
-		BoundingBox expected = BoundingBox.originFrom(0.25, -0.125, 0.375, 0.75, 0.375, 0.875);
+		BoundingBox expected = BoundingBox.fromLocalBounds(0.25, -0.125, 0.375, 0.75, 0.375, 0.875);
 		assertEquals(expected, shape.outline());
 		assertTrue(shape.intersectsWith(BoundingBox.fromBounds(0.5, 0, 0.6, 1, 1, 1)));
 		assertFalse(shape.intersectsWith(BoundingBox.fromBounds(0, 0, 0, 0.25, 0.25, 0.25)));
 		assertFalse(shape.strictlyInside(0.25, 0, 0.5));
 		assertTrue(shape.strictlyInside(0.5, 0, 0.5));
-		for (Direction.Axis axis : Direction.Axis.values()) {
+		for (Axis axis : Axis.values()) {
 			assertEquals(expected.min(axis), shape.min(axis));
 			assertEquals(expected.max(axis), shape.max(axis));
 			DoubleSet coords = new DoubleOpenHashSet();
@@ -218,7 +218,7 @@ final class BlockOffsetTest {
 			originFromX16(12, 0, 0, 16, 16, 16)
 		);
 		BlockShape movable = new ShiftedBlockShape(shape, properties);
-		BlockShape shifted = movable.contextualized(ORIGIN);
+		BlockShape shifted = movable.toWorldSpace(ORIGIN);
 		assertFalse(shifted.strictlyInside(0.25, 0.5, 0.25));
 		assertFalse(shifted.intersectsWith(BoundingBox.fromBounds(0.125, 0, 0, 0.375, 1, 0.5)));
 		DoubleSet coords = new DoubleOpenHashSet();
@@ -228,7 +228,7 @@ final class BlockOffsetTest {
 		assertEquals(2, shifted.elementaryBoxes().size());
 		assertEquals(0.0D, shifted.elementaryBoxes().get(0).maxX);
 		assertEquals(0.5D, shifted.elementaryBoxes().get(1).minX);
-		assertEquals(10 + properties.offsetAt(10, 10).x(), movable.contextualized(10, 64, 10).min(X_AXIS));
+		assertEquals(10 + properties.offsetAt(10, 10).x(), movable.toWorldSpace(10, 64, 10).min(X_AXIS));
 		assertEquals(0.0D, shape.min(X_AXIS));
 	}
 }

@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.module.tracker.player;
 
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemRegistry;
 import de.jpx3.intave.item.ItemStack;
@@ -35,7 +36,6 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

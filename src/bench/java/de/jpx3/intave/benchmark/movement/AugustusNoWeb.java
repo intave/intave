@@ -12,7 +12,6 @@
 package de.jpx3.intave.benchmark.movement;
 
 import de.jpx3.intave.benchmark.movement.CobwebCourse.Input;
-import de.jpx3.intave.benchmark.movement.CobwebCourse.Scenario;
 import de.jpx3.intave.benchmark.movement.CobwebCourse.State;
 
 /** Observable movement profiles from OpenAugustus f43b117, modules/modes/noweb. Timers assume 20 TPS. */
@@ -34,7 +33,7 @@ enum AugustusNoWeb implements CobwebCourse.Profile {
     this.label = label;
   }
 
-  boolean appliesTo(Scenario scenario) {
+  boolean appliesTo(CobwebScenario scenario) {
     if (this == VANILLA) {
       return true;
     }
@@ -48,18 +47,18 @@ enum AugustusNoWeb implements CobwebCourse.Profile {
   }
 
   @Override
-  public void adjust(Scenario scenario, int tick, State state, Input input) {
+  public void adjust(CobwebScenario scenario, int tick, State state, Input input) {
     input.ignore = this == IGNORE;
     input.solid = this == SOLID;
     if (this == VANILLA || state.webTicks == 0) {
       return;
     }
-    boolean placementReady = scenario != Scenario.RECENT_PLACEMENT || tick >= 12;
+    boolean placementReady = scenario != CobwebScenario.RECENT_PLACEMENT || tick >= 12;
     switch (this) {
       case INTAVE_1477, INTAVE_1473 -> {
         int firstTick = this == INTAVE_1477 ? 5 : 2;
-        boolean hurt = (scenario == Scenario.HURT || scenario == Scenario.STOP_ON_HIT) && tick >= 10 && tick < 20;
-        if (state.webTicks >= firstTick && state.moving && tick % 4 != 0 && !(hurt && scenario == Scenario.STOP_ON_HIT)) {
+        boolean hurt = (scenario == CobwebScenario.HURT || scenario == CobwebScenario.STOP_ON_HIT) && tick >= 10 && tick < 20;
+        if (state.webTicks >= firstTick && state.moving && tick % 4 != 0 && !(hurt && scenario == CobwebScenario.STOP_ON_HIT)) {
           state.velocityZ = hurt ? 0.2F : 0.3F;
           state.airSpeed = hurt ? 0.02F : 0.08F;
         }
@@ -114,11 +113,11 @@ enum AugustusNoWeb implements CobwebCourse.Profile {
     }
 
     // Shared controls run after each mode's update. Vertical samples start above the floor.
-    input.noDown = scenario == Scenario.NO_DOWN;
+    input.noDown = scenario == CobwebScenario.NO_DOWN;
     if (state.webTicks >= 4) {
-      if (scenario == Scenario.ASCEND) {
+      if (scenario == CobwebScenario.ASCEND) {
         state.velocityY = 2.4;
-      } else if (scenario == Scenario.DESCEND) {
+      } else if (scenario == CobwebScenario.DESCEND) {
         state.velocityY = -2.4;
       }
     }

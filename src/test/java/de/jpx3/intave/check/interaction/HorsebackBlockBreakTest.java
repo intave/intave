@@ -11,8 +11,7 @@
 
 package de.jpx3.intave.check.interaction;
 
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.interaction.interaction.BlockInteraction;
 import de.jpx3.intave.check.interaction.interaction.InteractionType;
 import de.jpx3.intave.executor.Synchronizer;
@@ -24,7 +23,6 @@ import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
-import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.PlayerDigAction;
@@ -35,16 +33,15 @@ import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.world.PacketTerrain;
 import de.jpx3.intave.world.permission.BlockBreakPermissionCheck;
 import de.jpx3.intave.world.permission.WorldPermission;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Proxy;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 
@@ -66,7 +63,6 @@ final class HorsebackBlockBreakTest {
   private Interaction check;
   private Object previousExecutor;
   private Object previousPermission;
-  private BlockPosition minedBlock;
 
   @BeforeEach
   void mountHorseInFrontOfWall() throws Exception {
@@ -84,31 +80,12 @@ final class HorsebackBlockBreakTest {
       case "isOnline" -> false;
       default -> null;
     });
-    BlockCache wall = (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(), new Class<?>[]{BlockCache.class},
-      (proxy, method, args) -> {
-        if (method.getName().equals("override") && args[4] == Material.AIR) {
-          minedBlock = new BlockPosition((int) args[1], (int) args[2], (int) args[3]);
-        }
-        if (method.getName().equals("typeAt")) {
-          return Material.STONE;
-        }
-        if (method.getName().equals("variantIndexAt")) {
-          return 0;
-        }
-        if (!method.getName().equals("outlineShapeAt") && !method.getName().equals("peekStateAt")) return null;
-        int x = (int) args[0], y = (int) args[1], z = (int) args[2];
-        boolean stone = z == 3 && y >= 65 && y <= 67;
-        var shape = stone ? BlockShapes.cubeAt(x, y, z) : BlockShapes.emptyShape();
-        if (method.getName().equals("peekStateAt")) {
-          return new BlockCacheEntry(shape, shape, stone ? Material.STONE : Material.AIR, 0);
-        }
-        return shape;
-      });
-    user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
-      case "protocolVersion" -> 777;
-      case "blockCache" -> wall;
-      default -> null;
-    });
+    user = UserFactory.createTestUserFor(player, 777);
+    for (int x = -2; x <= 2; x++) {
+      for (int y = 65; y <= 67; y++) {
+        PacketTerrain.put(user, new BlockPosition(x, y, 3), Material.STONE);
+      }
+    }
     UserRepository.manuallyRegisterUser(player, user);
     setHotbarItem(user, 0, null);
     var spawn = roundTrip(CLIENTBOUND, SPAWN_ENTITY, 777, out ->
@@ -150,7 +127,7 @@ final class HorsebackBlockBreakTest {
     BlockPosition target = new BlockPosition(1, 67, 3);
     assertInitialBreak(target);
 
-    var queued = new BlockInteraction(1, null, user.player().getWorld(), user.player(), target, Direction.NORTH.getIndex(),
+    var queued = new BlockInteraction(1, null, user, target, Direction.NORTH.getIndex(),
       InteractionType.BREAK, Material.AIR, null, PlayerHand.MAIN_HAND, PlayerDigAction.STOP_DESTROY_BLOCK,
       Float.NaN, Float.NaN, Float.NaN, 1);
     var interactions = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
@@ -159,7 +136,8 @@ final class HorsebackBlockBreakTest {
     movement.recordRiderPosition(new Rotation(-90, 0));
     assertTrue(check.receiveMovement(user));
     assertEquals(target, queued.raytraceResult().getBlockPos());
-    assertEquals(target, minedBlock);
+    assertEquals(Material.AIR, user.world().stateAt(target).material());
+    assertTrue(user.world().hasPredictionAt(target.getX(), target.getY(), target.getZ(), false));
   }
 
   @Test

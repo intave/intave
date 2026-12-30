@@ -12,8 +12,8 @@
 package de.jpx3.intave.block.shape;
 
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.BoundingBox;
-import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.Position;
 import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.doubles.DoubleSet;
@@ -49,7 +49,7 @@ public final class ComparisonAlertShape implements BlockShape {
   }
 
   @Override
-  public double allowedOffset(Direction.Axis axis, BoundingBox entity, double offset) {
+  public double allowedOffset(Axis axis, BoundingBox entity, double offset) {
     double first = firstShape.allowedOffset(axis, entity, offset);
     double second = secondShape.allowedOffset(axis, entity, offset);
     if (Math.abs(first - second) > 0.001) {
@@ -61,7 +61,7 @@ public final class ComparisonAlertShape implements BlockShape {
   }
 
   @Override
-  public double min(Direction.Axis axis) {
+  public double min(Axis axis) {
     double first = firstShape.min(axis);
     double second = secondShape.min(axis);
     if (Math.abs(first - second) > 0.001) {
@@ -73,7 +73,7 @@ public final class ComparisonAlertShape implements BlockShape {
   }
 
   @Override
-  public double max(Direction.Axis axis) {
+  public double max(Axis axis) {
     double first = firstShape.max(axis);
     double second = secondShape.max(axis);
     if (Math.abs(first - second) > 0.001) {
@@ -97,23 +97,23 @@ public final class ComparisonAlertShape implements BlockShape {
   }
 
   @Override
-  public BlockShape contextualized(int posX, int posY, int posZ) {
+  public BlockShape toWorldSpace(int posX, int posY, int posZ) {
     return new ComparisonAlertShape(
-      firstShape.contextualized(posX, posY, posZ),
-      secondShape.contextualized(posX, posY, posZ)
+      firstShape.toWorldSpace(posX, posY, posZ),
+      secondShape.toWorldSpace(posX, posY, posZ)
     );
   }
 
   @Override
-  public BlockShape normalized(int posX, int posY, int posZ) {
+  public BlockShape toLocalSpace(int posX, int posY, int posZ) {
     return new ComparisonAlertShape(
-      firstShape.normalized(posX, posY, posZ),
-      secondShape.normalized(posX, posY, posZ)
+      firstShape.toLocalSpace(posX, posY, posZ),
+      secondShape.toLocalSpace(posX, posY, posZ)
     );
   }
 
   @Override
-  public void appendUnsortedCoordsTo(Direction.Axis axis, DoubleSet appendTo) {
+  public void appendUnsortedCoordsTo(Axis axis, DoubleSet appendTo) {
     firstShape.appendUnsortedCoordsTo(axis, appendTo);
 //    secondShape.appendUnsortedCoordsTo(axis, appendTo);
   }

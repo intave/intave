@@ -12,6 +12,7 @@
 package de.jpx3.intave.block.inside;
 
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.Motion;
@@ -36,7 +37,7 @@ public class v215BlockInsideCheck extends v214BlockInsideCheck {
 		}
 
 		Position from = movement.from();
-		for (Direction.Axis axis : Direction.axisStepOrder(actualMovement)) {
+		for (Axis axis : Direction.axisStepOrder(actualMovement)) {
 			double partial = actualMovement.partialMotionIn(axis);
 			if (partial != 0.0) {
 				Position to = from.relative(axis.positive(), partial);

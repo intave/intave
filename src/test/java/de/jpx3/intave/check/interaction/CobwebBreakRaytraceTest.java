@@ -11,13 +11,11 @@
 
 package de.jpx3.intave.check.interaction;
 
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.interaction.interaction.BlockInteraction;
 import de.jpx3.intave.check.interaction.interaction.BlockRaytraceCheck;
 import de.jpx3.intave.check.interaction.interaction.InteractionType;
 import de.jpx3.intave.check.interaction.interaction.RaytraceEvaluation;
-import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.PlayerDigAction;
@@ -29,15 +27,13 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.world.PacketTerrain;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.World;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
-import java.lang.reflect.Proxy;
 
 import static de.jpx3.intave.version.ProtocolVersions.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -58,18 +54,8 @@ final class CobwebBreakRaytraceTest {
       case "getLocation" -> new Location(world, -2.5, 64, 7.5);
       default -> null;
     });
-    var cobweb = new BlockCacheEntry(BlockShapes.originCube().contextualized(WEB), BlockShapes.emptyShape(), Material.COBWEB, 0);
-    var blocks = (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(), new Class<?>[]{BlockCache.class},
-      (proxy, method, args) -> {
-        assertEquals("outlineShapeAt", method.getName());
-        var pos = new BlockPosition((int) args[0], (int) args[1], (int) args[2]);
-        return pos.equals(WEB) ? cobweb.outlineShape() : BlockShapes.emptyShape();
-      });
-    user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
-      case "protocolVersion" -> VER_1_21_11;
-      case "blockCache" -> blocks;
-      default -> null;
-    });
+    user = UserFactory.createTestUserFor(player, VER_1_21_11);
+    PacketTerrain.put(user, WEB, Material.COBWEB);
     UserRepository.manuallyRegisterUser(player, user);
     // The production constructor registers Bukkit listeners.
     check = new InteractionTestSupport().raytrace;
@@ -124,7 +110,7 @@ final class CobwebBreakRaytraceTest {
   }
 
   private RaytraceEvaluation evaluateBreak(double x, double z, float yaw, Direction face) {
-    var dig = new BlockInteraction(1, null, world, user.player(), WEB, face.getIndex(),
+    var dig = new BlockInteraction(1, null, user, WEB, face.getIndex(),
       InteractionType.BREAK, Material.SHEARS, null, PlayerHand.MAIN_HAND, PlayerDigAction.STOP_DESTROY_BLOCK,
       Float.NaN, Float.NaN, Float.NaN, 1);
     return check.singleRaytrace(user, dig, new PositionAndRotation(x, 64, z, yaw, 0));

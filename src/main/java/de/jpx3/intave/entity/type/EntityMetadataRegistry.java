@@ -28,7 +28,7 @@ public final class EntityMetadataRegistry {
 	private final Map<String, Layout> layouts = new HashMap<>();
 	private final List<Serializer> serializers;
 	private final Map<String, Integer> serializerIdsByName = new HashMap<>();
-	private final Map<ValueType, Integer> serializerIds = new EnumMap<>(ValueType.class);
+	private final Map<MetadataValueType, Integer> serializerIds = new EnumMap<>(MetadataValueType.class);
 
 	public static EntityMetadataRegistry forProtocol(int protocol) {
 		if (TABLES.supportedProtocolVersions().contains(protocol)) return TABLES.forProtocol(protocol);
@@ -108,7 +108,7 @@ public final class EntityMetadataRegistry {
 		return serializers.get(id);
 	}
 
-	public int serializerId(ValueType type) {
+	public int serializerId(MetadataValueType type) {
 		return serializerIds.getOrDefault(type, -1);
 	}
 
@@ -117,21 +117,14 @@ public final class EntityMetadataRegistry {
 		return field == null ? -1 : serializerIdsByName.getOrDefault(field.serializer, -1);
 	}
 
-	public enum ValueType {
-		BYTE, SHORT, INT, FLOAT, STRING, ITEM, LEGACY_POSITION, ROTATIONS,
-		VAR_INT, VAR_LONG, BLOCK_STATE, COMPONENT, OPTIONAL_COMPONENT, BOOLEAN, POSITION,
-		OPTIONAL_POSITION, OPTIONAL_UUID, NBT, PARTICLE, PARTICLES, VILLAGER,
-		OPTIONAL_INT, POSE, GLOBAL_POSITION, VECTOR, QUATERNION, PROFILE, PAINTING
-	}
-
 	public static final class Serializer {
 		private static final StreamCodec<JsonReader, JsonWriter, Serializer> CODEC = object(
 			stringField("name", (Serializer s) -> s.name),
-			field("type", enumCodec(ValueType.class), s -> s.type, null), Serializer::new);
+			field("type", MetadataValueType.JSON_CODEC, s -> s.type, null), Serializer::new);
 		public final String name;
-		public final ValueType type;
+		public final MetadataValueType type;
 
-		private Serializer(String name, ValueType type) {
+		private Serializer(String name, MetadataValueType type) {
 			this.name = Objects.requireNonNull(name, "Missing serializer name");
 			this.type = Objects.requireNonNull(type, "Missing serializer wire type");
 		}

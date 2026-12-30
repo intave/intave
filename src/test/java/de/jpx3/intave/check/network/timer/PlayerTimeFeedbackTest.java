@@ -346,7 +346,7 @@ final class PlayerTimeFeedbackTest {
     }
 
     void assertInteractionReply(PacketReceiveEvent reply, boolean forwarded, InteractionType expected) {
-      var placement = new BlockInteraction(0, null, null, user.player(), null, 0,
+      var placement = new BlockInteraction(0, null, user, null, 0,
         PLACE, null, null, null, null, 0, 0, 0, 0);
       interactions.speculativeInteraction = placement;
       int previousVisits = raytraceVisits;

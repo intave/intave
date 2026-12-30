@@ -11,9 +11,8 @@
 
 package de.jpx3.intave.check.network.protocol;
 
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.cache.BlockCaches;
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.BlockView;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.check.combat.killaura.NoSwingHeuristic;
 import de.jpx3.intave.check.combat.killaura.PacketOrderSwingHeuristic;
@@ -57,7 +56,7 @@ import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
 abstract class LegacyPacketScenarios extends ProtocolPacketTestBase {
   static final BlockPosition AIR_USE = new BlockPosition(-1, -1, -1);
-  static final BlockCache STONE_FLOOR = MockFullBlockStaticPlane.createWithHorizontalPlaneAt(63);
+  static final BlockView STONE_FLOOR = MockFullBlockStaticPlane.createWithHorizontalPlaneAt(63);
   User client;
 
   // JUnit only runs lifecycle hooks around the factory. Give every case its own channel and listeners.
@@ -83,8 +82,8 @@ abstract class LegacyPacketScenarios extends ProtocolPacketTestBase {
     });
   }
 
-  BlockCache worldBlocks() {
-    return BlockCaches.emptyCache();
+  BlockView worldBlocks() {
+    return BlockView.EMPTY;
   }
 
   final void joinSurvival() throws ReflectiveOperationException {

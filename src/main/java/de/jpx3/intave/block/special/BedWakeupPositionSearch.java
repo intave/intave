@@ -11,12 +11,12 @@
 
 package de.jpx3.intave.block.special;
 
-import de.jpx3.intave.block.access.VolatileBlockAccess;
-import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.shape.BlockShape;
-import de.jpx3.intave.block.variant.BlockVariant;
+import de.jpx3.intave.block.state.property.BlockStateProperties;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.movement.environment.Pose;
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
@@ -35,8 +35,7 @@ public final class BedWakeupPositionSearch {
 	public static Optional<Position> findStandUpPosition(
 		User user, BlockPosition bedPosition, int positionsToSkip
 	) {
-		BlockVariant bedVariant = VolatileBlockAccess.variantAccess(user, bedPosition);
-		Direction bedDirection = bedVariant.enumProperty(Direction.class, "facing");
+		Direction bedDirection = user.blocks().stateAt(bedPosition).property(BlockStateProperties.HORIZONTAL_FACING);
 		if (bedDirection == null) {
 			return Optional.empty();
 		}
@@ -67,29 +66,29 @@ public final class BedWakeupPositionSearch {
 	}
 
 	private static Optional<Position> standUpPositionAt(User user, BlockPosition candidatePosition) {
-		BlockCache blockCache = user.blockCache();
+		BlockView blockView = user.blocks();
 		int candidateX = candidatePosition.getBlockX();
 		int candidateY = candidatePosition.getBlockY();
 		int candidateZ = candidatePosition.getBlockZ();
-		BlockShape candidateShape = blockCache.collisionShapeAt(candidateX, candidateY, candidateZ);
+		BlockShape candidateShape = blockView.collisionShapeAt(candidateX, candidateY, candidateZ);
 		if (!candidateShape.isEmpty()
-			&& candidateShape.max(Direction.Axis.Y_AXIS) - candidateY > 0.4375D) {
+			&& candidateShape.max(Axis.Y_AXIS) - candidateY > 0.4375D) {
 			return Optional.empty();
 		}
 
 		int groundY = candidateY;
 		BlockShape groundShape = candidateShape;
-		int minimumY = blockCache.heightBounds().minimum;
+		int minimumY = blockView.heightBounds().minimum;
 		while (groundY > minimumY
 			&& candidateY - groundY <= 2
 			&& groundShape.isEmpty()) {
-			groundShape = blockCache.collisionShapeAt(candidateX, --groundY, candidateZ);
+			groundShape = blockView.collisionShapeAt(candidateX, --groundY, candidateZ);
 		}
 		if (groundShape.isEmpty()) {
 			return Optional.empty();
 		}
 
-		double standingY = groundShape.max(Direction.Axis.Y_AXIS) + 2.0E-7D;
+		double standingY = groundShape.max(Axis.Y_AXIS) + 2.0E-7D;
 		if (candidateY - standingY > 2.0D) {
 			return Optional.empty();
 		}

@@ -46,7 +46,7 @@ abstract class AbstractSection implements Section {
 		return state;
 	}
 
-	private static int index(int x, int y, int z) {
+	static int index(int x, int y, int z) {
 		if (x < 0 || x >= SIDE || y < 0 || y >= SIDE || z < 0 || z >= SIDE) {
 			throw new IndexOutOfBoundsException("Position (" + x + ", " + y + ", " + z + ") outside section");
 		}
@@ -61,12 +61,20 @@ abstract class AbstractSection implements Section {
 
 	@Override
 	public synchronized void setStateAt(int x, int y, int z, BlockState state) {
+		requireMutable();
+		if (replace(index(x, y, z), requireRegistered(state))) {
+			invalidateHash();
+		}
+	}
+
+	final void requireMutable() {
 		if (!isMutable()) {
 			throw new IllegalStateException("Writing requires an exclusively owned section");
 		}
-		if (replace(index(x, y, z), requireRegistered(state))) {
-			hashValid = false;
-		}
+	}
+
+	final void invalidateHash() {
+		hashValid = false;
 	}
 
 	@Override

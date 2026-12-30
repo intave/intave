@@ -13,6 +13,7 @@ package de.jpx3.intave.block;
 
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.shape.ShapeCacheBehavior;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.share.BlockPosition;
@@ -113,11 +114,24 @@ public class StairBlock extends Block {
 	}
 
 	@Override
+	public ShapeCacheBehavior shapeCacheBehavior(int protocolVersion) {
+		return protocolVersion < VER_1_13 ? ShapeCacheBehavior.NEIGHBORS : ShapeCacheBehavior.STATE;
+	}
+
+	@Override
 	public BlockProperties properties(int protocolVersion) {
 		if (protocolVersion < VER_1_15 && material() == Material.END_STONE_BRICK_STAIRS) {
 			return LEGACY_PROPERTIES;
 		}
 		return super.properties(protocolVersion);
+	}
+
+	@Override
+	public BlockState stateForPlacement(BlockPlaceContext context) {
+		BlockState state = super.stateForPlacement(context)
+			.withProperty(HORIZONTAL_FACING, context.horizontalDirection())
+			.withProperty(HALF, context.topHalf() ? Half.TOP : Half.BOTTOM);
+		return state.withProperty(STAIRS_SHAPE, corner(state, context.user.blocks(), context.position));
 	}
 
 	@Override
@@ -148,7 +162,7 @@ public class StairBlock extends Block {
 	@Override
 	public BlockShape collisionShape(User user, BlockState state, World world, BlockPosition position) {
 		StairsShape corner = user.protocolVersion() < VER_1_13
-			? legacyCorner(state, world, position) : state.property(STAIRS_SHAPE);
+			? corner(state, world, position) : state.property(STAIRS_SHAPE);
 		return shape(state, corner);
 	}
 
@@ -170,7 +184,7 @@ public class StairBlock extends Block {
 		return shapes;
 	}
 
-	private static StairsShape legacyCorner(BlockState state, World world, BlockPosition position) {
+	private static StairsShape corner(BlockState state, World world, BlockPosition position) {
 		Direction facing = state.property(HORIZONTAL_FACING);
 		Half half = state.property(HALF);
 		Direction front = stairFacing(world.stateAt(position.offset(facing)), half);

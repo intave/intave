@@ -13,8 +13,8 @@ package de.jpx3.intave.block.fluid;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.resource.Resources;
-import org.bukkit.Material;
 import de.jpx3.intave.version.ProtocolVersions;
 
 import java.util.EnumSet;

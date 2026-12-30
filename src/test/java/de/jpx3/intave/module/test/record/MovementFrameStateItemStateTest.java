@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.module.test.record;
 
+import de.jpx3.intave.block.type.Material;
 import org.bukkit.Bukkit;
-import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.Test;
 
@@ -27,7 +27,7 @@ final class MovementFrameStateItemStateTest {
 	@Test
 	void reconstructsLegacyItemWithoutBukkitServer() {
 		assertNull(Bukkit.getServer());
-		Material woodenSword = Material.getMaterial("LEGACY_WOOD_SWORD");
+		Material woodenSword = Material.WOODEN_SWORD;
 		assertNotNull(woodenSword);
 
 		MovementFrameState.ItemState state = new MovementFrameState.ItemState(
@@ -36,7 +36,7 @@ final class MovementFrameStateItemStateTest {
 
 		ItemStack item = state.toItemStack();
 
-		assertSame(woodenSword, item.getType());
+		assertSame(org.bukkit.Material.WOODEN_SWORD, item.getType());
 		assertEquals(2, item.getAmount());
 	}
 }

@@ -11,9 +11,10 @@
 
 package de.jpx3.intave.check.network.protocol;
 
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
 import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
+import de.jpx3.intave.block.view.PlaybackBlockView;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.interaction.InteractionTestSupport;
 import de.jpx3.intave.check.interaction.Scaffold;
@@ -21,10 +22,11 @@ import de.jpx3.intave.check.interaction.interaction.BlockInteraction;
 import de.jpx3.intave.check.interaction.interaction.BlockRaytraceCheck;
 import de.jpx3.intave.check.interaction.interaction.InteractionType;
 import de.jpx3.intave.check.interaction.interaction.MultiActions;
+import de.jpx3.intave.check.interaction.interaction.RaytracePreprocessResult;
 import de.jpx3.intave.check.interaction.scaffold.Facing;
 import de.jpx3.intave.module.dispatch.MovementDispatcherTestSupport;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
-import de.jpx3.intave.module.test.record.MaterialVariantStore;
+import de.jpx3.intave.module.test.record.BlockStateKey;
 import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.module.tracker.block.BlockUpdateTracker;
 import de.jpx3.intave.module.trustfactor.TrustFactorTestSupport;
@@ -39,7 +41,7 @@ import de.jpx3.intave.share.PositionAndRotation;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.version.MinecraftVersion;
-import org.bukkit.Material;
+import de.jpx3.intave.world.PacketTerrain;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.junit.jupiter.api.DynamicTest;
@@ -64,7 +66,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class LegacyBlockScenarios extends LegacyPacketScenarios {
   private static final BlockPosition TARGET = new BlockPosition(0, 65, 6);
-  private final PlaybackBlockCacheView blocks;
+  private final PlaybackBlockView blocks;
   private final List<ItemUseRequest> forwarded = new ArrayList<>();
   private Interaction interaction;
   private BlockRaytraceCheck raytrace;
@@ -75,7 +77,7 @@ final class LegacyBlockScenarios extends LegacyPacketScenarios {
     recording.collisionShapes().put(Material.STONE, Map.of(0, BlockShapes.originCube()));
     recording.collisionShapes().put(Material.RED_BED, Map.of(0, BlockShapes.column(16, 0, 9)));
     recording.collisionShapes().put(Material.CHEST, Map.of(0, BlockShapes.column(14, 0, 14)));
-    blocks = new PlaybackBlockCacheView(recording);
+    blocks = new PlaybackBlockView(recording);
   }
 
   static DynamicTest block(String setting, ThrowingConsumer<LegacyBlockScenarios> test) {
@@ -101,7 +103,7 @@ final class LegacyBlockScenarios extends LegacyPacketScenarios {
   }
 
   @Override
-  BlockCache worldBlocks() {
+  BlockView worldBlocks() {
     return blocks;
   }
 
@@ -140,7 +142,7 @@ final class LegacyBlockScenarios extends LegacyPacketScenarios {
   }
 
   private void control(Material material) {
-    blocks.updateBlocks(Map.of(TARGET, MaterialVariantStore.of(material, 0)));
+    blocks.updateBlocks(Map.of(TARGET, BlockStateKey.of(material, 0)));
     standAt(3.5);
     assertFalse(prevented(TARGET, NORTH), "ordinary right click");
     tick();
@@ -204,8 +206,8 @@ final class LegacyBlockScenarios extends LegacyPacketScenarios {
     control(Material.CHEST);
     standAt(TARGET.getZ() + cursor(NORTH).z() - distance);
     var movement = client.meta().movement();
-    blocks.updateBlocks(Map.of(movement.position().toBlockPosition().down(), MaterialVariantStore.of(Material.STONE, 0)));
-    client.meta().connection().pendingClientChunkLoad(0, 0).run();
+    blocks.updateBlocks(Map.of(movement.position().toBlockPosition().down(), BlockStateKey.of(Material.STONE, 0)));
+    PacketTerrain.pendingChunk(client, 0, 0).run();
     var facing = new Rotation(delayedRotation ? 90 : 0, 0);
     movement.setRotation(facing);
     movement.setLastRotation(facing);
@@ -249,8 +251,8 @@ final class LegacyBlockScenarios extends LegacyPacketScenarios {
     double surface = TARGET.getZ() + cursor(NORTH).z();
     standAt(surface - 4.52);
     var movement = client.meta().movement();
-    blocks.updateBlocks(Map.of(movement.position().toBlockPosition().down(), MaterialVariantStore.of(Material.STONE, 0)));
-    client.meta().connection().pendingClientChunkLoad(0, 0).run();
+    blocks.updateBlocks(Map.of(movement.position().toBlockPosition().down(), BlockStateKey.of(Material.STONE, 0)));
+    PacketTerrain.pendingChunk(client, 0, 0).run();
     try (var dispatcher = new MovementDispatcherTestSupport()) {
       MinecraftVersion.setCurrent(VER1_13_0);
       dispatcher.link(interaction);
@@ -268,7 +270,7 @@ final class LegacyBlockScenarios extends LegacyPacketScenarios {
       assertTrue(use(null, TARGET, NORTH, cursor(NORTH)).isCancelled(), "hold a click awaiting rotation");
       var reply = NativeFeedbackTestSupport.acknowledgement(client, sent.getLast());
       assertTrue(receive(client, TRANSACTION_IN, reply.packet()).isCancelled());
-      blocks.updateBlocks(Map.of(TARGET, MaterialVariantStore.of(Material.CHEST, 0)));
+      blocks.updateBlocks(Map.of(TARGET, BlockStateKey.of(Material.CHEST, 0)));
       standAt(surface - 4.5);
       assertFalse(interaction.receiveMovement(client), "the previous player's held click must be gone");
       assertFalse(prevented(TARGET, NORTH), "legal reach after respawn");
@@ -280,18 +282,18 @@ final class LegacyBlockScenarios extends LegacyPacketScenarios {
 
   void obstructedChest() {
     control(Material.CHEST);
-    blocks.updateBlocks(Map.of(new BlockPosition(0, 65, 5), MaterialVariantStore.of(Material.STONE, 0)));
+    blocks.updateBlocks(Map.of(new BlockPosition(0, 65, 5), BlockStateKey.of(Material.STONE, 0)));
     assertDetected(prevented(TARGET, NORTH), "a chest click through solid stone");
   }
 
   void bedMining(double distance, boolean obstructed) {
-    blocks.updateBlocks(Map.of(TARGET, MaterialVariantStore.of(Material.RED_BED, 0)));
+    blocks.updateBlocks(Map.of(TARGET, BlockStateKey.of(Material.RED_BED, 0)));
     assertTrue(startBedMining(4.5), "the visible bed face is within survival reach");
     assertFalse(dig(ABORT_DESTROY_BLOCK, TARGET, Direction.DOWN).isCancelled());
     tick();
     assertClean();
     if (obstructed) {
-      blocks.updateBlocks(Map.of(new BlockPosition(0, 65, 5), MaterialVariantStore.of(Material.STONE, 0)));
+      blocks.updateBlocks(Map.of(new BlockPosition(0, 65, 5), BlockStateKey.of(Material.STONE, 0)));
     }
     assertDetected(!startBedMining(distance), obstructed ? "mining a bed through stone" : "mining a bed at " + distance);
   }
@@ -326,10 +328,10 @@ final class LegacyBlockScenarios extends LegacyPacketScenarios {
   }
 
   void placementReach(double distance) {
-    blocks.updateBlocks(Map.of(TARGET, MaterialVariantStore.of(Material.STONE, 0)));
+    blocks.updateBlocks(Map.of(TARGET, BlockStateKey.of(Material.STONE, 0)));
     setHotbarItem(client, 0, "stone");
     standAt(TARGET.getZ() - 4.5);
-    assertEquals(BlockRaytraceCheck.PreprocessResult.OK, raytrace.preprocess(client, stonePlacement(TARGET)));
+    assertEquals(RaytracePreprocessResult.OK, raytrace.preprocess(client, stonePlacement(TARGET)));
     assertClean();
 
     standAt(TARGET.getZ() - distance);
@@ -344,14 +346,14 @@ final class LegacyBlockScenarios extends LegacyPacketScenarios {
     float pitch = (float) Math.toDegrees(Math.atan2(movement.eyeHeight() + 1 - 0.5625, count - 0.5));
     movement.setRotation(0, pitch);
     movement.setLastRotation(0, pitch);
-    blocks.updateBlocks(Map.of(first, MaterialVariantStore.of(Material.STONE, 0)));
+    blocks.updateBlocks(Map.of(first, BlockStateKey.of(Material.STONE, 0)));
     assertFalse(placementPrevented(first), "first placement faces the support");
     assertClean();
 
     // Each new support is closer to the player. No intervening movement changed the aim.
     for (int z = count - 1; z > 0; z--) {
       var support = new BlockPosition(0, 63, z);
-      blocks.updateBlocks(Map.of(support, MaterialVariantStore.of(Material.STONE, 0)));
+      blocks.updateBlocks(Map.of(support, BlockStateKey.of(Material.STONE, 0)));
       if (placementPrevented(support) || reports > 0) {
         return;
       }
@@ -361,7 +363,7 @@ final class LegacyBlockScenarios extends LegacyPacketScenarios {
 
   private boolean placementPrevented(BlockPosition target) {
     var placement = stonePlacement(target);
-    if (raytrace.preprocess(client, placement) == BlockRaytraceCheck.PreprocessResult.OK) {
+    if (raytrace.preprocess(client, placement) == RaytracePreprocessResult.OK) {
       return false;
     }
     var movement = client.meta().movement();
@@ -376,9 +378,8 @@ final class LegacyBlockScenarios extends LegacyPacketScenarios {
   }
 
   private BlockInteraction stonePlacement(BlockPosition target) {
-    // Classification of a block item requires Bukkit's live material registry.
     var stack = client.meta().inventory().playerInventory().interactionItem(PlayerHand.MAIN_HAND);
-    var placement = new BlockInteraction(1, null, client.player().getWorld(), client.player(), target,
+    var placement = new BlockInteraction(1, null, client, target,
       NORTH.getIndex(), InteractionType.PLACE, Material.STONE, stack, PlayerHand.MAIN_HAND, null,
       0.5F, 0.5625F, 0, -1);
     placement.capturePositionUncertainty(client);
@@ -388,8 +389,8 @@ final class LegacyBlockScenarios extends LegacyPacketScenarios {
   void mismatchedPlacements() {
     control(Material.STONE);
     var lower = new BlockPosition(0, 62, 3);
-    blocks.updateBlocks(Map.of(lower, MaterialVariantStore.of(Material.STONE, 0),
-      lower.up(), MaterialVariantStore.of(Material.STONE, 0)));
+    blocks.updateBlocks(Map.of(lower, BlockStateKey.of(Material.STONE, 0),
+      lower.up(), BlockStateKey.of(Material.STONE, 0)));
     forwarded.clear();
     click("water_bucket", AIR_USE, null, new RawVector3d(0, 0.5, 0));
     click("stone", lower, Direction.UP, new RawVector3d(0, 0.9375, 0));

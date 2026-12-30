@@ -14,7 +14,6 @@ package de.jpx3.intave.packet.wire.chat;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Server;
-import de.jpx3.intave.packet.wire.chat.LegacyTitleWirePacket.Action;
 import de.jpx3.intave.share.ChatComponent;
 import io.netty.buffer.ByteBuf;
 
@@ -34,23 +33,27 @@ public final class TitleWirePacket {
 
 	public static Packet title(int protocol, ChatComponent text) {
 		Objects.requireNonNull(text, "title text");
-		if (protocol < 755) return LegacyTitleWirePacket.create(protocol, Action.TITLE, text, null);
+		if (protocol < 755) {
+			return LegacyTitleWirePacket.create(protocol, LegacyTitleAction.TITLE, text, null);
+		}
 		return protocol < 765 ? new Protocol755(text) : new Protocol765(text);
 	}
 
 	public static Packet subtitle(int protocol, ChatComponent text) {
 		Objects.requireNonNull(text, "subtitle text");
-		if (protocol < 755) return LegacyTitleWirePacket.create(protocol, Action.SUBTITLE, text, null);
+		if (protocol < 755) {
+			return LegacyTitleWirePacket.create(protocol, LegacyTitleAction.SUBTITLE, text, null);
+		}
 		return SubtitleWirePacket.create(protocol, text);
 	}
 
 	public static Packet animation(int protocol, int fadeIn, int stay, int fadeOut) {
 		TitleAnimationWirePacket times = new TitleAnimationWirePacket(fadeIn, stay, fadeOut);
-		return protocol < 755 ? LegacyTitleWirePacket.create(protocol, Action.TIMES, null, times) : times;
+		return protocol < 755 ? LegacyTitleWirePacket.create(protocol, LegacyTitleAction.TIMES, null, times) : times;
 	}
 
 	public static Packet clear(int protocol, boolean resetTimes) {
-		return protocol < 755 ? LegacyTitleWirePacket.create(protocol, resetTimes ? Action.RESET : Action.CLEAR, null, null)
+		return protocol < 755 ? LegacyTitleWirePacket.create(protocol, resetTimes ? LegacyTitleAction.RESET : LegacyTitleAction.CLEAR, null, null)
 			: new ClearTitlesWirePacket(resetTimes);
 	}
 

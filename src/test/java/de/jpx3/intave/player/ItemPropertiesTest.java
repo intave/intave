@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.player;
 
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.player.inventory.PlayerInventory;
 import de.jpx3.intave.share.MinecraftKey;
@@ -21,7 +22,6 @@ import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.CrossbowMeta;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -199,7 +199,7 @@ class ItemPropertiesTest {
       new Class<?>[]{CrossbowMeta.class},
       (proxy, method, arguments) -> method.getName().equals("hasChargedProjectiles") && charged
     );
-    return new ItemStack(Material.CROSSBOW) {
+    return new ItemStack(org.bukkit.Material.CROSSBOW) {
       @Override
       public ItemMeta getItemMeta() {
         return meta;
@@ -235,7 +235,7 @@ class ItemPropertiesTest {
       "getUseEffects", useEffects,
       "hasKineticWeapon", false
     ));
-    return new ItemStack(material) {
+    return new ItemStack(org.bukkit.Material.valueOf(material.name())) {
       @Override
       public boolean hasItemMeta() {
         return true;

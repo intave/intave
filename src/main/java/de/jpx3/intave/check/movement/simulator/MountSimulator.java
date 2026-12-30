@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.check.movement.simulator;
 
-import de.jpx3.intave.block.collision.modifier.LavaCollisionModifier;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.MovementCharacteristics;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
@@ -170,12 +169,13 @@ final class MountSimulator extends BaseSimulator {
   ) {
     boolean floats = environment.mount().floats() && environment.inWater()
       && user.fluidflow().fluidDepthAt(user, environment.boundingBox()) > 0.4D;
-    boolean striderInLava = environment.mount() instanceof StriderEntity && environment.inLava();
+    StriderEntity strider = environment.mount() instanceof StriderEntity && environment.inLava()
+      ? (StriderEntity) environment.mount() : null;
     Motion velocity = super.simulateAfterTick(user, environment, configuration, position, motion);
     if (floats) {
       velocity.motionY += 0.04F;
     }
-    if (striderInLava && LavaCollisionModifier.floatStrider(user, position, velocity)) {
+    if (strider != null && strider.floatOnLava(user, position, velocity)) {
       environment.setOnGround(true);
     }
     return velocity;

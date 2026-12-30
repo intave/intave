@@ -42,6 +42,7 @@ final class O1SectionTest {
 
 		World world = (x, y, z) -> section;
 		section.setStateAt(15, 0, 1, STONE);
+		assertSame(STONE, world.knownStateAt(-1, -64, 17));
 		assertSame(STONE, world.stateAt(-1, -64, 17));
 		assertSame(AIR, new O1Section().stateAt(15, 0, 1));
 		assertSame(AIR, section.stateAt(1, 0, 15));

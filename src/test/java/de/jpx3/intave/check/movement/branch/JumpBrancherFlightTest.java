@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.movement.branch;
 
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.share.Input;
@@ -107,7 +107,7 @@ final class JumpBrancherFlightTest {
         default -> null;
       }),
       (ignored, key) -> switch (key) {
-        case "blockCache" -> new MockFullBlockStaticPlane();
+        case "blocks" -> new MockFullBlockStaticPlane();
         case "protocolVersion" -> protocolVersion;
         default -> null;
       }

@@ -12,6 +12,7 @@
 package de.jpx3.intave.check.interaction.interaction;
 
 import ac.intave.access.player.trust.TrustFactor;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.movement.Movement;
@@ -30,9 +31,6 @@ import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.InventoryMetadata;
-import java.util.ArrayDeque;
-import java.util.Deque;
-import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventPriority;
@@ -40,6 +38,8 @@ import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.Locale;
 
 import static de.jpx3.intave.packet.ListenerPriority.FIRST;

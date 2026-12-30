@@ -15,7 +15,7 @@ import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.state.property.BlockStateProperties;
 import de.jpx3.intave.block.state.property.Property;
 import de.jpx3.intave.block.type.Material;
-import de.jpx3.intave.share.Direction.Axis;
+import de.jpx3.intave.share.Axis;
 
 import java.util.EnumSet;
 
@@ -74,6 +74,12 @@ public class RotatedPillarBlock extends Block {
 
 	RotatedPillarBlock(Material material, BlockProperties properties, StateDefinition definition) {
 		super(material, properties, definition);
+	}
+
+	@Override
+	public BlockState stateForPlacement(BlockPlaceContext context) {
+		BlockState state = super.stateForPlacement(context);
+		return state.property(AXIS) == null ? state : state.withProperty(AXIS, context.face.axis());
 	}
 
 	@Override

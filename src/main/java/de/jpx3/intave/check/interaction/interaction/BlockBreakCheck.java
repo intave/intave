@@ -13,6 +13,7 @@ package de.jpx3.intave.check.interaction.interaction;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.block.mining.MiningSpeed;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.item.ItemStack;
@@ -28,8 +29,6 @@ import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.User;
-import org.bukkit.Material;
-import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 
 import static de.jpx3.intave.check.interaction.interaction.InteractionType.BREAK;
@@ -55,8 +54,7 @@ public final class BlockBreakCheck extends CheckPart<Interaction> {
     if (!user.canInspectBlockTarget(target)) {
       return true;
     }
-    Material type = user.blockCache().typeAt(target);
-    return type == Material.AIR || type.name().equals("CAVE_AIR") || type.name().equals("VOID_AIR");
+    return user.blocks().typeAt(target).isAir();
   }
 
   public BlockInteraction prepare(User user, Cancellable cancellable, BlockDigPacket packet, Interaction.InteractionMeta meta) {
@@ -97,15 +95,14 @@ public final class BlockBreakCheck extends CheckPart<Interaction> {
       return null;
     }
 
-    Player player = user.player();
-    Material itemType = heldItem == null ? Material.AIR : heldItem.bukkitMaterial().orElse(Material.AIR);
+    Material itemType = heldItem == null ? Material.AIR : heldItem.material();
     float damage = MiningSpeed.damage(user, target);
     InteractionType type = damage < 1.0f && !creative && action != STOP_DESTROY_BLOCK ? START_BREAK : BREAK;
     if (IntaveControl.DEBUG_INTERACTION) {
-      user.sendMessage(type + "@" + user.blockCache().typeAt(target) + "/" + damage + " " + itemType + " " + action);
+      user.sendMessage(type + "@" + user.blocks().typeAt(target) + "/" + damage + " " + itemType + " " + action);
     }
     return new BlockInteraction(
-      meta.nextInteractionId++, null, player.getWorld(), player, target, face, type,
+      meta.nextInteractionId++, null, user, target, face, type,
       itemType, heldItem, PlayerHand.MAIN_HAND, action,
       Float.NaN, Float.NaN, Float.NaN, packet.sequenceNumber().orElse(-1)
     );

@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.interaction.scaffold;
 
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.interaction.Scaffold;
 import de.jpx3.intave.math.MathHelper;
@@ -24,7 +25,6 @@ import de.jpx3.intave.share.PlayerAction;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.Material;
 
 import java.util.LinkedList;
 import java.util.List;
@@ -68,7 +68,7 @@ public class SmartSpeed extends PlayerCheckPart<Scaffold> {
 				ticksSinceHardFaultClick = 0;
 			} else {
 				Material material = user.meta().inventory().heldItemType();
-				boolean hasPlaceable = material.isBlock() && material.isSolid();
+				boolean hasPlaceable = material.isBlock() && material.properties(user.protocolVersion()).hasCollision();
 				if (!hasPlaceable) {
 					return;
 				}

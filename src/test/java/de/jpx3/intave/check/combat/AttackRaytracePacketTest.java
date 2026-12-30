@@ -12,7 +12,7 @@
 package de.jpx3.intave.check.combat;
 
 import ac.intave.samples.event.AttackEvent;
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.interaction.InteractionTestSupport;
 import de.jpx3.intave.check.interaction.interaction.BlockInteraction;
@@ -20,6 +20,7 @@ import de.jpx3.intave.check.interaction.interaction.InteractionType;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.environment.PostTickSimulation;
 import de.jpx3.intave.check.movement.update.SetOrAddMotion;
+import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
@@ -28,9 +29,8 @@ import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
 import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
 import de.jpx3.intave.module.trustfactor.TrustFactorTestSupport;
-import de.jpx3.intave.codec.ByteBufStreamCodecs;
-import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Client;
+import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableUseItemOnPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableUseItemPacket;
@@ -288,7 +288,7 @@ final class AttackRaytracePacketTest {
     var attack = new Hitbox.Attack(42, 0, movement.pose(), user);
     movement.setRotation(0, -90);
     assertEquals(Hitbox.RaytraceResult.VALID, Hitbox.RaytraceResult.of(attack.raytrace(user, 0.04f), attack.maximumReach()));
-    ((MockFullBlockStaticPlane) user.blockCache()).horizontalFill(67);
+    ((MockFullBlockStaticPlane) user.blocks()).horizontalFill(67);
     assertTrue(attack.raytrace(user, 0.04f).missed());
   }
 
@@ -531,7 +531,7 @@ final class AttackRaytracePacketTest {
       if (event instanceof AttackEvent attack) attacks.add(attack);
     }));
     var meta = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
-    var placement = new BlockInteraction(1, null, null, user.player(), null, 0, InteractionType.PLACE,
+    var placement = new BlockInteraction(1, null, user, null, 0, InteractionType.PLACE,
       null, null, null, null, 0, 0, 0, 0);
     meta.speculativeInteraction = placement;
     assertFalse(channel.writeInbound(packet(USE_ENTITY).writeByte(42).writeByte(1).writeBoolean(false)));
@@ -583,7 +583,7 @@ final class AttackRaytracePacketTest {
     for (int protocol : new int[]{47, 769}) {
       User user = user(protocol);
       for (boolean retarget : new boolean[]{false, true}) {
-        var interaction = new BlockInteraction(1, null, null, user.player(), original, 1, InteractionType.PLACE,
+        var interaction = new BlockInteraction(1, null, user, original, 1, InteractionType.PLACE,
           null, null, null, null, 0, 0, 0, 0);
         ByteBuf input = placementBytes(protocol, original, Direction.UP);
         ByteBuf expected = placementBytes(protocol, retarget ? corrected : original, retarget ? Direction.WEST : Direction.UP);
@@ -624,7 +624,7 @@ final class AttackRaytracePacketTest {
     linker.linkSubscriptionsIn(new InteractionTestSupport().interaction);
     var meta = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
     var held = new BlockInteraction(1, (position, direction) -> fail("Replayed a placement from the previous session"),
-      null, user.player(), null, 0, InteractionType.PLACE, null, null, null, null, 0, 0, 0, 0);
+      user, null, 0, InteractionType.PLACE, null, null, null, null, 0, 0, 0, 0);
     var pending = (List<BlockInteraction>) field(meta.getClass(), "interactionList").get(meta);
     pending.add(held);
     meta.speculativeInteraction = held;
@@ -681,7 +681,7 @@ final class AttackRaytracePacketTest {
       default -> null;
     }), (ignored, method) -> switch (method) {
       case "binding" -> binding;
-      case "blockCache" -> blocks;
+      case "blocks" -> blocks;
       case "protocolVersion" -> protocol;
       default -> null;
     });

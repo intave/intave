@@ -12,97 +12,78 @@
 package de.jpx3.intave.check.movement;
 
 import de.jpx3.intave.check.movement.evaluation.NearbyBlockRefresh;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.test.FakePlayerFactory;
-import de.jpx3.intave.test.FakeWorldFactory;
-import de.jpx3.intave.version.MinecraftVersion;
-import org.bukkit.Location;
-import org.bukkit.Material;
-import org.bukkit.block.Block;
-import org.bukkit.block.data.BlockData;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
+import de.jpx3.intave.user.User;
+import de.jpx3.intave.world.World;
+import io.netty.channel.DefaultEventLoop;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 
-import static de.jpx3.intave.version.MinecraftVersions.*;
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class NearbyBlockRefreshTest {
-  private final List<Object[]> changes = new ArrayList<>();
-  private final BlockData data = (BlockData) Proxy.newProxyInstance(BlockData.class.getClassLoader(),
-    new Class<?>[]{BlockData.class}, (proxy, method, args) -> { throw new AssertionError(method); });
-  private MinecraftVersion previousVersion;
-  private NearbyBlockRefresh refresh;
-  private Location loadedLocation;
+  private final List<BlockPosition> changes = new ArrayList<>();
+  private final World.Client world = World.create();
   private boolean online = true;
-  private int reads;
 
-  @BeforeEach
-  void setUp() throws Exception {
-    var version = MinecraftVersion.class.getDeclaredField("currentVersion");
-    version.setAccessible(true);
-    previousVersion = (MinecraftVersion) version.get(null);
-    MinecraftVersion.setCurrent(VER26_3);
-    var block = (Block) Proxy.newProxyInstance(Block.class.getClassLoader(), new Class<?>[]{Block.class},
+  private NearbyBlockRefresh queuedRefresh() {
+    var player = FakePlayerFactory.createPlayer((name, args) -> "isOnline".equals(name) && online);
+    User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
       (proxy, method, args) -> switch (method.getName()) {
-        case "getBlockData" -> data;
-        case "getType" -> Material.LEGACY_STONE;
-        case "getData" -> (byte) 3;
+        case "player" -> player;
+        case "world" -> world;
+        case "sendBlockUpdate" -> {
+          var position = (BlockPosition) args[0];
+          world.confirmedBlockStateIdAt(position.getX(), position.getY(), position.getZ());
+          yield changes.add(position);
+        }
         default -> throw new AssertionError(method);
       });
-    var world = FakeWorldFactory.createWorld((name, args) -> switch (name) {
-      case "isChunkLoaded" -> (int) args[0] == 0 && (int) args[1] == 0;
-      case "getBlockAt" -> {
-        reads++;
-        assertArrayEquals(new Object[]{0, 63, 2}, args);
-        yield block;
-      }
-      default -> null;
-    });
-    loadedLocation = new Location(world, 0, 63, 2);
-    var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
-      case "isOnline" -> online;
-      case "getWorld" -> world;
-      case "sendBlockChange" -> changes.add(args);
-      default -> null;
-    });
-    refresh = new NearbyBlockRefresh(player, List.of(new Position(-1, 63, 2), new Position(0, 63, 2)));
-  }
-
-  @AfterEach
-  void tearDown() {
-    MinecraftVersion.setCurrent(previousVersion);
+    return new NearbyBlockRefresh(user, List.of(new Position(-0.2, 63, 2), new Position(0, 63, 2)));
   }
 
   @Test
-  void sendsTheLiveBlockDataOnlyForLoadedChunks() {
-    refresh.run();
-    assertEquals(1, reads);
-    assertEquals(1, changes.size());
-    var change = changes.getFirst();
-    assertEquals(loadedLocation, change[0]);
-    assertSame(data, change[1]);
+  void delegatesToThePacketWorldForEachPosition() {
+    queuedRefresh().run();
+    assertEquals(List.of(new BlockPosition(-1, 63, 2), new BlockPosition(0, 63, 2)), changes);
   }
 
   @Test
-  void legacyBukkitReceivesMaterialAndMetadata() {
-    MinecraftVersion.setCurrent(VER1_12_0);
+  void refreshReadsTerrainOnTheEventLoopAndSkipsStalePositions() throws Exception {
+    var loop = new DefaultEventLoop();
+    try {
+      world.bindToEventLoop(loop);
+      var first = queuedRefresh();
+      var stale = queuedRefresh();
+      first.run();
+      loop.submit(world::resetWorldState).get(5, SECONDS);
+      stale.run();
+      assertEquals(List.of(new BlockPosition(-1, 63, 2), new BlockPosition(0, 63, 2)),
+        loop.submit(() -> List.copyOf(changes)).get(5, SECONDS));
+    } finally {
+      loop.shutdownGracefully(0, 5, SECONDS).sync();
+    }
+  }
+
+  @Test
+  void skipsPlayersWhoChangedDimensionsWhileQueued() {
+    var refresh = queuedRefresh();
+    world.resetWorldState();
     refresh.run();
-    assertEquals(1, changes.size());
-    var change = changes.getFirst();
-    assertSame(Material.LEGACY_STONE, change[1]);
-    assertEquals((byte) 3, change[2]);
+    assertTrue(changes.isEmpty());
   }
 
   @Test
   void skipsPlayersWhoDisconnectedWhileQueued() {
+    var refresh = queuedRefresh();
     online = false;
     refresh.run();
-    assertEquals(0, reads);
     assertTrue(changes.isEmpty());
   }
 }

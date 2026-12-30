@@ -11,28 +11,27 @@
 
 package de.jpx3.intave.user;
 
+import ac.intave.access.IntaveInternalException;
+import ac.intave.access.player.trust.TrustFactor;
 import ac.intave.cloud.protocol.Packet;
 import ac.intave.cloud.protocol.listener.Serverbound;
 import com.google.common.collect.Maps;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
-import ac.intave.access.IntaveInternalException;
-import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.accessbackend.player.PlayerAccessor;
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.cache.BlockCaches;
 import de.jpx3.intave.block.fluid.FluidFlow;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.inside.BlockInsideCheck;
 import de.jpx3.intave.block.inside.BlockInsideChecks;
-import de.jpx3.intave.block.type.BlockTypeAccess;
+import de.jpx3.intave.block.view.BlockView;
+import de.jpx3.intave.block.view.PacketBlockView;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.movement.environment.Pose;
-import de.jpx3.intave.gc.GarbageCollector;
 import de.jpx3.intave.connect.customclient.CustomClientSupportConfig;
 import de.jpx3.intave.diagnostic.ConsoleOutput;
 import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.gc.GarbageCollector;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.actionbar.DisplayType;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
@@ -44,10 +43,10 @@ import de.jpx3.intave.module.violation.placeholder.PlayerContext;
 import de.jpx3.intave.module.violation.placeholder.UserContext;
 import de.jpx3.intave.packet.PacketSender;
 import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.mutable.MutableUpdateHealthPacket;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
-import de.jpx3.intave.packet.contract.mutable.MutableUpdateHealthPacket;
 import de.jpx3.intave.player.FaultKicks;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.Collider;
@@ -70,11 +69,8 @@ import de.jpx3.intave.user.storage.PlayerStorage;
 import de.jpx3.intave.user.storage.Storage;
 import de.jpx3.intave.user.storage.Storages;
 import de.jpx3.intave.version.MinecraftVersions;
-import de.jpx3.intave.world.NonSharedWorld;
-import de.jpx3.intave.world.World;
 import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.Bukkit;
-import org.bukkit.Material;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 
@@ -102,8 +98,7 @@ final class PlayerUser implements User {
   private final PermissionCache permissionCache;
   private final MessageChannelSubscriptions subscriptions;
   private final Map<MessageChannel, Predicate<Player>> channelConstraints = Maps.newConcurrentMap();
-  private final Map<Material, Material> typeTranslations = Maps.newEnumMap(Material.class);
-  private final BlockCache blockStateAccess;
+  private final BlockView blockStateAccess;
   private final long birth = System.currentTimeMillis();
   private final Map<UUID, DisplayType> actionSubscriptions = GarbageCollector.watch(Maps.newConcurrentMap());
   private final Map<DisplayType, Function<Language, String>> actionDisplay = Maps.newConcurrentMap();
@@ -114,7 +109,6 @@ final class PlayerUser implements User {
   private final Queue<Reference<Runnable>> storageSubscriptionQueue = new ArrayDeque<>();
 
   private volatile Binding binding;
-  private World world = new NonSharedWorld();
   private Collider collider;
   private FluidFlow fluidFlow;
   private SimpleCollider simpleCollider;
@@ -138,9 +132,10 @@ final class PlayerUser implements User {
     this.subscriptions = new MessageChannelSubscriptions(this);
     this.playerHandle = new WeakReference<>(ReflectiveHandleAccess.handleOf(player));
     this.metadata = new MetadataBundle(player, this);
+    world().bindToEventLoop(binding == null ? PlayerChannel.channelOf(player).eventLoop() : binding.eventLoop());
     PlayerAccessor.of(this).connection().bind(binding);
     this.permissionCache = ExpiringPermissionCache.withDefaultExpirationTime();
-    this.blockStateAccess = BlockCaches.cacheForPlayer(player);
+    this.blockStateAccess = new PacketBlockView(this);
     this.collider = Colliders.suitableComplexColliderProcessorFor(this);
     this.fluidFlow = Fluids.suitableFluidflowFor(this);
     this.simpleCollider = Colliders.suitableSimpleColliderProcessorFor(this);
@@ -176,7 +171,6 @@ final class PlayerUser implements User {
     this.simpleCollider = Colliders.suitableSimpleColliderProcessorFor(this);
     this.blockInsideChecks = BlockInsideChecks.suitableFor(this);
     this.poseSizes = Pose.poseSizesByVersion(metadata.protocol().protocolVersion());
-    BlockTypeAccess.setupTranslationsFor(this);
     meta().movement().setupDefaults();
   }
 
@@ -218,11 +212,6 @@ final class PlayerUser implements User {
       PlayerAccessor.of(this).connection().bind(binding);
     }
     return binding;
-  }
-
-  @Override
-  public World world() {
-    return world;
   }
 
   @Override
@@ -331,7 +320,7 @@ final class PlayerUser implements User {
   }
 
   @Override
-  public BlockCache blockCache() {
+  public BlockView blocks() {
     return blockStateAccess;
   }
 
@@ -459,22 +448,6 @@ final class PlayerUser implements User {
     return poseSizes.get(pose).scaled(pose.scale(this));
   }
 
-  @Override
-  public void clearTypeTranslations() {
-    typeTranslations.clear();
-    blockStateAccess.invalidateAll();
-  }
-
-  @Override
-  public void applyTypeTranslation(Material from, Material to) {
-    typeTranslations.put(from, to);
-  }
-
-  @Override
-  public Material typeTranslationOf(Material source) {
-    return typeTranslations.get(source);
-  }
-
   public String actionDisplayOf(DisplayType type, Language language) {
     Function<Language, String> display = actionDisplay.get(type);
     return display == null ? null : display.apply(language);
@@ -598,14 +571,13 @@ final class PlayerUser implements User {
   public void unregister() {
     HurttimeModifier.removeNoDamageTickChangeOf(this);
     subscriptions.unregister();
-    Binding current = binding;
-    if (current == null) {
-      metadata.connection().feedback().close();
-      return;
-    }
     try {
-      current.executeOnEventLoop(metadata.connection().feedback()::close);
+      world().runOnEventLoop(() -> {
+        world().resetWorldState();
+        metadata.connection().feedback().close();
+      });
     } catch (RejectedExecutionException closed) {
+      // The loop can no longer process packets. Its terrain dies with this session.
       metadata.connection().feedback().close();
     }
   }

@@ -31,8 +31,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.locks.Lock;
 
-import static de.jpx3.intave.world.raytrace.Raytrace.RangeResult.IN_RANGE;
-import static de.jpx3.intave.world.raytrace.Raytrace.RangeResult.OUT_OF_RANGE;
+import static de.jpx3.intave.world.raytrace.RangeResult.IN_RANGE;
+import static de.jpx3.intave.world.raytrace.RangeResult.OUT_OF_RANGE;
 
 /** The client can pick with one item, then change slots before checking the hit with the held item. */
 public final class ItemAttackRay {

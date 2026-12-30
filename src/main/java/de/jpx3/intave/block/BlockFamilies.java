@@ -22,7 +22,6 @@ final class BlockFamilies {
 		Block create(Material material, StateDefinition definition);
 	}
 
-	private static final Material[] MATERIALS = Material.values();
 	private static final Map<Material, Factory> FACTORIES = new EnumMap<>(Material.class);
 
 	static {
@@ -298,7 +297,7 @@ final class BlockFamilies {
 		register(WitherWallSkullBlock::appliesTo, WitherWallSkullBlock::new);
 		register(WoolCarpetBlock::appliesTo, WoolCarpetBlock::new);
 
-		for (Material material : MATERIALS) {
+		for (Material material : Material.blocks()) {
 			if (!FACTORIES.containsKey(material)) {
 				throw new IllegalStateException("Missing block family for " + material);
 			}
@@ -309,7 +308,7 @@ final class BlockFamilies {
 	}
 
 	private static void register(Predicate<Material> appliesTo, Factory factory) {
-		for (Material material : MATERIALS) {
+		for (Material material : Material.blocks()) {
 			if (!appliesTo.test(material)) {
 				continue;
 			}

@@ -13,6 +13,7 @@ package de.jpx3.intave.module.player;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Module;
@@ -34,10 +35,14 @@ import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.world.WorldHeight;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
-import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
 
 import static de.jpx3.intave.item.EquipmentSlot.MAIN_HAND;
 import static de.jpx3.intave.share.PlayerDigAction.DROP_ITEM;
@@ -48,28 +53,7 @@ public final class QPressDebugTracker extends Module {
 		Player player = user.player();
 		if (packet.hasAction() && packet.action() == DROP_ITEM && user.meta().inventory().isKnownEmpty(MAIN_HAND)) {
 			if (IntaveControl.TELEPORT_FAR_AWAY_ON_Q_PRESS) {
-				Synchronizer.synchronize(user, () -> {
-					Location from = player.getLocation().clone();
-					Location randomLocation = player.getLocation().clone().add(Math.random() * 1000 - 500, 0, Math.random() * 1000 - 500);
-					Block highestBlockAt = randomLocation.getWorld().getHighestBlockAt(randomLocation);
-					randomLocation.setY(highestBlockAt.getY());
-					PacketLogging logging = Modules.tracker().packetLogging();
-					logging.logSystemMessage(user, () ->
-						"TELEPORT ACTION source=Q_PRESS from=" + MathHelper.formatPosition(from.getX(), from.getY(), from.getZ()) +
-							" requested=" + MathHelper.formatPosition(randomLocation.getX(), randomLocation.getY(), randomLocation.getZ()) +
-							" destination_block=" + highestBlockAt.getType() + " destination_block_y=" + highestBlockAt.getY()
-					);
-					boolean teleported = player.teleport(randomLocation);
-					logging.logSystemMessage(user, () -> {
-						Location current = player.getLocation();
-						return "TELEPORT ACTION RESULT source=Q_PRESS accepted=" + teleported +
-							" server_position=" + MathHelper.formatPosition(current.getX(), current.getY(), current.getZ());
-					});
-
-					if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
-						user.sendMessage(IntavePlugin.prefix() + "Teleport to random " + player.getLocation().getBlockX() + " " + player.getLocation().getBlockY() + " " + player.getLocation().getBlockZ() + " " + " as " + ChatColor.RED + " it was command-requested");
-					}
-				});
+				teleportToRandomChunk(user, player);
 			}
 
 			if (IntaveControl.TELEPORT_UP_ON_Q_PRESS) {
@@ -101,6 +85,51 @@ public final class QPressDebugTracker extends Module {
 				});
 			}
 		}
+	}
+
+	private void teleportToRandomChunk(User user, Player player) {
+		long epoch = user.world().epoch();
+		List<Long> chunks = new ArrayList<>(user.world().loadedChunkKeys());
+		if (chunks.isEmpty()) {
+			return;
+		}
+		ThreadLocalRandom random = ThreadLocalRandom.current();
+		long chunk = chunks.get(random.nextInt(chunks.size()));
+		int x = ((int) chunk << 4) + random.nextInt(16);
+		int z = ((int) (chunk >> 32) << 4) + random.nextInt(16);
+		WorldHeight.Bounds bounds = user.world().heightBounds();
+		int y = bounds.maximumExclusive - 1;
+		while (y >= bounds.minimum && user.world().stateAt(x, y, z).material().isAir()) {
+			y--;
+		}
+		BlockState highest = user.world().knownStateAt(x, y, z);
+		if (highest == null || highest.material().isAir()) {
+			return;
+		}
+		int destinationY = y + 1;
+		Synchronizer.synchronize(user, () -> {
+			if (!player.isOnline() || epoch != user.world().epoch()) {
+				return;
+			}
+			Location from = player.getLocation().clone();
+			Location randomLocation = new Location(from.getWorld(), x + 0.5D, destinationY, z + 0.5D, from.getYaw(), from.getPitch());
+			PacketLogging logging = Modules.tracker().packetLogging();
+			logging.logSystemMessage(user, () ->
+				"TELEPORT ACTION source=Q_PRESS from=" + MathHelper.formatPosition(from.getX(), from.getY(), from.getZ()) +
+					" requested=" + MathHelper.formatPosition(randomLocation.getX(), randomLocation.getY(), randomLocation.getZ()) +
+					" destination_block=" + highest.material() + " destination_block_y=" + (randomLocation.getBlockY() - 1)
+			);
+			boolean teleported = player.teleport(randomLocation);
+			logging.logSystemMessage(user, () -> {
+				Location current = player.getLocation();
+				return "TELEPORT ACTION RESULT source=Q_PRESS accepted=" + teleported +
+					" server_position=" + MathHelper.formatPosition(current.getX(), current.getY(), current.getZ());
+			});
+
+			if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
+				user.sendMessage(IntavePlugin.prefix() + "Teleport to random " + player.getLocation().getBlockX() + " " + player.getLocation().getBlockY() + " " + player.getLocation().getBlockZ() + " " + " as " + ChatColor.RED + " it was command-requested");
+			}
+		});
 	}
 
 	static Motion lookDirection(Location location) {

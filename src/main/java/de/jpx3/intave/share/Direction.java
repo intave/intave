@@ -11,19 +11,17 @@
 
 package de.jpx3.intave.share;
 
-import com.google.common.collect.Iterators;
 import com.google.common.collect.Maps;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
 import de.jpx3.intave.codec.StreamCodec;
 
 import java.util.*;
-import java.util.function.Predicate;
 
 import static de.jpx3.intave.codec.JsonStreamCodecs.enumCodec;
-import static de.jpx3.intave.share.Direction.Axis.*;
-import static de.jpx3.intave.share.Direction.AxisDirection.NEGATIVE;
-import static de.jpx3.intave.share.Direction.AxisDirection.POSITIVE;
+import static de.jpx3.intave.share.Axis.*;
+import static de.jpx3.intave.share.AxisDirection.NEGATIVE;
+import static de.jpx3.intave.share.AxisDirection.POSITIVE;
 
 public enum Direction {
   DOWN(0, 1, -1, "down", NEGATIVE, Y_AXIS, new RawVector3d(0, -1, 0)),
@@ -51,8 +49,8 @@ public enum Direction {
    */
   private final int horizontalIndex;
   private final String name;
-  private final Direction.Axis axis;
-  private final Direction.AxisDirection axisDirection;
+  private final Axis axis;
+  private final AxisDirection axisDirection;
 
   /**
    * Normalized Vector that points in the direction of this Facing
@@ -71,7 +69,7 @@ public enum Direction {
   private static final Direction[] HORIZONTALS = new Direction[4];
   private static final Map<String, Direction> NAME_LOOKUP = Maps.newHashMap();
 
-  Direction(int indexIn, int oppositeIn, int horizontalIndexIn, String nameIn, Direction.AxisDirection axisDirectionIn, Direction.Axis axisIn, RawVector3d directionVecIn) {
+  Direction(int indexIn, int oppositeIn, int horizontalIndexIn, String nameIn, AxisDirection axisDirectionIn, Axis axisIn, RawVector3d directionVecIn) {
     this.index = indexIn;
     this.horizontalIndex = horizontalIndexIn;
     this.opposite = oppositeIn;
@@ -82,14 +80,14 @@ public enum Direction {
     this.directionVecAsMotion = directionVecIn.toMotion();
   }
 
-  private static final List<Direction.Axis> YXZ_AXIS_ORDER = Collections.unmodifiableList(Arrays.asList(Y_AXIS, X_AXIS, Z_AXIS));
-  private static final List<Direction.Axis> YZX_AXIS_ORDER = Collections.unmodifiableList(Arrays.asList(Y_AXIS, Z_AXIS, X_AXIS));
+  private static final List<Axis> YXZ_AXIS_ORDER = Collections.unmodifiableList(Arrays.asList(Y_AXIS, X_AXIS, Z_AXIS));
+  private static final List<Axis> YZX_AXIS_ORDER = Collections.unmodifiableList(Arrays.asList(Y_AXIS, Z_AXIS, X_AXIS));
 
   public static List<Axis> axisStepOrder(Motion motion) {
     return Math.abs(motion.motionX) < Math.abs(motion.motionZ) ? YZX_AXIS_ORDER : YXZ_AXIS_ORDER;
   }
 
-  public static Direction getFacingFromAxisDirection(Direction.Axis axisIn, Direction.AxisDirection axisDirectionIn) {
+  public static Direction getFacingFromAxisDirection(Axis axisIn, AxisDirection axisDirectionIn) {
     switch (axisIn) {
       case X_AXIS:
         return axisDirectionIn == POSITIVE ? EAST : WEST;
@@ -118,7 +116,7 @@ public enum Direction {
   /**
    * Get the AxisDirection of this Facing.
    */
-  public Direction.AxisDirection axisDirection() {
+  public AxisDirection axisDirection() {
     return this.axisDirection;
   }
 
@@ -133,7 +131,7 @@ public enum Direction {
    * Rotate this Facing around the given axis clockwise. If this facing cannot be rotated around the given axis, returns
    * this facing without rotating.
    */
-  public Direction rotateAround(Direction.Axis axis) {
+  public Direction rotateAround(Axis axis) {
     switch (axis) {
       case X_AXIS:
         if (this != WEST && this != EAST) {
@@ -255,7 +253,7 @@ public enum Direction {
     return this.name;
   }
 
-  public Direction.Axis axis() {
+  public Axis axis() {
     return this.axis;
   }
 
@@ -327,7 +325,7 @@ public enum Direction {
     return this.name;
   }
 
-  public static Direction func_181076_a(Direction.AxisDirection p_181076_0_, Direction.Axis p_181076_1_) {
+  public static Direction func_181076_a(AxisDirection p_181076_0_, Axis p_181076_1_) {
     for (Direction enumfacing : values()) {
       if (enumfacing.axisDirection() == p_181076_0_ && enumfacing.axis() == p_181076_1_) {
         return enumfacing;
@@ -367,193 +365,6 @@ public enum Direction {
         HORIZONTALS[enumfacing.horizontalIndex] = enumfacing;
       }
       NAME_LOOKUP.put(enumfacing.getName2().toLowerCase(), enumfacing);
-    }
-  }
-
-  public enum Axis {
-    X_AXIS("x", Direction.Plane.HORIZONTAL) {
-      public int select(int x, int y, int z) {
-        return x;
-      }
-
-      public double select(double x, double y, double z) {
-        return x;
-      }
-
-      @Override
-      public <T> T select(T x, T y, T z) {
-        return x;
-      }
-
-      @Override
-      public Direction positive() {
-        return Direction.EAST;
-      }
-
-      @Override
-      public Direction negative() {
-        return Direction.WEST;
-      }
-    },
-    Y_AXIS("y", Direction.Plane.VERTICAL) {
-      public int select(int x, int y, int z) {
-        return y;
-      }
-
-      public double select(double x, double y, double z) {
-        return y;
-      }
-
-      @Override
-      public <T> T select(T x, T y, T z) {
-        return y;
-      }
-
-      @Override
-      public Direction positive() {
-        return Direction.UP;
-      }
-
-      @Override
-      public Direction negative() {
-        return Direction.DOWN;
-      }
-    },
-    Z_AXIS("z", Direction.Plane.HORIZONTAL) {
-      public int select(int x, int y, int z) {
-        return z;
-      }
-
-      public double select(double x, double y, double z) {
-        return z;
-      }
-
-      @Override
-      public <T> T select(T x, T y, T z) {
-        return z;
-      }
-
-      @Override
-      public Direction positive() {
-        return Direction.SOUTH;
-      }
-
-      @Override
-      public Direction negative() {
-        return Direction.NORTH;
-      }
-    };
-
-    private static final Map<String, Direction.Axis> NAME_LOOKUP = Maps.newHashMap();
-    private final String name;
-    private final Direction.Plane plane;
-
-    Axis(String name, Direction.Plane plane) {
-      this.name = name;
-      this.plane = plane;
-    }
-
-    public static Direction.Axis byName(String name) {
-      return name == null ? null : NAME_LOOKUP.get(name.toLowerCase());
-    }
-
-    public boolean isVertical() {
-      return this.plane == Direction.Plane.VERTICAL;
-    }
-
-    public boolean isHorizontal() {
-      return this.plane == Direction.Plane.HORIZONTAL;
-    }
-
-    public String toString() {
-      return this.name;
-    }
-
-    public boolean appliesTo(Direction direction) {
-      return direction != null && direction.axis() == this;
-    }
-
-    public Direction.Plane plane() {
-      return this.plane;
-    }
-
-    public String getName() {
-      return this.name;
-    }
-
-    public String getName2() {
-      return this.name;
-    }
-
-    public abstract int select(int x, int y, int z);
-
-    public abstract double select(double x, double y, double z);
-
-    public abstract <T> T select(T x, T y, T z);
-
-    public abstract Direction positive();
-
-    public abstract Direction negative();
-
-    static {
-      for (Direction.Axis value : values()) {
-        NAME_LOOKUP.put(value.getName2().toLowerCase(), value);
-      }
-    }
-  }
-
-  public enum AxisDirection {
-    POSITIVE(1, "Towards positive"),
-    NEGATIVE(-1, "Towards negative");
-
-    private final int offset;
-    private final String description;
-
-    AxisDirection(int offset, String description) {
-      this.offset = offset;
-      this.description = description;
-    }
-
-    public int offset() {
-      return this.offset;
-    }
-
-    public String toString() {
-      return this.description;
-    }
-  }
-
-  public enum Plane implements Predicate<Direction>, Iterable<Direction> {
-    HORIZONTAL,
-    VERTICAL;
-
-    public Direction[] facings() {
-      switch (this) {
-        case HORIZONTAL:
-          return new Direction[]{Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST};
-        case VERTICAL:
-          return new Direction[]{Direction.UP, Direction.DOWN};
-        default:
-          throw new Error("Someone's been tampering with the universe!");
-      }
-    }
-
-    public Direction random(Random rand) {
-      Direction[] aenumfacing = this.facings();
-      return aenumfacing[rand.nextInt(aenumfacing.length)];
-    }
-
-    public boolean apply(Direction p_apply_1_) {
-      return p_apply_1_ != null && p_apply_1_.axis().plane() == this;
-    }
-
-    @Override
-    public boolean test(Direction direction) {
-      return this.apply(direction);
-    }
-
-    public Iterator<Direction> iterator() {
-      return Iterators.forArray(this.facings());
     }
   }
 }

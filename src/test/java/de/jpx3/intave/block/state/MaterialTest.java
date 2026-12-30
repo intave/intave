@@ -18,7 +18,12 @@ import com.google.gson.JsonParser;
 import de.jpx3.intave.block.BlockRegistry;
 import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.codec.JsonStreamCodecs;
+import de.jpx3.intave.item.ItemRegistry;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.resource.Resources;
+import de.jpx3.intave.share.MinecraftKey;
+import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
 
 import java.util.*;
@@ -55,7 +60,9 @@ final class MaterialTest {
 			assertThrows(IllegalArgumentException.class, () -> blocks.stateById(-1));
 			assertThrows(IllegalArgumentException.class, () -> blocks.stateById(Integer.MAX_VALUE));
 		});
-		assertEquals(EnumSet.allOf(Material.class), found);
+		Set<Material> blocks = EnumSet.allOf(Material.class);
+		blocks.removeIf(material -> !material.isBlock());
+		assertEquals(blocks, found);
 	}
 
 	private static int checkLegacy(BlockRegistry blocks, JsonArray rows, Set<Material> found) {
@@ -142,6 +149,59 @@ final class MaterialTest {
 		assertSame(Material.WATER, registry.blockById(9).material());
 		assertThrows(IllegalArgumentException.class, () -> registry.blockId(Material.WATER));
 		assertThrows(IllegalArgumentException.class, () -> registry.defaultStateId(Material.MANGROVE_LOG));
+	}
+
+	@Test
+	void coversEveryItemWithoutAddingItemsToBlockRegistries() {
+		Set<Material> items = EnumSet.noneOf(Material.class);
+		for (int protocol : ItemRegistry.supportedProtocolVersions()) {
+			for (MinecraftKey key : ItemRegistry.forProtocol(protocol).itemIds().keySet()) {
+				Material item = Material.getMaterial(key.path().toUpperCase(Locale.ROOT));
+				assertNotNull(item, key::fullKey);
+				items.add(item);
+			}
+		}
+		items.removeAll(Material.blocks());
+		assertEquals(EnumSet.complementOf(EnumSet.copyOf(Material.blocks())), items);
+		for (Material item : items) {
+			assertFalse(item.isBlock());
+			assertNull(Blocks.get(item));
+		}
+		assertThrows(IllegalArgumentException.class, () -> Blocks.forProtocol(47).blockId(Material.BOW));
+	}
+
+	@Test
+	void codecsPreserveItemKeysAndDecodeOldBukkitNames() {
+		var buffer = Unpooled.buffer();
+		try {
+			for (Material material : Material.values()) {
+				Material.STREAM_CODEC.encode(buffer, material);
+				assertSame(material, Material.STREAM_CODEC.decode(buffer));
+				String json = JsonStreamCodecs.encodeToString(Material.JSON_CODEC, material);
+				assertSame(material, JsonStreamCodecs.decodeFromString(Material.JSON_CODEC, json));
+			}
+			assertEquals(0, buffer.readableBytes());
+		} finally {
+			buffer.release();
+		}
+		assertSame(Material.COBWEB, JsonStreamCodecs.decodeFromString(Material.JSON_CODEC, "\"WEB\""));
+		assertSame(Material.GRASS_BLOCK, JsonStreamCodecs.decodeFromString(Material.JSON_CODEC, "\"LEGACY_GRASS\""));
+		assertSame(Material.OAK_PLANKS, JsonStreamCodecs.decodeFromString(Material.JSON_CODEC, "\"WOOD\""));
+	}
+
+	@Test
+	void materialUsesTheClientItemRegistryAndLegacyMetadata() {
+		var wool = new ItemStack(MinecraftKey.withDefaultNamespace("wool"), 1, 47);
+		wool.setLegacyData((short) 14);
+		assertSame(Material.RED_WOOL, wool.material());
+		wool.setLegacyData((short) 7);
+		assertSame(Material.GRAY_WOOL, wool.material());
+		assertSame(Material.GRASS_BLOCK, new ItemStack(MinecraftKey.withDefaultNamespace("grass"), 1, 47).material());
+		assertSame(Material.SHORT_GRASS, new ItemStack(MinecraftKey.withDefaultNamespace("grass"), 1, 393).material());
+		assertSame(Material.IRON_CHAIN, new ItemStack(MinecraftKey.withDefaultNamespace("chain"), 1, 763).material());
+		assertSame(Material.OAK_DOOR, new ItemStack(MinecraftKey.withDefaultNamespace("wooden_door"), 1, 47).material());
+		assertSame(Material.DIAMOND_PICKAXE, new ItemStack(MinecraftKey.withDefaultNamespace("diamond_pickaxe"), 1, 47).material());
+		assertSame(Material.AIR, new ItemStack(new MinecraftKey("custom", "red_wool"), 1, 777).material());
 	}
 
 	@Test

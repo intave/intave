@@ -11,7 +11,8 @@
 
 package de.jpx3.intave.module.tracker.player;
 
-import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.packet.contract.Packet;
@@ -19,7 +20,6 @@ import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
-import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
@@ -28,7 +28,6 @@ import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.version.MinecraftVersion;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -313,14 +312,16 @@ final class MetadataTrackerTest {
 			case "getEntityId" -> 12;
 			default -> null;
 		});
-		BlockCache cache = (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(), new Class[]{BlockCache.class},
+		BlockView cache = (BlockView) Proxy.newProxyInstance(BlockView.class.getClassLoader(), new Class[]{BlockView.class},
 			(proxy, method, args) -> {
-				if (method.getName().equals("peekStateAt")) return new BlockCacheEntry(null, null, bed, 0);
+				if (method.getName().equals("typeAt")) {
+					return bed;
+				}
 				throw new UnsupportedOperationException(method.getName());
 			});
 		User user = UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
 			case "protocolVersion" -> protocol;
-			case "blockCache" -> cache;
+			case "blocks" -> cache;
 			default -> null;
 		});
 		UserRepository.manuallyRegisterUser(player, user);

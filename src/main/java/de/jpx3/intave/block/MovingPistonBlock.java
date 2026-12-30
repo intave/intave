@@ -12,6 +12,7 @@
 package de.jpx3.intave.block;
 
 import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.shape.ShapeCacheBehavior;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
@@ -42,6 +43,11 @@ public final class MovingPistonBlock extends Block {
 	}
 
 	@Override
+	public ShapeCacheBehavior shapeCacheBehavior(int protocolVersion) {
+		return ShapeCacheBehavior.DYNAMIC;
+	}
+
+	@Override
 	protected void createBlockStateDefinition(StateDefinition builder) {
 		builder.add(FACING, Direction.NORTH);
 		builder.add(PISTON_TYPE, PistonType.NORMAL);
@@ -69,6 +75,6 @@ public final class MovingPistonBlock extends Block {
 		User user, BlockState state, World world, BlockPosition position, SimulationEnvironment environment
 	) {
 		BlockShape moving = environment.pistonTick().collisionAt(position.getX(), position.getY(), position.getZ());
-		return moving == null ? emptyShape() : moving.normalized(position);
+		return moving == null ? emptyShape() : moving.toLocalSpace(position);
 	}
 }

@@ -14,21 +14,21 @@ package de.jpx3.intave.check.movement.environment;
 import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.tick.piston.PistonSlimeMovement;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
-import de.jpx3.intave.check.movement.simulator.BoatSimulator.Status;
+import de.jpx3.intave.check.movement.simulator.BoatStatus;
 import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.check.movement.update.TickAmbiguousUpdate;
+import de.jpx3.intave.module.tracker.entity.MountInterpolation;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.BlockPosition;
-import de.jpx3.intave.module.tracker.entity.MountInterpolation;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.border.WorldBorder;
-import org.bukkit.Material;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
@@ -68,8 +68,8 @@ public final class MockSimulationEnvironment implements SimulationEnvironment {
   private boolean collidedHorizontally, collidedVertically;
   private boolean motionXReset, motionZReset;
   private boolean enforceBoatStep;
-  private Status boatStatus = Status.ON_LAND;
-  private Status previousBoatStatus = Status.ON_LAND;
+  private BoatStatus boatStatus = BoatStatus.ON_LAND;
+  private BoatStatus previousBoatStatus = BoatStatus.ON_LAND;
   private float boatGlide;
   private double boatWaterLevel;
   private int physicsPacketRelinkFlyVL;
@@ -965,22 +965,22 @@ public final class MockSimulationEnvironment implements SimulationEnvironment {
   }
 
   @Override
-  public Status boatStatus() {
+  public BoatStatus boatStatus() {
     return boatStatus;
   }
 
   @Override
-  public void setBoatStatus(Status boatStatus) {
+  public void setBoatStatus(BoatStatus boatStatus) {
     this.boatStatus = boatStatus;
   }
 
   @Override
-  public Status previousBoatStatus() {
+  public BoatStatus previousBoatStatus() {
     return previousBoatStatus;
   }
 
   @Override
-  public void setPreviousBoatStatus(Status previousBoatStatus) {
+  public void setPreviousBoatStatus(BoatStatus previousBoatStatus) {
     this.previousBoatStatus = previousBoatStatus;
   }
 

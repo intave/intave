@@ -12,6 +12,7 @@
 package de.jpx3.intave.block;
 
 import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.shape.ShapeCacheBehavior;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.item.EquipmentSlot;
@@ -38,6 +39,11 @@ public final class LightBlock extends Block {
 
 	LightBlock(Material material, StateDefinition definition) {
 		super(material, PROPERTIES, definition);
+	}
+
+	@Override
+	public ShapeCacheBehavior shapeCacheBehavior(int protocolVersion) {
+		return ShapeCacheBehavior.DYNAMIC;
 	}
 
 	@Override

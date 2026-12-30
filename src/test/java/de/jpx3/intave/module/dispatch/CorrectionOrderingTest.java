@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.share.*;
@@ -93,7 +93,7 @@ class CorrectionOrderingTest {
       default -> null;
     });
     User user = UserFactory.createTestUserFor(player, (usr, key) -> switch (key) {
-      case "blockCache" -> new MockFullBlockStaticPlane();
+      case "blocks" -> new MockFullBlockStaticPlane();
       case "protocolVersion" -> VER_1_21_11;
       default -> null;
     });

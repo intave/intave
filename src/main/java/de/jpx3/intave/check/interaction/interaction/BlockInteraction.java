@@ -12,6 +12,7 @@
 package de.jpx3.intave.check.interaction.interaction;
 
 import de.jpx3.intave.IntaveControl;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Modules;
@@ -29,9 +30,6 @@ import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
-import org.bukkit.Material;
-import org.bukkit.World;
-import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.OptionalInt;
@@ -43,8 +41,8 @@ public final class BlockInteraction {
   private final long interactionId;
   private HeldPacket replay;
 
-  private final World world;
-  private final Player player;
+  private final User user;
+  private final long worldEpoch;
   private final BlockPosition targetBlock;
   private final int targetDirection;
   private InteractionType type;
@@ -73,7 +71,7 @@ public final class BlockInteraction {
 
   public BlockInteraction(
     long interactionId, HeldPacket replay,
-    World world, Player player,
+    User user,
     BlockPosition targetBlock, int targetDirection,
     InteractionType type,
     Material itemTypeInHand, @Nullable ItemStack itemInHand,
@@ -83,8 +81,8 @@ public final class BlockInteraction {
   ) {
     this.interactionId = interactionId;
     this.replay = replay;
-    this.world = world;
-    this.player = player;
+    this.user = user;
+    this.worldEpoch = user.world().epoch();
     this.targetBlock = targetBlock;
     this.targetDirection = targetDirection;
     this.type = type;
@@ -179,7 +177,9 @@ public final class BlockInteraction {
 
   /** Returns the client sequence only when a held packet was never replayed. */
   public OptionalInt discardHeldPacket() {
-    if (replay == null) return OptionalInt.empty();
+    if (replay == null) {
+      return OptionalInt.empty();
+    }
     replay = null;
     return sequenceNumber < 0 ? OptionalInt.empty() : OptionalInt.of(sequenceNumber);
   }
@@ -192,12 +192,12 @@ public final class BlockInteraction {
     type = interactionType;
   }
 
-  public World world() {
-    return world;
+  public User user() {
+    return user;
   }
 
-  public Player player() {
-    return player;
+  public boolean belongsToCurrentWorld() {
+    return worldEpoch == user.world().epoch();
   }
 
   public Material itemTypeInHand() {

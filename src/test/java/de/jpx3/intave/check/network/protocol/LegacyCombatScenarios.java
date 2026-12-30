@@ -32,8 +32,6 @@ import static de.jpx3.intave.share.PlayerDigAction.RELEASE_USE_ITEM;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class LegacyCombatScenarios extends LegacyPacketScenarios {
-  enum BetweenUses { NOTHING, ATTACK, SWITCH_SLOTS }
-
   static DynamicTest combat(String setting, ThrowingConsumer<LegacyCombatScenarios> test) {
     return scenario(setting, LegacyCombatScenarios::new, test);
   }

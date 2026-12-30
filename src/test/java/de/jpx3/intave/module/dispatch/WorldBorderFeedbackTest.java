@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import de.jpx3.intave.block.cache.BlockCaches;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Server;
@@ -157,10 +157,10 @@ final class WorldBorderFeedbackTest {
       case "getLocation" -> new Location(world, 0, 64, 0);
       default -> null;
     });
-    var cache = BlockCaches.emptyCache();
+    var cache = BlockView.EMPTY;
     return UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
       case "protocolVersion" -> protocol;
-      case "blockCache" -> cache;
+      case "blocks" -> cache;
       default -> null;
     });
   }

@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.check.movement.misc;
 
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.fluid.FluidFlow;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
@@ -84,7 +84,7 @@ final class BaseSimulatorWaterJumpTest {
 			}
 		);
 		User user = UserFactory.createTestUserFor(player, (usr, key) -> switch (key) {
-			case "blockCache" -> new MockFullBlockStaticPlane();
+			case "blocks" -> new MockFullBlockStaticPlane();
 			case "protocolVersion" -> VER_26_1_1;
 			case "waterflow" -> new FixedWaterDepth(waterDepth);
 			default -> null;

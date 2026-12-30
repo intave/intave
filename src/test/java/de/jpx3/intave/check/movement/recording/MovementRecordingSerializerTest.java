@@ -11,10 +11,13 @@
 
 package de.jpx3.intave.check.movement.recording;
 
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.shape.BlockShape;
-import de.jpx3.intave.block.variant.BlockVariant;
+import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.state.property.BlockStateProperties;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
@@ -25,6 +28,7 @@ import de.jpx3.intave.module.test.record.action.PistonSlimeAction;
 import de.jpx3.intave.module.test.record.action.ShulkerBoxAction;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeModifier;
+import de.jpx3.intave.player.attribute.AttributeOperation;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
@@ -36,7 +40,6 @@ import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
-import org.bukkit.Material;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -53,7 +56,7 @@ final class MovementRecordingSerializerTest {
 	private static final StreamCodec<ByteBuf, ByteBuf, Pose> NULLABLE_POSE_CODEC = ByteBufStreamCodecs.STRING.beforeAndAfter(Pose::valueOf, Pose::name).nullable(ByteBufStreamCodecs.BOOLEAN);
 	private static final StreamCodec<ByteBuf, ByteBuf, MovementFrameState> NULLABLE_MOVEMENT_STATE_CODEC = MovementFrameState.STREAM_CODEC.nullable(ByteBufStreamCodecs.BOOLEAN);
 	private static final StreamCodec<ByteBuf, ByteBuf, Boolean> NULLABLE_CLIENT_GROUND_CODEC = ByteBufStreamCodecs.BOOLEAN.nullable(ByteBufStreamCodecs.BOOLEAN);
-	private static final StreamCodec<ByteBuf, ByteBuf, Map<BlockPosition, MaterialVariantStore>> LEGACY_BLOCKS_CODEC = ByteBufStreamCodecs.mapCodec(BlockPosition.LEGACY_STREAM_CODEC, MaterialVariantStore.STREAM_CODEC);
+	private static final StreamCodec<ByteBuf, ByteBuf, Map<BlockPosition, BlockStateKey>> LEGACY_BLOCKS_CODEC = ByteBufStreamCodecs.mapCodec(BlockPosition.LEGACY_STREAM_CODEC, BlockStateKey.STREAM_CODEC);
 	private static final StreamCodec<ByteBuf, ByteBuf, MoveFrame> UNVERSIONED_FRAME_CODEC = StreamCodec.of((buffer, frame) -> {
 		NULLABLE_POSITION_CODEC.encode(buffer, frame.moveTo());
 		NULLABLE_ROTATION_CODEC.encode(buffer, frame.rotateTo());
@@ -102,8 +105,8 @@ final class MovementRecordingSerializerTest {
 	}, _ -> {
 		throw new UnsupportedOperationException("This codec is used for encoding test payloads only");
 	});
-	private static final StreamCodec<ByteBuf, ByteBuf, Map<Material, Map<Integer, BlockShape>>> COLLISION_SHAPES_CODEC = ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.MATERIAL, ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.INTEGER, BlockShape.STREAM_CODEC));
-	private static final StreamCodec<ByteBuf, ByteBuf, Map<Material, Map<Integer, Fluid>>> FLUIDS_CODEC = ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.MATERIAL, ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.INTEGER, Fluid.STREAM_CODEC));
+	private static final StreamCodec<ByteBuf, ByteBuf, Map<Material, Map<Integer, BlockShape>>> COLLISION_SHAPES_CODEC = ByteBufStreamCodecs.mapCodec(Material.STREAM_CODEC, ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.INTEGER, BlockShape.STREAM_CODEC));
+	private static final StreamCodec<ByteBuf, ByteBuf, Map<Material, Map<Integer, Fluid>>> FLUIDS_CODEC = ByteBufStreamCodecs.mapCodec(Material.STREAM_CODEC, ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.INTEGER, Fluid.STREAM_CODEC));
 	private static final StreamCodec<ByteBuf, ByteBuf, MovementRecording> FRAMES_ONLY_SMART_CODEC = ByteBufStreamCodecs.<MovementRecording>smartCodec(codec -> codec.field("frames", LEGACY_FRAMES_CODEC, MovementRecording::frames).field("internalId", ByteBufStreamCodecs.UUID, MovementRecording::internalId).field("collisionShapes", COLLISION_SHAPES_CODEC, MovementRecording::collisionShapes).field("fluids", FLUIDS_CODEC, MovementRecording::fluids), _ -> {
 		throw new UnsupportedOperationException("This codec is used for encoding test payloads only");
 	});
@@ -159,7 +162,7 @@ final class MovementRecordingSerializerTest {
 	@Test
 	void serializeFrameAttributes() {
 		MovementRecording recording = MovementRecording.create();
-		AttributeModifier powderSnow = new AttributeModifier(new MinecraftKey("minecraft", "powder_snow"), UUID.randomUUID(), null, AttributeModifier.Operation.ADD_NUMBER, -0.025);
+		AttributeModifier powderSnow = new AttributeModifier(new MinecraftKey("minecraft", "powder_snow"), UUID.randomUUID(), null, AttributeOperation.ADD_NUMBER, -0.025);
 		Attribute movementSpeed = Attribute.newBuilder().withAttributeKey("movement_speed").withBaseValue(0.1).withAttributeModifiers(Set.of(powderSnow)).build();
 		recording.insertFrame(BoundingBox.empty(), Input.none(), Position.immutableEmpty(), Rotation.zero(), new MockFullBlockStaticPlane(), Map.of("movement_speed", movementSpeed), true, Pose.FALL_FLYING);
 
@@ -376,39 +379,116 @@ final class MovementRecordingSerializerTest {
 	}
 
 	@Test
-	void serializesBlockVariantProperties() {
-		MovementRecording recording = MovementRecording.create();
-		BlockVariant variant = testVariant(7, Map.of("drag", true, "distance", 3, "facing", "north"));
-		recording.recordBlockVariant(Material.STONE, 7, variant);
+	void recordingRestoresCanonicalStatesFromEachClientRegistry() {
+		Set<BlockState> checked = Collections.newSetFromMap(new IdentityHashMap<>());
+		for (int protocol : Blocks.supportedProtocolVersions()) {
+			var registry = Blocks.forProtocol(protocol);
+			var recording = MovementRecording.create(protocol, MinecraftVersions.VER26_4_1);
+			Map<BlockStateKey, BlockState> expected = new HashMap<>();
+			for (Material type : Material.blocks()) {
+				var block = registry.get(type);
+				if (block == null) {
+					continue;
+				}
+				for (var state : block.states()) {
+					if (!checked.add(state) && state != block.defaultBlockState()) {
+						continue;
+					}
+					recording.recordBlockState(state);
+					expected.put(BlockStateKey.of(state.material(), state.indexInBlock()), state);
+				}
+			}
+			ByteBuf buffer = Unpooled.buffer();
+			try {
+				MovementRecording.STREAM_CODEC.encode(buffer, recording);
+				var decoded = MovementRecording.STREAM_CODEC.decode(buffer);
+				expected.forEach((key, state) -> assertSame(state, decoded.blockState(key), () -> protocol + " " + key));
+				assertFalse(buffer.isReadable());
+			} finally {
+				buffer.release();
+			}
+		}
+	}
 
+	@Test
+	void newRecordingsWriteOnlyCanonicalBlockStateProperties() {
+		int protocol = Blocks.LATEST_PROTOCOL;
+		var registry = Blocks.forProtocol(protocol);
+		var recording = MovementRecording.create(protocol, MinecraftVersions.VER26_4_1);
+		var log = registry.get(Material.OAK_LOG).defaultBlockState().withProperty(BlockStateProperties.AXIS, Axis.X_AXIS);
+		var key = BlockStateKey.of(log.material(), log.indexInBlock());
+		recording.recordBlockState(log);
+		assertSame(log, recording.blockState(key));
 		ByteBuf buffer = Unpooled.buffer();
 		try {
 			MovementRecording.STREAM_CODEC.encode(buffer, recording);
-			MovementRecording decoded = MovementRecording.STREAM_CODEC.decode(buffer);
-			BlockVariant decodedVariant = decoded.blockVariant(Material.STONE, 7);
-
-			assertNotNull(decodedVariant);
-			assertEquals(7, decodedVariant.index());
-			assertTrue(decodedVariant.<Boolean>propertyOf("drag"));
-			assertEquals(3, (int) decodedVariant.propertyOf("distance"));
-			assertEquals(Direction.NORTH, decodedVariant.enumProperty(Direction.class, "facing"));
+			var fields = ByteBufStreamCodecs.<Set<String>>smartCodec().build(result -> result.unknownFieldNames()).decode(buffer.duplicate());
+			assertTrue(fields.contains("blockStates"));
+			assertFalse(fields.contains("blockVariants"));
+			var decoded = MovementRecording.STREAM_CODEC.decode(buffer);
+			assertSame(log, decoded.blockState(key));
+			assertEquals(recording, decoded);
+			decoded.clear();
+			assertSame(log.block().defaultBlockState(), decoded.blockState(key));
 		} finally {
 			buffer.release();
 		}
 	}
 
 	@Test
-	void serializesBlockVariantEnumConstantsWithClassBodies() {
-		MovementRecording recording = MovementRecording.create();
-		BlockVariant variant = testVariant(7, Map.of("axis", TestAxis.X));
-		recording.recordBlockVariant(Material.STONE, 7, variant);
-
+	void legacyPropertiesMigrateOnceAndKeepTheirOriginalFrameIndices() {
+		int protocol = Blocks.LATEST_PROTOCOL;
+		var registry = Blocks.forProtocol(protocol);
+		var scaffold = registry.get(Material.SCAFFOLDING).defaultBlockState()
+			.withProperty(BlockStateProperties.BOTTOM, true)
+			.withProperty(BlockStateProperties.STABILITY_DISTANCE, 3);
+		var log = registry.get(Material.OAK_LOG).defaultBlockState().withProperty(BlockStateProperties.AXIS, Axis.X_AXIS);
+		var position = new BlockPosition(-3, 64, 5);
+		var scaffoldKey = BlockStateKey.of(Material.SCAFFOLDING, 912);
+		var logKey = BlockStateKey.of(Material.OAK_LOG, 400);
+		var emptyKey = BlockStateKey.of(Material.OAK_LOG, 401);
+		var recording = MovementRecording.create(protocol, MinecraftVersions.VER26_4_1);
+		recording.frames().add(new MoveFrame(null, null, Map.of(position, scaffoldKey, position.east(), logKey), Input.random(), false, null));
 		ByteBuf buffer = Unpooled.buffer();
 		try {
-			MovementRecording.STREAM_CODEC.encode(buffer, recording);
-			MovementRecording decoded = MovementRecording.STREAM_CODEC.decode(buffer);
+			FRAMES_ONLY_SMART_CODEC.encode(buffer, recording);
+			buffer.setInt(0, buffer.getInt(0) + 2);
+			ByteBufStreamCodecs.STRING.encode(buffer, "clientProtocolVersion");
+			buffer.writeInt(Integer.BYTES).writeInt(protocol);
+			ByteBufStreamCodecs.STRING.encode(buffer, "blockVariants");
+			int length = buffer.writerIndex();
+			buffer.writeInt(0);
+			buffer.writeInt(2);
+			Material.STREAM_CODEC.encode(buffer, Material.SCAFFOLDING);
+			// The outer index belongs to the frame. The old payload also contained a separate variant index.
+			buffer.writeInt(1).writeInt(scaffoldKey.stateIndex()).writeByte(1).writeInt(7).writeInt(2);
+			ByteBufStreamCodecs.STRING.encode(buffer, "bottom");
+			buffer.writeByte(0).writeBoolean(true);
+			ByteBufStreamCodecs.STRING.encode(buffer, "distance");
+			buffer.writeByte(1).writeInt(3);
+			Material.STREAM_CODEC.encode(buffer, Material.OAK_LOG);
+			buffer.writeInt(2).writeInt(logKey.stateIndex()).writeByte(1).writeInt(1).writeInt(1);
+			ByteBufStreamCodecs.STRING.encode(buffer, "axis");
+			buffer.writeByte(2);
+			ByteBufStreamCodecs.STRING.encode(buffer, "X_AXIS");
+			buffer.writeInt(emptyKey.stateIndex()).writeByte(0);
+			buffer.setInt(length, buffer.writerIndex() - length - Integer.BYTES);
 
-			assertEquals(TestAxis.X, decoded.blockVariant(Material.STONE, 7).enumProperty(TestAxis.class, "axis"));
+			var migrated = MovementRecording.STREAM_CODEC.decode(buffer);
+			assertSame(scaffold, migrated.blockState(migrated.frames().getFirst().blocks().get(position)));
+			assertSame(log, migrated.blockState(logKey));
+			assertSame(log.block().defaultBlockState(), migrated.blockState(emptyKey));
+			assertFalse(buffer.isReadable());
+
+			buffer.clear();
+			MovementRecording.STREAM_CODEC.encode(buffer, migrated);
+			var fields = ByteBufStreamCodecs.<Set<String>>smartCodec().build(result -> result.unknownFieldNames()).decode(buffer.duplicate());
+			assertTrue(fields.contains("blockStates"));
+			assertFalse(fields.contains("blockVariants"));
+			var restored = MovementRecording.STREAM_CODEC.decode(buffer);
+			assertEquals(migrated, restored);
+			assertSame(scaffold, restored.blockState(scaffoldKey));
+			assertSame(log, restored.blockState(restored.frames().getFirst().blocks().get(position.east())));
 		} finally {
 			buffer.release();
 		}
@@ -487,7 +567,7 @@ final class MovementRecordingSerializerTest {
 		BlockPosition position = new BlockPosition(-214, 65, 220);
 		MoveFrame frame = new MoveFrame(
 			null, null,
-			Map.of(position, MaterialVariantStore.of(Material.STONE, 3)),
+			Map.of(position, BlockStateKey.of(Material.STONE, 3)),
 			Input.none(), true, Pose.STANDING, MovementFrameState.empty(), false
 		);
 		ByteBuf buffer = Unpooled.buffer();
@@ -497,7 +577,7 @@ final class MovementRecordingSerializerTest {
 			List<MoveFrame> decoded = MoveFrame.LIST_STREAM_CODEC.decode(buffer);
 
 			assertEquals(List.of(frame), decoded);
-			assertEquals(MaterialVariantStore.of(Material.STONE, 3), decoded.get(0).blocks().get(position));
+			assertEquals(BlockStateKey.of(Material.STONE, 3), decoded.get(0).blocks().get(position));
 		} finally {
 			buffer.release();
 		}
@@ -521,9 +601,9 @@ final class MovementRecordingSerializerTest {
 
 	private static MovementRecording recordingWithoutCollisionShapes() {
 		MovementRecording movementRecording = MovementRecording.create();
-		MockFullBlockStaticPlane blockCache = new MockFullBlockStaticPlane();
+		MockFullBlockStaticPlane blockView = new MockFullBlockStaticPlane();
 		for (int i = 0; i < 8; i++) {
-			movementRecording.insertFrame(BoundingBox.empty(), Input.random(), i % 2 == 1 ? Position.immutableRandom() : null, i % 2 == 0 ? Rotation.zero() : null, blockCache, false);
+			movementRecording.insertFrame(BoundingBox.empty(), Input.random(), i % 2 == 1 ? Position.immutableRandom() : null, i % 2 == 0 ? Rotation.zero() : null, blockView, false);
 		}
 		return movementRecording;
 	}
@@ -595,12 +675,25 @@ final class MovementRecordingSerializerTest {
 	}
 
 	@Test
-	public void testActualRecording() {
-//		MovementRecording movementRecording = MovementRecording.loadFrom(
-//			Resources.resourceFromJarOrTestBuild("physics_test_runs/serialization/337e108a-07d2-44ab-b39e-c1ae3ed29f5b.ptr")
-//		);
-//		assertFalse(movementRecording.frames().isEmpty());
-
+	void everyPhysicsRecordingKeepsItsFrameStatesWhenSavedInTheNewFormat() throws IOException {
+		var recordings = MovementRecordingPhysicsTests.findMovementRecordings();
+		assertFalse(recordings.isEmpty());
+		for (var path : recordings) {
+			String resource = MovementRecordingPhysicsTests.resourcePathOf(path);
+			var original = MovementRecording.loadFrom(Resources.resourceFromJarOrTestBuild(resource));
+			var saved = MovementRecording.loadFrom(compressedResourceOf(original));
+			assertEquals(original.frameCount(), saved.frameCount(), resource);
+			Set<BlockStateKey> checked = new HashSet<>();
+			for (int i = 0; i < original.frameCount(); i++) {
+				var blocks = original.frames().get(i).blocks();
+				assertEquals(blocks, saved.frames().get(i).blocks(), resource);
+				for (var key : blocks.values()) {
+					if (checked.add(key)) {
+						assertSame(original.blockState(key), saved.blockState(key), () -> resource + " " + key);
+					}
+				}
+			}
+		}
 	}
 
 	private static Resource compressedResourceOf(MovementRecording recording) throws IOException {
@@ -615,43 +708,5 @@ final class MovementRecordingSerializerTest {
 		Resource resource = Resources.memoryResource();
 		resource.write(byteArrayOutputStream.toByteArray());
 		return resource;
-	}
-
-	private static BlockVariant testVariant(int index, Map<String, Comparable<?>> properties) {
-		return new BlockVariant() {
-			@Override
-			public Set<String> propertyNames() {
-				return properties.keySet();
-			}
-
-			@Override
-			@SuppressWarnings("unchecked")
-			public <T> T propertyOf(String name) {
-				return (T) properties.get(name);
-			}
-
-			@Override
-			public <T extends Enum<T>> T enumProperty(Class<T> klass, String name) {
-				return Enum.valueOf(klass, properties.get(name).toString().toUpperCase());
-			}
-
-			@Override
-			public int index() {
-				return index;
-			}
-
-			@Override
-			public void dumpStates() {
-			}
-		};
-	}
-
-	private enum TestAxis {
-		X {
-			@Override
-			public String toString() {
-				return "x";
-			}
-		}
 	}
 }

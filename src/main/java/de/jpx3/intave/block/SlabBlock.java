@@ -11,19 +11,21 @@
 
 package de.jpx3.intave.block;
 
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.SlabType;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.World;
 
-import static de.jpx3.intave.block.state.property.BlockStateProperties.SLAB_TYPE;
-import static de.jpx3.intave.block.state.property.BlockStateProperties.WATERLOGGED;
 import static de.jpx3.intave.block.shape.BlockShapes.box;
 import static de.jpx3.intave.block.shape.BlockShapes.height;
 import static de.jpx3.intave.block.shape.BlockShapes.originCube;
+import static de.jpx3.intave.block.state.property.BlockStateProperties.SLAB_TYPE;
+import static de.jpx3.intave.block.state.property.BlockStateProperties.WATERLOGGED;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_15;
 
 public class SlabBlock extends Block {
@@ -122,6 +124,34 @@ public class SlabBlock extends Block {
 			return LEGACY_PROPERTIES;
 		}
 		return super.properties(protocolVersion);
+	}
+
+	@Override
+	public boolean canWaterlog(BlockState state) {
+		return state.property(SLAB_TYPE) != SlabType.DOUBLE && super.canWaterlog(state);
+	}
+
+	@Override
+	public boolean canReplace(BlockState state, Block placed, @Nullable Direction face, float hitY) {
+		SlabType slab = state.property(SLAB_TYPE);
+		if (placed != this || slab == SlabType.DOUBLE) {
+			return false;
+		}
+		if (face == null) {
+			return true;
+		}
+		if (slab == SlabType.BOTTOM) {
+			return face == Direction.UP || (face.axis().isHorizontal() && hitY > 0.5F);
+		}
+		return face == Direction.DOWN || (face.axis().isHorizontal() && hitY <= 0.5F);
+	}
+
+	@Override
+	public BlockState stateForPlacement(BlockPlaceContext context) {
+		if (context.present.block() == this) {
+			return defaultBlockState().withProperty(SLAB_TYPE, SlabType.DOUBLE);
+		}
+		return super.stateForPlacement(context).withProperty(SLAB_TYPE, context.topHalf() ? SlabType.TOP : SlabType.BOTTOM);
 	}
 
 	@Override

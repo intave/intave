@@ -11,9 +11,9 @@
 
 package de.jpx3.intave.module.tracker.player;
 
-
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Module;
@@ -40,7 +40,6 @@ import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.PunishmentMetadata;
 import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
-import org.bukkit.Material;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
@@ -291,7 +290,7 @@ public class PlayerHandTracker extends Module {
   }
 
   private void applyReplacement(User user, long useSequence, ItemStack replacement) {
-    Material type = replacement == null ? Material.AIR : replacement.bukkitMaterial().orElse(Material.AIR);
+    Material type = replacement == null ? Material.AIR : replacement.material();
     MinecraftKey key = replacement == null ? AIR : replacement.type();
     if (user.meta().inventory().applyClientActiveItemReplacement(useSequence, type, key)) {
       Modules.physicsTestRecorder().recordActiveItemReplacement(user, type, key);

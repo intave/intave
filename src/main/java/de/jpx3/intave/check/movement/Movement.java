@@ -11,12 +11,11 @@
 
 package de.jpx3.intave.check.movement;
 
-import de.jpx3.intave.IntavePlugin;
 import ac.intave.access.check.MitigationStrategy;
+import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.annotate.DispatchTarget;
-import de.jpx3.intave.block.access.VolatileBlockAccess;
-import de.jpx3.intave.block.collision.modifier.PowderSnowCollisionModifier;
-import de.jpx3.intave.block.type.BlockTypeAccess;
+import de.jpx3.intave.block.PowderSnowBlock;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.movement.environment.PostTickSimulation;
@@ -48,7 +47,6 @@ import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.*;
 import org.bukkit.ChatColor;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
@@ -274,8 +272,8 @@ public final class Movement extends Check {
       if (movementData.onGround()) {
         movementData.resetPhysicsPacketRelinkFlyVL();
       }
-      Material type = VolatileBlockAccess.typeAccess(user, movementData.position());
-      boolean climbingInPowderSnow = type == BlockTypeAccess.POWDER_SNOW && PowderSnowCollisionModifier.canWalkOnPowderSnow(user);
+      Material type = user.blocks().typeAt(movementData.position());
+      boolean climbingInPowderSnow = type == Material.POWDER_SNOW && PowderSnowBlock.canWalkOnPowderSnow(user);
       movementData.tick(IN_POWDER_SNOW, climbingInPowderSnow);
       movementData.inactiveTick(EDGE_SNEAKING_TICK_GRANTS);
     } else if (movementData.treatThisFlyPacketAsMovePacket) {

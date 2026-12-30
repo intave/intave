@@ -15,6 +15,7 @@ import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.WallSide;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.World;
@@ -24,9 +25,9 @@ import static de.jpx3.intave.block.shape.BlockShapes.column;
 import static de.jpx3.intave.block.shape.BlockShapes.emptyShape;
 import static de.jpx3.intave.block.state.property.BlockStateProperties.*;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_13;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_15;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_16;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_9;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_15;
 
 public final class WallBlock extends CrossCollisionBlock {
 	private static final BlockProperties LEGACY_PROPERTIES = BlockProperties.builder()
@@ -92,6 +93,26 @@ public final class WallBlock extends CrossCollisionBlock {
 			return LEGACY_PROPERTIES;
 		}
 		return super.properties(protocolVersion);
+	}
+
+	@Override
+	protected BlockState connectedState(
+		BlockState state, BlockPlaceContext context, boolean north, boolean east, boolean south, boolean west
+	) {
+		BlockState above = context.neighbor(Direction.UP);
+		boolean covered = above.collisionShape(context.user, context.user.blocks(), context.position.up()).isCubic();
+		boolean straight = (north && south && !east && !west) || (east && west && !north && !south);
+		if (state.property(NORTH_WALL) == null) {
+			return super.connectedState(state, context, north, east, south, west)
+				.withProperty(UP, !straight || !above.material().isAir());
+		}
+		WallSide side = covered ? WallSide.TALL : WallSide.LOW;
+		boolean postAbove = above.block() instanceof WallBlock && Boolean.TRUE.equals(above.property(UP));
+		return state.withProperty(UP, postAbove || (!straight && !(covered && north && east && south && west)))
+			.withProperty(NORTH_WALL, north ? side : WallSide.NONE)
+			.withProperty(EAST_WALL, east ? side : WallSide.NONE)
+			.withProperty(SOUTH_WALL, south ? side : WallSide.NONE)
+			.withProperty(WEST_WALL, west ? side : WallSide.NONE);
 	}
 
 	@Override

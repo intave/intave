@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.benchmark;
 
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.check.movement.environment.MoveMetric;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
@@ -19,7 +20,6 @@ import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
-import org.bukkit.Material;
 
 import java.util.Locale;
 

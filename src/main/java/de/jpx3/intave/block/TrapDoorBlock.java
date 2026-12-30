@@ -59,6 +59,34 @@ public class TrapDoorBlock extends Block {
 	}
 
 	@Override
+	public boolean climbable(User user, BlockState state, World world, BlockPosition position) {
+		if (!user.meta().protocol().combatUpdate() || !state.property(OPEN)) {
+			return false;
+		}
+		BlockState below = world.stateAt(position.down());
+		return below.block() instanceof LadderBlock && state.property(HORIZONTAL_FACING) == below.property(HORIZONTAL_FACING);
+	}
+
+	@Override
+	public boolean interact(User user, BlockState state, BlockPosition position, int sequence) {
+		if (material() != Material.IRON_TRAPDOOR) {
+			user.predictBlock(position, state.withProperty(OPEN, !state.property(OPEN)), sequence);
+			return true;
+		}
+		return false;
+	}
+
+	@Override
+	public BlockState stateForPlacement(BlockPlaceContext context) {
+		boolean side = !context.replacingClicked && context.face.axis().isHorizontal();
+		Direction facing = side ? context.face : context.horizontalDirection().getOpposite();
+		boolean top = side ? context.hitY > 0.5F : context.face == Direction.DOWN;
+		return super.stateForPlacement(context)
+			.withProperty(HORIZONTAL_FACING, facing)
+			.withProperty(HALF, top ? Half.TOP : Half.BOTTOM);
+	}
+
+	@Override
 	protected void createBlockStateDefinition(StateDefinition builder) {
 		builder.add(HORIZONTAL_FACING, Direction.NORTH);
 		builder.add(HALF, Half.BOTTOM);

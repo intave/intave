@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.module;
 
-import de.jpx3.intave.IntavePlugin;
 import ac.intave.access.IntaveInternalException;
+import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.config.CrystalOptimizerMode;
 import de.jpx3.intave.test.IntegrationTestService;
 
@@ -79,7 +79,6 @@ final class ModuleLoader {
     prepareModule("de.jpx3.intave.module.tracker.player.PlayerVitalsTracker", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.entity.EntityTracker", lateBoot);
     prepareModule("de.jpx3.intave.module.tracker.block.BlockUpdateTracker", defaultBoot);
-    prepareModule("de.jpx3.intave.module.tracker.world.WorldTracker", defaultBoot);
 //    prepareModule("de.jpx3.intave.module.tracker.block.BlockTagTracker", defaultBoot);
 
     // mitigate
@@ -97,7 +96,6 @@ final class ModuleLoader {
 
     // misc
     prepareModule("de.jpx3.intave.module.nayoro.Nayoro", defaultBoot);
-    prepareModule("de.jpx3.intave.module.patcher.ChunkAccessPatcher", defaultBoot);
     prepareModule("de.jpx3.intave.module.violation.ViolationProcessor", lateBoot);
     prepareModule("de.jpx3.intave.module.correction.CorrectionProcessor", lateBoot);
     prepareModule("de.jpx3.intave.module.violation.ShortTermViolationRecovery", lateBoot);

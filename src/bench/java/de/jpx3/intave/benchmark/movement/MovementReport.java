@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.benchmark.movement;
 
-import de.jpx3.intave.benchmark.movement.CobwebCourse.Scenario;
 import de.jpx3.intave.benchmark.movement.MovementProbe.Frame;
 import de.jpx3.intave.benchmark.movement.MovementProbe.Observation;
 import de.jpx3.intave.resource.Resources;
@@ -29,7 +28,7 @@ final class MovementReport {
       + "receivedX,receivedY,receivedZ,predictedX,predictedY,predictedZ,error,physicsVL,physicsOffset,reports,correction,"
       + "setbackX,setbackY,setbackZ\n");
 
-  void record(Scenario scenario, String mode, List<Frame> frames, List<Observation> observations) {
+  void record(CobwebScenario scenario, String mode, List<Frame> frames, List<Observation> observations) {
     var start = scenario.start().position();
     var last = observations.getLast();
     var end = frames.get(last.tick() - 1).position();

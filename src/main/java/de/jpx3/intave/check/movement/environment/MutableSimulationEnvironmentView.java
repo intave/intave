@@ -15,8 +15,9 @@ import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.tick.piston.PistonSlimeMovement;
 import de.jpx3.intave.block.tick.piston.PistonTick;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
-import de.jpx3.intave.check.movement.simulator.BoatSimulator.Status;
+import de.jpx3.intave.check.movement.simulator.BoatStatus;
 import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.update.TickAmbiguousUpdate;
@@ -30,7 +31,6 @@ import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.border.WorldBorder;
-import org.bukkit.Material;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
@@ -116,7 +116,7 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
   private boolean inVehicleOverridden, inVehicle;
   private boolean enforceBoatStepOverridden, enforceBoatStep;
   private boolean boatStatusOverridden, previousBoatStatusOverridden;
-  private Status boatStatus, previousBoatStatus;
+  private BoatStatus boatStatus, previousBoatStatus;
   private boolean boatGlideOverridden, boatWaterLevelOverridden;
   private float boatGlide;
   private double boatWaterLevel;
@@ -1144,24 +1144,24 @@ final class MutableSimulationEnvironmentView implements SimulationEnvironment {
   }
 
   @Override
-  public Status boatStatus() {
+  public BoatStatus boatStatus() {
     return boatStatusOverridden ? boatStatus : delegate.boatStatus();
   }
 
   @Override
-  public void setBoatStatus(Status boatStatus) {
+  public void setBoatStatus(BoatStatus boatStatus) {
     boatStatusOverridden = true;
     this.boatStatus = boatStatus;
     defer(environment -> environment.setBoatStatus(boatStatus));
   }
 
   @Override
-  public Status previousBoatStatus() {
+  public BoatStatus previousBoatStatus() {
     return previousBoatStatusOverridden ? previousBoatStatus : delegate.previousBoatStatus();
   }
 
   @Override
-  public void setPreviousBoatStatus(Status previousBoatStatus) {
+  public void setPreviousBoatStatus(BoatStatus previousBoatStatus) {
     previousBoatStatusOverridden = true;
     this.previousBoatStatus = previousBoatStatus;
     defer(environment -> environment.setPreviousBoatStatus(previousBoatStatus));

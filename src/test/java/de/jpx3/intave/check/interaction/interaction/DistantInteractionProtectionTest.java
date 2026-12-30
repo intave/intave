@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
-import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.interaction.InteractionTestSupport;
 import de.jpx3.intave.check.interaction.Scaffold;
 import de.jpx3.intave.check.interaction.scaffold.BlockRotation;
@@ -106,7 +106,7 @@ final class DistantInteractionProtectionTest {
       new BlockRotation(user, scaffold).receivePlacementPacket(user, place);
       new RotationFlick(user, scaffold).receivePlacementPacket(user, place);
 
-      // Distant breakingTarget after teleport must be treated as disappeared without touching blockCache.
+      // Distant breakingTarget after teleport must be treated as disappeared without touching blockView.
       assertTrue(support.breaking.targetDisappeared(user, DISTANT));
     }
   }
@@ -128,16 +128,16 @@ final class DistantInteractionProtectionTest {
       case "isOnline" -> true;
       default -> null;
     });
-    BlockCache guardedCache = (BlockCache) Proxy.newProxyInstance(
-      BlockCache.class.getClassLoader(),
-      new Class<?>[]{BlockCache.class},
+    BlockView guardedCache = (BlockView) Proxy.newProxyInstance(
+      BlockView.class.getClassLoader(),
+      new Class<?>[]{BlockView.class},
       (proxy, method, args) -> {
-        throw new AssertionError("Unexpected BlockCache access: " + method.getName());
+        throw new AssertionError("Unexpected BlockView access: " + method.getName());
       }
     );
     User user = UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
       case "protocolVersion" -> protocol;
-      case "blockCache" -> guardedCache;
+      case "blocks" -> guardedCache;
       case "binding" -> playBinding(protocol);
       default -> null;
     });

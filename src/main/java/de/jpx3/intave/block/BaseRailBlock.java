@@ -14,6 +14,7 @@ package de.jpx3.intave.block;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.RailShape;
 import de.jpx3.intave.user.User;
@@ -32,6 +33,13 @@ public abstract class BaseRailBlock extends Block {
 
 	BaseRailBlock(Material material, BlockProperties properties, StateDefinition definition) {
 		super(material, properties, definition);
+	}
+
+	@Override
+	public BlockState stateForPlacement(BlockPlaceContext context) {
+		RailShape shape = context.horizontalDirection().axis() == Axis.X_AXIS ? RailShape.EAST_WEST : RailShape.NORTH_SOUTH;
+		BlockState state = super.stateForPlacement(context);
+		return state.withProperty(state.property(RAIL_SHAPE) == null ? RAIL_SHAPE_STRAIGHT : RAIL_SHAPE, shape);
 	}
 
 	@Override

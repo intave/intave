@@ -92,8 +92,8 @@ final class BlocksTest {
 		assertFalse(log.requiresCorrectTool());
 		BlockProperties sapling = Blocks.get(Material.MANGROVE_PROPAGULE).properties(protocol);
 		assertFalse(sapling.hasCollision());
-		assertSame(BlockProperties.OffsetType.XZ, sapling.offsetType());
-		assertSame(BlockProperties.OffsetType.NONE, Blocks.get(Material.OAK_SAPLING).properties(protocol).offsetType());
+		assertSame(OffsetType.XZ, sapling.offsetType());
+		assertSame(OffsetType.NONE, Blocks.get(Material.OAK_SAPLING).properties(protocol).offsetType());
 	}
 
 	@Test

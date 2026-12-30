@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.network.protocol;
 
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.interaction.InteractionTestSupport;
 import de.jpx3.intave.check.movement.update.SetOrAddMotion;
 import de.jpx3.intave.module.dispatch.MovementDispatcherTestSupport;
@@ -38,6 +38,7 @@ import de.jpx3.intave.share.PositionAndRotation;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.world.PacketTerrain;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -193,7 +194,7 @@ final class TeleportLandingTest extends ProtocolPacketTestBase {
     player = user(protocol, MockFullBlockStaticPlane.createWithHorizontalPlaneAt(63));
     field(Binding.class, "protocolVersion").set(binding, protocol);
     field(Binding.class, "user").set(binding, player);
-    player.meta().connection().pendingClientChunkLoad(0, 0).run();
+    PacketTerrain.pendingChunk(player, 0, 0).run();
     var movement = player.meta().movement();
     var start = new Position(0.5, 96, 0.5);
     movement.setPosition(start);

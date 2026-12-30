@@ -11,18 +11,24 @@
 
 package de.jpx3.intave.block;
 
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.Motion;
+import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.World;
 
-import static de.jpx3.intave.block.state.property.BlockStateProperties.AGE_3;
 import static de.jpx3.intave.block.shape.BlockShapes.column;
 import static de.jpx3.intave.block.shape.BlockShapes.originCube;
+import static de.jpx3.intave.block.state.property.BlockStateProperties.AGE_3;
 
 public final class SweetBerryBushBlock extends Block {
+	private static final RawVector3d MOTION_MULTIPLIER = new RawVector3d(0.8F, 0.75D, 0.8F);
 	private static final BlockShape SAPLING = column(10, 0, 8);
 	private static final BlockShape BUSH = column(14, 0, 16);
 
@@ -47,4 +53,14 @@ public final class SweetBerryBushBlock extends Block {
 			default: return BUSH;
 		}
 	}
+
+	@Override
+	public @Nullable Motion entityInside(
+		BlockState state, World world, BlockPosition position,
+		SimulationEnvironment environment, Position from, Motion motion, boolean insideBlockOrTooFast
+	) {
+		environment.setMotionMultiplier(MOTION_MULTIPLIER);
+		return null;
+	}
+
 }

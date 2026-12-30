@@ -11,11 +11,11 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
-import de.jpx3.intave.check.interaction.Interaction;
+import de.jpx3.intave.check.interaction.InteractionResponse;
 import de.jpx3.intave.module.correction.CorrectionType;
 
-import static de.jpx3.intave.check.interaction.Interaction.ResponseType.CANCEL;
-import static de.jpx3.intave.check.interaction.Interaction.ResponseType.RAYTRACE_CAST;
+import static de.jpx3.intave.check.interaction.InteractionResponse.CANCEL;
+import static de.jpx3.intave.check.interaction.InteractionResponse.RAYTRACE_CAST;
 
 public enum InteractionType {
   BREAK(CANCEL, false),
@@ -24,10 +24,10 @@ public enum InteractionType {
   EMPTY_INTERACT(CANCEL, false),
   PLACE(RAYTRACE_CAST, false);
 
-  final Interaction.ResponseType response;
+  final InteractionResponse response;
   final boolean bufferAvailable;
 
-  InteractionType(Interaction.ResponseType response, boolean bufferAvailable) {
+  InteractionType(InteractionResponse response, boolean bufferAvailable) {
     this.response = response;
     this.bufferAvailable = bufferAvailable;
   }
@@ -46,7 +46,7 @@ public enum InteractionType {
     }
   }
 
-  public Interaction.ResponseType response() {
+  public InteractionResponse response() {
     return response;
   }
 }

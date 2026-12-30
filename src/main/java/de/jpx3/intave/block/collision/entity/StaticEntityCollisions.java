@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.block.collision.entity;
 
 import de.jpx3.intave.block.shape.BlockShape;
@@ -14,6 +25,10 @@ import java.util.Map;
 
 public final class StaticEntityCollisions {
   private static final UserLocal<EntityCollisionData> userData = UserLocal.withInitial(EntityCollisionData::new);
+
+  public static boolean hasCollidingEntities(User user) {
+    return userData.get(user).size != 0;
+  }
 
   public static @NotNull BlockShape inducedEntityShape(User user, int posX, int posY, int posZ) {
     EntityCollisionData collisionData = userData.get(user);

@@ -17,7 +17,8 @@ import de.jpx3.intave.packet.contract.mutable.MutableLightUpdatePacket;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.ChunkBiomeData;
 import de.jpx3.intave.share.ChunkLightData;
-import de.jpx3.intave.share.ChunkPalette;
+import de.jpx3.intave.share.PalettedContainer;
+import de.jpx3.intave.share.PalettedContainerType;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,25 @@ import static de.jpx3.intave.packet.wire.chunk.ChunkPacketFixtures.varInt;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ChunkControlWirePacketCodecsTest {
+	@Test
+	void viewCenterAndDistanceFollowTheClientProtocol() {
+		for (int protocol : registry(CLIENTBOUND).supportedProtocolVersions()) {
+			if (protocol < 477) {
+				assertUnsupported(CLIENTBOUND, PacketType.Server.VIEW_CENTRE, protocol);
+				assertUnsupported(CLIENTBOUND, PacketType.Server.VIEW_DISTANCE, protocol);
+				continue;
+			}
+			ViewCenterWirePacket center = roundTrip(CLIENTBOUND, PacketType.Server.VIEW_CENTRE, protocol, output -> {
+				varInt(output, -303);
+				varInt(output, 472);
+			});
+			ViewDistanceWirePacket distance = roundTrip(CLIENTBOUND, PacketType.Server.VIEW_DISTANCE, protocol, output -> varInt(output, 17));
+			assertEquals(-303, center.chunkX());
+			assertEquals(472, center.chunkZ());
+			assertEquals(17, distance.viewDistance());
+		}
+	}
+
 	@Test
 	void chunkBatchesUseEmptyVarIntAndFloatPayloads() {
 		for (int protocol : registry(CLIENTBOUND).supportedProtocolVersions()) {
@@ -93,7 +113,7 @@ final class ChunkControlWirePacketCodecsTest {
 			output.writeByte(9).writeLong(2L << 7).writeZero(56);
 			for (int i = 1; i <= 8; i++) output.writeByte(0).writeByte(i);
 		});
-		List<ChunkPalette> sections = packet.chunks().get(0).sections();
+		List<PalettedContainer> sections = packet.chunks().get(0).sections();
 		assertEquals(9, sections.size());
 		assertEquals(2, sections.get(0).value(1));
 		assertEquals(8, sections.get(8).value(0));
@@ -106,7 +126,7 @@ final class ChunkControlWirePacketCodecsTest {
 			output.writeByte(9).writeZero(72).writeLong(300);
 			output.writeByte(0).writeByte(4);
 		});
-		List<ChunkPalette> sections = packet.chunks().get(0).sections();
+		List<PalettedContainer> sections = packet.chunks().get(0).sections();
 		assertEquals(2, sections.size());
 		assertEquals(300, sections.get(0).value(63));
 		assertEquals(4, sections.get(1).value(0));
@@ -116,8 +136,8 @@ final class ChunkControlWirePacketCodecsTest {
 	void biomeAndLightValuesDoNotLeakMutableStorage() {
 		byte[] bytes = {1, 2};
 		List<ChunkBiomeData> chunks = new ArrayList<>();
-		List<ChunkPalette> sections = new ArrayList<>();
-		sections.add(ChunkPalette.single(ChunkPalette.Kind.BIOMES, 7));
+		List<PalettedContainer> sections = new ArrayList<>();
+		sections.add(PalettedContainer.single(PalettedContainerType.BIOMES, 7));
 		chunks.add(new ChunkBiomeData(1, 2, sections));
 		MutableChunksBiomesPacket packet = WirePackets.createPlayPacket(PacketType.Server.CHUNKS_BIOMES, 770);
 		packet.setChunks(chunks);

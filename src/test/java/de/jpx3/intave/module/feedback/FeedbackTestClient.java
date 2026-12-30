@@ -12,7 +12,7 @@
 package de.jpx3.intave.module.feedback;
 
 import ac.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
@@ -74,7 +74,7 @@ public final class FeedbackTestClient implements AutoCloseable {
     var blocks = new MockFullBlockStaticPlane();
     User delegate = UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
       case "binding" -> binding;
-      case "blockCache" -> blocks;
+      case "blocks" -> blocks;
       case "protocolVersion" -> protocol;
       case "trustFactor" -> TrustFactor.YELLOW;
       case "justJoined" -> false;

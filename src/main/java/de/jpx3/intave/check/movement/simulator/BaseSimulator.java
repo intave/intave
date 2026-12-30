@@ -11,15 +11,13 @@
 
 package de.jpx3.intave.check.movement.simulator;
 
-import de.jpx3.intave.block.access.VolatileBlockAccess;
-import de.jpx3.intave.block.fluid.Fluids;
-import de.jpx3.intave.block.inside.BlockInsideChecks;
+import de.jpx3.intave.block.BlockProperties;
 import de.jpx3.intave.block.inside.BlockInsideCheck;
+import de.jpx3.intave.block.inside.BlockInsideChecks;
 import de.jpx3.intave.block.inside.EntityMovement;
-import de.jpx3.intave.block.physics.BlockPhysics;
-import de.jpx3.intave.block.physics.BlockProperties;
-import de.jpx3.intave.block.physics.BounceSuppression;
 import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.MovementCharacteristics;
 import de.jpx3.intave.check.movement.environment.Pose;
@@ -29,16 +27,15 @@ import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.ItemSteeredEntity;
 import de.jpx3.intave.module.tracker.entity.StriderEntity;
-import de.jpx3.intave.player.effect.Effect;
-import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
+import de.jpx3.intave.player.effect.Effect;
+import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import de.jpx3.intave.version.ProtocolVersions;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
 import java.util.Arrays;
@@ -104,10 +101,14 @@ class BaseSimulator extends Simulator {
         restituteMovementAfterCollisions(user, lifted, lift.withActualMotion(velocity.copy()), velocity,
           environment.gravity(), (float) user.meta().abilities().airDragModifier(), false);
       } else {
-        Motion landed = BlockPhysics.blockLanded(user, lifted, lifted.collideMaterial(),
-          velocity.motionX, velocity.motionY, velocity.motionZ);
-        if (landed == null) velocity.motionY = 0.0D;
-        else velocity.setTo(landed);
+        BlockPosition position = lifted.blockBelowPosition(0.2F);
+        BlockState state = user.blocks().stateAt(position);
+        Motion landed = state.block().landed(state, position, lifted, velocity);
+        if (landed == null) {
+          velocity.motionY = 0.0D;
+        } else {
+          velocity.setTo(landed);
+        }
       }
     }
     float speedFactor = lifted.blockSpeedFactor();
@@ -181,9 +182,9 @@ class BaseSimulator extends Simulator {
     for (int y = (int) Math.floor(boundingBox.minY); y < Math.ceil(boundingBox.maxY); y++) {
       mutable.setY(y);
       if (environment.pistonTick().replaces(position.getX(), y, position.getZ())) continue;
-      Material type = VolatileBlockAccess.typeAccess(user, mutable);
-      BlockShape collisionShape = VolatileBlockAccess.collisionShapeAccess(user, mutable);
-      if (BlockProperties.of(type).suffocates() && collisionShape.isCubic()) {
+      Material type = user.blocks().typeAt(mutable);
+      BlockShape collisionShape = user.blocks().collisionShapeAt(mutable);
+      if (type.properties(user.protocolVersion()).suffocates() && collisionShape.isCubic()) {
         return true;
       }
     }
@@ -468,7 +469,7 @@ class BaseSimulator extends Simulator {
       double d3 = environment.lookVector().y();
       double d4 = d3 < -0.2D ? 0.085D : 0.06D;
       // please verify if this is not actually the last position
-      boolean liquidPresent = Fluids.fluidPresentAt(user, positionX, positionY + 1.0 - 0.1, positionZ);
+      boolean liquidPresent = !user.blocks().fluidAt(positionX, positionY + 1.0 - 0.1, positionZ).isDry();
       if (d3 <= 0.0D || jumped || liquidPresent) {
         motion.motionY += (d3 - motion.motionY) * d4;
       }
@@ -559,13 +560,12 @@ class BaseSimulator extends Simulator {
         context.motionY = -axisLimit;
       }
 
-      Material type = VolatileBlockAccess.typeAccess(
-        user, user.player().getWorld(),
+      Material type = user.blocks().typeAt(
         floor(environment.verifiedLastPositionX()),
         floor(environment.travelStartY()),
         floor(environment.verifiedLastPositionZ())
       );
-      if (environment.isSneaking() && context.motionY < 0.0D && BlockProperties.of(type).climbableSneakLimit()) {
+      if (environment.isSneaking() && context.motionY < 0.0D && type.properties(user.protocolVersion()).climbableSneakLimit()) {
         context.motionY = 0.0D;
       }
     }
@@ -640,7 +640,7 @@ class BaseSimulator extends Simulator {
       double blockPositionY = floor(environment.verifiedLastPositionY() - environment.frictionPosSubtraction());
       double blockPositionZ = floor(environment.verifiedLastPositionZ());
       float blockFriction = MovementCharacteristics.currentBlockFriction(
-        user, environment, player.getWorld(), blockPositionX, blockPositionY, blockPositionZ
+        user, environment, blockPositionX, blockPositionY, blockPositionZ
       );
       if (movementAttributes) {
         blockFriction = MovementCharacteristics.computeModifiedFriction(
@@ -788,15 +788,15 @@ class BaseSimulator extends Simulator {
     MetadataBundle meta = user.meta();
     ProtocolMetadata clientData = meta.protocol();
 
-    Material block = environment.collideMaterial();
-
-    BlockPhysics.fallenUpon(user, block);
+    BlockPosition position = environment.blockBelowPosition(0.2F);
+    BlockState state = user.blocks().stateAt(position);
+    state.block().fallenUpon(state, position, environment);
 
     // onLanded
     if (!clientData.supportsMovementAttributes()
       && environment.collidedVertically()) {
-      Motion collisionVector = BlockPhysics.blockLanded(
-        user, environment, block, motion.motionX, environment.baseMotionY(), motion.motionZ
+      Motion collisionVector = state.block().landed(
+        state, position, environment, new Motion(motion.motionX, environment.baseMotionY(), motion.motionZ)
       );
       if (collisionVector != null) {
         motion.setTo(collisionVector);
@@ -874,13 +874,13 @@ class BaseSimulator extends Simulator {
 
     if (result.collidedVertically()) {
       if (result.onGround()) {
-        Material effectBlock = environment.collideMaterial();
+        BlockProperties effectBlock = environment.collideMaterial().properties(user.protocolVersion());
         boolean belowBounceThreshold = user.protocolVersion() >= ProtocolVersions.VER_26_3
           ? -currentMotionY <= gravity : -currentMotionY < gravity;
         restitution = !belowBounceThreshold
           && !suppressingBounce
-          && !BounceSuppression.suppresses(effectBlock)
-          ? Math.max(restitution, BlockProperties.of(effectBlock).bounceRestitution())
+          && !effectBlock.suppressesBounce()
+          ? Math.max(restitution, effectBlock.bounceRestitution())
           : 0.0D;
       }
 
@@ -908,12 +908,10 @@ class BaseSimulator extends Simulator {
     User user, SimulationEnvironment environment,
     Motion motion
   ) {
-    // EntityCollidedWithBlock
-    if (environment.onGround()/* && !environment.isSneaking()*/) {
-      Motion newMotion = BlockPhysics.stepOn(
-        user, environment.collideMaterial(), environment,
-        motion.motionX, motion.motionY, motion.motionZ
-      );
+    if (environment.onGround()) {
+      BlockPosition position = environment.blockBelowPosition(0.2F);
+      BlockState state = user.blocks().stateAt(position);
+      Motion newMotion = state.block().stepOn(state, position, environment, motion);
       if (newMotion != null) {
         motion.setTo(newMotion);
       }
@@ -1112,8 +1110,17 @@ class BaseSimulator extends Simulator {
       int levitationLevel = potions.levitation().level();
       motion.motionY += (0.05D * (double) (levitationLevel) - motion.motionY) * 0.2D;
       environment.resetFallDistance();
+    } else if (user.protocolVersion() < ProtocolVersions.VER_1_14) {
+      // 1.8 truncated the coordinates for this check. From 1.14 the client level always reports a loaded chunk here.
+      boolean truncate = user.protocolVersion() < ProtocolVersions.VER_1_9;
+      int x = truncate ? (int) environment.positionX() : floor(environment.positionX());
+      int z = truncate ? (int) environment.positionZ() : floor(environment.positionZ());
+      if (user.blocks().isChunkLoaded(x >> 4, z >> 4)) {
+        motion.motionY -= gravity;
+      } else {
+        motion.motionY = environment.positionY() > 0.0D ? -0.1D : 0.0D;
+      }
     } else {
-      // todo isChunkLoaded support
       motion.motionY -= gravity;
     }
     motion.motionX *= slipperiness;

@@ -14,7 +14,6 @@ package de.jpx3.intave.packet.wire.world;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.packet.contract.mutable.MutableWorldBorderUpdate;
 import de.jpx3.intave.packet.wire.AbstractMutable;
-import de.jpx3.intave.packet.wire.world.WorldBorderWirePacket.Action;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.world.border.WorldBorder;
 
@@ -22,18 +21,18 @@ import java.util.Objects;
 import java.util.function.UnaryOperator;
 
 abstract class AbstractWorldBorderWirePacket extends AbstractMutable implements MutableWorldBorderUpdate {
-	protected Action action;
+	protected WorldBorderAction action;
 	protected Position center;
 	protected double oldSize, newSize;
 	protected long lerpTime;
 	protected int absoluteMaxSize, warningDistance, warningDelay;
 
 	protected AbstractWorldBorderWirePacket() {
-		this(Action.INITIALIZE, new Position(), 60000000, 60000000, 0, 29999984, 5, 15);
+		this(WorldBorderAction.INITIALIZE, new Position(), 60000000, 60000000, 0, 29999984, 5, 15);
 	}
 
 	protected AbstractWorldBorderWirePacket(
-		Action action,
+		WorldBorderAction action,
 		Position center,
 		double oldSize,
 		double newSize,
@@ -51,7 +50,7 @@ abstract class AbstractWorldBorderWirePacket extends AbstractMutable implements 
 		this.warningDelay = warningDelay;
 	}
 
-	public Action action() {
+	public WorldBorderAction action() {
 		return action;
 	}
 
@@ -79,7 +78,7 @@ abstract class AbstractWorldBorderWirePacket extends AbstractMutable implements 
 		}
 	}
 
-	public void setAction(Action action) {
+	public void setAction(WorldBorderAction action) {
 		markMutated();
 		Objects.requireNonNull(action, "action");
 		this.action = action;
@@ -87,54 +86,64 @@ abstract class AbstractWorldBorderWirePacket extends AbstractMutable implements 
 
 	@Override
 	public Position center() {
-		if (action != Action.SET_CENTER && action != Action.INITIALIZE) return null;
-		if (center != null && !center.isImmutable()) markMutated();
+		if (action != WorldBorderAction.SET_CENTER && action != WorldBorderAction.INITIALIZE) {
+			return null;
+		}
+		if (center != null && !center.isImmutable()) {
+			markMutated();
+		}
 		return center;
 	}
 
 	@Override
 	public Double size() {
-		return action == Action.SET_SIZE || action == Action.INITIALIZE ? newSize : null;
+		return action == WorldBorderAction.SET_SIZE || action == WorldBorderAction.INITIALIZE ? newSize : null;
 	}
 
 	@Override
 	public Double oldSize() {
-		return action == Action.LERP_SIZE || action == Action.INITIALIZE ? oldSize : null;
+		return action == WorldBorderAction.LERP_SIZE || action == WorldBorderAction.INITIALIZE ? oldSize : null;
 	}
 
 	@Override
 	public Double newSize() {
-		return action == Action.LERP_SIZE || action == Action.INITIALIZE ? newSize : null;
+		return action == WorldBorderAction.LERP_SIZE || action == WorldBorderAction.INITIALIZE ? newSize : null;
 	}
 
 	@Override
 	public Long lerpTime() {
-		return action == Action.LERP_SIZE || action == Action.INITIALIZE ? lerpTime : null;
+		return action == WorldBorderAction.LERP_SIZE || action == WorldBorderAction.INITIALIZE ? lerpTime : null;
 	}
 
 	@Override
 	public Integer absoluteMaxSize() {
-		return action == Action.INITIALIZE ? absoluteMaxSize : null;
+		return action == WorldBorderAction.INITIALIZE ? absoluteMaxSize : null;
 	}
 
 	@Override
 	public void setCenter(Position value) {
 		markMutated();
-		if (action != Action.INITIALIZE) setAction(Action.SET_CENTER);
+		if (action != WorldBorderAction.INITIALIZE) {
+			setAction(WorldBorderAction.SET_CENTER);
+		}
 		center = Objects.requireNonNull(value, "center");
 	}
 
 	@Override
 	public void setSize(double value) {
 		markMutated();
-		if (action != Action.INITIALIZE) setAction(Action.SET_SIZE);
+		if (action != WorldBorderAction.INITIALIZE) {
+			setAction(WorldBorderAction.SET_SIZE);
+		}
 		newSize = value;
 	}
 
 	@Override
 	public void setLerp(double oldSize, double newSize, long milliseconds) {
 		markMutated();
-		if (action != Action.INITIALIZE) setAction(Action.LERP_SIZE);
+		if (action != WorldBorderAction.INITIALIZE) {
+			setAction(WorldBorderAction.LERP_SIZE);
+		}
 		this.oldSize = oldSize;
 		this.newSize = newSize;
 		lerpTime = milliseconds;
@@ -143,7 +152,7 @@ abstract class AbstractWorldBorderWirePacket extends AbstractMutable implements 
 	@Override
 	public void setAbsoluteMaxSize(int value) {
 		markMutated();
-		setAction(Action.INITIALIZE);
+		setAction(WorldBorderAction.INITIALIZE);
 		absoluteMaxSize = value;
 	}
 

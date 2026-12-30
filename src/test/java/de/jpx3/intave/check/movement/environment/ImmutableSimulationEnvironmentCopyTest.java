@@ -13,7 +13,7 @@ package de.jpx3.intave.check.movement.environment;
 
 import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.tick.piston.PistonSlimeMovement;
-import de.jpx3.intave.check.movement.simulator.BoatSimulator.Status;
+import de.jpx3.intave.check.movement.simulator.BoatStatus;
 import de.jpx3.intave.share.*;
 import org.junit.jupiter.api.Test;
 
@@ -140,26 +140,26 @@ final class ImmutableSimulationEnvironmentCopyTest {
   @Test
   void boatStateIsFrozenAndCopiedToTarget() {
     MockSimulationEnvironment source = new MockSimulationEnvironment();
-    source.setPreviousBoatStatus(Status.IN_AIR);
-    source.setBoatStatus(Status.IN_WATER);
+    source.setPreviousBoatStatus(BoatStatus.IN_AIR);
+    source.setBoatStatus(BoatStatus.IN_WATER);
     source.setBoatGlide(0.6F);
     source.setBoatWaterLevel(12.5);
 
     SimulationEnvironment copy = source.immutableCopy();
-    source.setBoatStatus(Status.ON_LAND);
+    source.setBoatStatus(BoatStatus.ON_LAND);
     source.setBoatGlide(0.0F);
 
-    assertEquals(Status.IN_AIR, copy.previousBoatStatus());
-    assertEquals(Status.IN_WATER, copy.boatStatus());
+    assertEquals(BoatStatus.IN_AIR, copy.previousBoatStatus());
+    assertEquals(BoatStatus.IN_WATER, copy.boatStatus());
     assertEquals(0.6F, copy.boatGlide(), 0.0F);
     assertEquals(12.5, copy.boatWaterLevel(), 0.0);
-    assertThrows(UnsupportedOperationException.class, () -> copy.setBoatStatus(Status.IN_AIR));
+    assertThrows(UnsupportedOperationException.class, () -> copy.setBoatStatus(BoatStatus.IN_AIR));
 
     MockSimulationEnvironment target = new MockSimulationEnvironment();
     copy.commitTo(target);
 
-    assertEquals(Status.IN_AIR, target.previousBoatStatus());
-    assertEquals(Status.IN_WATER, target.boatStatus());
+    assertEquals(BoatStatus.IN_AIR, target.previousBoatStatus());
+    assertEquals(BoatStatus.IN_WATER, target.boatStatus());
     assertEquals(0.6F, target.boatGlide(), 0.0F);
     assertEquals(12.5, target.boatWaterLevel(), 0.0);
   }
@@ -208,24 +208,24 @@ final class ImmutableSimulationEnvironmentCopyTest {
     RawVector3d lookVector = copy.lookVector();
     source.setRotation(-90.0F, 0.0F);
     BoundingBox returnedBox = copy.boundingBox();
-    returnedBox.makeOriginBox();
+    returnedBox.markAsLocalSpace();
 
     assertSame(lookVector, copy.lookVector());
     assertNotEquals(source.lookVector().x(), copy.lookVector().x());
     assertNotSame(box, copy.boundingBox());
-    assertFalse(copy.boundingBox().isOriginBox());
+    assertFalse(copy.boundingBox().isLocalSpace());
   }
 
   @Test
   void copiedBoundingBoxPreservesOriginFlag() {
     MockSimulationEnvironment source = new MockSimulationEnvironment();
     BoundingBox box = BoundingBox.fromBounds(1.0, 2.0, 3.0, 4.0, 5.0, 6.0);
-    box.makeOriginBox();
+    box.markAsLocalSpace();
     source.setBoundingBox(box);
 
     SimulationEnvironment copy = source.immutableCopy();
 
-    assertTrue(copy.boundingBox().isOriginBox());
+    assertTrue(copy.boundingBox().isLocalSpace());
   }
 
   @Test

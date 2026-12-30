@@ -12,11 +12,13 @@
 package de.jpx3.intave.block;
 
 import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.shape.ShapeCacheBehavior;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.ChestType;
 import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.Plane;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.World;
 
@@ -51,6 +53,11 @@ public class ChestBlock extends Block {
 	}
 
 	@Override
+	public ShapeCacheBehavior shapeCacheBehavior(int protocolVersion) {
+		return protocolVersion < VER_1_13 ? ShapeCacheBehavior.NEIGHBORS : ShapeCacheBehavior.STATE;
+	}
+
+	@Override
 	protected void createBlockStateDefinition(StateDefinition builder) {
 		builder.add(HORIZONTAL_FACING, Direction.NORTH);
 		builder.add(CHEST_TYPE, ChestType.SINGLE);
@@ -67,7 +74,7 @@ public class ChestBlock extends Block {
 	@Override
 	public BlockShape outlineShape(User user, BlockState state, World world, BlockPosition position) {
 		if (user.protocolVersion() < VER_1_13) {
-			for (Direction direction : Direction.Plane.HORIZONTAL) {
+			for (Direction direction : Plane.HORIZONTAL) {
 				if (world.stateAt(position.offset(direction)).material() == material()) {
 					return JOINED.get(direction);
 				}

@@ -16,14 +16,15 @@ import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.Plane;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.World;
 import org.junit.jupiter.api.Test;
 
 import static de.jpx3.intave.block.HopperBlock.ENABLED;
 import static de.jpx3.intave.block.HopperBlock.FACING;
+import static de.jpx3.intave.share.Axis.Y_AXIS;
 import static de.jpx3.intave.share.BoundingBox.originFromX16;
-import static de.jpx3.intave.share.Direction.Axis.Y_AXIS;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_13;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -86,7 +87,7 @@ final class HopperBlockTest {
 			assertSame(outline, disabled.outlineShape(USER, WORLD, POSITION));
 			assertSame(interaction, disabled.interactionShape(USER, WORLD, POSITION));
 			assertEquals(facing == Direction.DOWN, outline.intersectsWith(originFromX16(6, 0, 6, 10, 4, 10)));
-			for (Direction side : Direction.Plane.HORIZONTAL) {
+			for (Direction side : Plane.HORIZONTAL) {
 				int x = 8 + 7 * side.offsetX();
 				int z = 8 + 7 * side.offsetZ();
 				assertEquals(facing == side, outline.strictlyInside(x / 16.0D, 6 / 16.0D, z / 16.0D));

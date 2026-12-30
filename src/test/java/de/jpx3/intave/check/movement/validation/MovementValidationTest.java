@@ -12,19 +12,10 @@
 package de.jpx3.intave.check.movement.validation;
 
 import ac.intave.access.event.CorrectionType;
-import de.jpx3.intave.config.ConfigSection;
-import de.jpx3.intave.item.ItemStack;
-import de.jpx3.intave.module.tracker.entity.CamelEntity;
-import de.jpx3.intave.module.tracker.entity.HorseEntity;
-import de.jpx3.intave.module.tracker.entity.ItemSteeredEntity;
-import de.jpx3.intave.module.tracker.entity.Mountable;
-import de.jpx3.intave.module.tracker.entity.StriderEntity;
-import de.jpx3.intave.share.MinecraftKey;
-import de.jpx3.intave.share.PlayerHand;
-import de.jpx3.intave.IntavePlugin;
 import ac.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.block.access.VolatileBlockAccess;
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.check.movement.branch.MovementSearchBranch;
 import de.jpx3.intave.check.movement.branch.MovementSearchBranchers;
@@ -37,13 +28,20 @@ import de.jpx3.intave.check.movement.search.TickSearch;
 import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.check.movement.update.Reduce;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.entity.type.EntityTypeData;
-import de.jpx3.intave.module.dispatch.AttackDispatcher;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.correction.CorrectionListener;
+import de.jpx3.intave.module.dispatch.AttackDispatcher;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.module.tracker.entity.CamelEntity;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.entity.HorseEntity;
+import de.jpx3.intave.module.tracker.entity.ItemSteeredEntity;
+import de.jpx3.intave.module.tracker.entity.Mountable;
+import de.jpx3.intave.module.tracker.entity.StriderEntity;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
 import de.jpx3.intave.module.trustfactor.TrustFactorTestSupport;
@@ -62,14 +60,17 @@ import de.jpx3.intave.packet.wire.entity.AttackEntityWirePacket;
 import de.jpx3.intave.packet.wire.entity.EntityStatusWirePacket;
 import de.jpx3.intave.packet.wire.item.HeldItemSlotWirePacket;
 import de.jpx3.intave.player.attribute.AttributeModifier;
+import de.jpx3.intave.player.attribute.AttributeOperation;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.search.Searcher;
 import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.Input;
+import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.MovementCorrection;
+import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.PositionMoveRotation;
 import de.jpx3.intave.share.Rotation;
@@ -79,12 +80,12 @@ import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
-import de.jpx3.intave.user.meta.ConnectionMetadata.ClientChunkState;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
+import de.jpx3.intave.world.ClientChunkState;
+import de.jpx3.intave.world.PacketTerrain;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.RepeatedTest;
@@ -136,8 +137,7 @@ final class MovementValidationTest {
       case "isChunkLoaded" -> true;
       case "getMinHeight" -> 0;
       case "getMaxHeight" -> 256;
-      case "getBlockAt" -> VolatileBlockAccess.fakeBlockAccess(user,
-        new Location(user.player().getWorld(), (int) args[0], (int) args[1], (int) args[2]));
+      case "getBlockAt" -> throw new AssertionError("Unexpected Bukkit terrain read");
       default -> null;
     });
     var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
@@ -150,7 +150,7 @@ final class MovementValidationTest {
       case "protocolVersion" -> protocol;
       case "justJoined" -> false;
       case "trustFactor" -> TrustFactor.RED;
-      case "blockCache" -> cache;
+      case "blocks" -> cache;
       default -> null;
     });
     user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
@@ -169,7 +169,7 @@ final class MovementValidationTest {
         }
         default -> method.invoke(base, args);
       });
-    user.meta().connection().pendingClientChunkLoad(0, 0).run();
+    PacketTerrain.pendingChunk(user, 0, 0).run();
     var movement = user.meta().movement();
     movement.setSimulator(Simulators.PLAYER);
     for (var metric : MoveMetric.values()) movement.setPast(metric, 120);
@@ -262,7 +262,7 @@ final class MovementValidationTest {
     cache.setStone(5, 64, 4);
     Position destination = new Position(5.0 - movement.width() / 2.0, 64, 4.5);
     movement.setVerifiedLastPosition(destination.add(64, 0, 0), "before teleport");
-    user.meta().connection().pendingClientChunkLoad(0, 0);
+    PacketTerrain.pendingChunk(user, 0, 0);
     UserRepository.manuallyRegisterUser(user.player(), user);
     try {
       movement.applyTeleportMovement(PositionMoveRotation.withoutMotion(destination, Rotation.zero()), false);
@@ -305,9 +305,9 @@ final class MovementValidationTest {
     movement.setVerifiedLastPosition(new Position(68.5, 64, 4.5), "before teleport");
     var connection = user.meta().connection();
     if (state == ClientChunkState.UNLOADED) {
-      connection.unloadClientChunk(0, 0);
+      user.world().unloadChunk(0, 0);
     } else if (state == ClientChunkState.PENDING) {
-      connection.pendingClientChunkLoad(0, 0);
+      PacketTerrain.pendingChunk(user, 0, 0);
     }
     UserRepository.manuallyRegisterUser(user.player(), user);
     try {
@@ -347,7 +347,7 @@ final class MovementValidationTest {
     enableMovementReports("AGGRESSIVE");
     var abilities = user.meta().abilities();
     var slowness = AttributeModifier.newBuilder(UUID.randomUUID())
-      .withName("minecraft:effect.slowness").withOperation(AttributeModifier.Operation.ADD_PERCENTAGE)
+      .withName("minecraft:effect.slowness").withOperation(AttributeOperation.ADD_PERCENTAGE)
       .withAmount((double) -0.15F * 256).build();
     abilities.updateAttribute(abilities.findAttribute(AttributeType.MOVEMENT_SPEED), 0.1D, List.of(slowness));
     var movement = user.meta().movement();
@@ -1033,7 +1033,7 @@ final class MovementValidationTest {
     var attributes = strider.attributes();
     for (String name : List.of("suffocating", "custom_slowdown")) {
       var modifier = AttributeModifier.newBuilder(null).withName(name).withKey(MinecraftKey.withDefaultNamespace(name))
-        .withOperation(AttributeModifier.Operation.MULTIPLY_PERCENTAGE).withAmount(-0.34F).build();
+        .withOperation(AttributeOperation.MULTIPLY_PERCENTAGE).withAmount(-0.34F).build();
       attributes.setModifierEnabled(AttributeType.MOVEMENT_SPEED, modifier, true);
     }
     var cold = movement.mutableView();
@@ -1150,9 +1150,9 @@ final class MovementValidationTest {
     assertFalse(validation.validate(user, search(0.1)));
     movement.shulkerXToleranceRemaining = 0;
     var connection = user.meta().connection();
-    connection.unloadClientChunk(0, 0);
+    user.world().unloadChunk(0, 0);
     assertFalse(validation.validate(user, search(0.1)));
-    connection.pendingClientChunkLoad(0, 0).run();
+    PacketTerrain.pendingChunk(user, 0, 0).run();
     movement.recordRiderPosition(null);
     assertFalse(validation.validate(user, search(0.1)));
     movement.recordRiderPosition(Rotation.zero());

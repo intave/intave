@@ -12,7 +12,7 @@
 package de.jpx3.intave.module.tracker.player;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.block.access.VolatileBlockAccess;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
@@ -26,7 +26,6 @@ import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.version.ProtocolVersions;
-import org.bukkit.Material;
 
 import java.util.Optional;
 
@@ -68,7 +67,7 @@ public final class MetadataTracker extends Module {
 				BlockPosition sleepingBedPosition = bedUpdate.orElse(null);
 				movement.sleepingBedPosition = sleepingBedPosition;
 				if (sleepingBedPosition != null) {
-					Material bed = VolatileBlockAccess.typeAccess(user, sleepingBedPosition);
+					Material bed = user.blocks().typeAt(sleepingBedPosition);
 					Position newPosition = positionFromBedPosition(sleepingBedPosition, bed, user.protocolVersion());
 					movement.setPosition(newPosition);
 					movement.setVerifiedLastPosition(newPosition, "Bed sleep");
@@ -96,7 +95,7 @@ public final class MetadataTracker extends Module {
 
 	static Position positionFromBedPosition(BlockPosition bedPosition, Material bed, int protocol) {
 		// 26.3 StrawBedBlock uses the foot's 4/16 outline height; LivingEntity adds 1/8.
-		double height = protocol >= ProtocolVersions.VER_26_3 && bed.name().equals("STRAW_BED")
+		double height = protocol >= ProtocolVersions.VER_26_3 && bed == Material.STRAW_BED
 			? 0.375 : 0.6875;
 		return new Position(
 			bedPosition.x() + 0.5,

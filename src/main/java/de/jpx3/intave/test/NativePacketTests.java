@@ -12,20 +12,19 @@
 package de.jpx3.intave.test;
 
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.cache.BlockCaches;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.interaction.interaction.BlockInteraction;
 import de.jpx3.intave.check.interaction.interaction.InteractionType;
 import de.jpx3.intave.packet.contract.Packet;
-import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.CookieRequestPacket;
 import de.jpx3.intave.packet.contract.immutable.PingPacket;
 import de.jpx3.intave.packet.contract.immutable.ResourcePackPushPacket;
 import de.jpx3.intave.packet.contract.immutable.ResourcePackStatusPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableArmAnimationPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockChangedAckPacket;
-import de.jpx3.intave.packet.contract.mutable.MutableKeepAliveInPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -35,6 +34,7 @@ import de.jpx3.intave.packet.wire.connection.ResourcePackStatusWirePacket;
 import de.jpx3.intave.packet.wire.cookie.CookieResponseWirePacket;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.ChunkColumnData;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.User;
@@ -45,12 +45,10 @@ import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.version.ServerProtocolVersion;
 import org.bukkit.Bukkit;
-import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 
 import static de.jpx3.intave.packet.contract.PacketType.Client.ARM_ANIMATION;
 import static de.jpx3.intave.packet.contract.PacketType.Server.BLOCK_CHANGED_ACK;
-import static de.jpx3.intave.packet.contract.PacketType.Server.PING;
 
 public final class NativePacketTests extends IntegrationTests {
   public NativePacketTests() {
@@ -62,7 +60,7 @@ public final class NativePacketTests extends IntegrationTests {
     if (new MinecraftVersion("1.21.11").below()) return;
     User user = UserFactory.createFallback();
     user.meta().protocol().setProtocolVersion(ProtocolVersions.VER_1_21_11);
-    ItemStack spear = new ItemStack(Material.valueOf("WOODEN_SPEAR"));
+    ItemStack spear = new ItemStack(org.bukkit.Material.valueOf("WOODEN_SPEAR"));
     ItemProperties.ItemUseProfile profile = ItemProperties.itemUseProfile(user, spear);
     assertNotNull(profile);
     assertTrue(profile.canSprint());
@@ -77,7 +75,7 @@ public final class NativePacketTests extends IntegrationTests {
     profile = ItemProperties.itemUseProfile(user, removed);
     assertFalse(profile.canSprint());
     assertEquals(0.2F, profile.speedMultiplier());
-    profile = ItemProperties.itemUseProfile(user, new ItemStack(Material.valueOf("SHIELD")));
+    profile = ItemProperties.itemUseProfile(user, new ItemStack(org.bukkit.Material.valueOf("SHIELD")));
     assertFalse(profile.canSprint());
     assertEquals(0.2F, profile.speedMultiplier());
   }
@@ -96,19 +94,19 @@ public final class NativePacketTests extends IntegrationTests {
     org.bukkit.World world = Bukkit.getWorlds().get(0);
     org.bukkit.entity.Player player = FakePlayerFactory.createPlayer((name, args) ->
       name.equals("getWorld") ? world : null);
-    BlockCache cache = BlockCaches.cacheForPlayerWithResolver(player, null);
     User user = UserFactory.createTestUserFor(player, (ignored, key) -> {
       if (key.equals("protocolVersion")) return ServerProtocolVersion.current();
-      if (key.equals("blockCache")) return cache;
       return null;
     });
     UserRepository.manuallyRegisterUser(player, user);
     try {
-      cache.setClientSpeculationValue(world, 0, 64, 0, Material.AIR, 0, 37);
-      cache.setClientSpeculationValue(world, 1, 64, 0, Material.AIR, 0, 38);
+      BlockView blocks = user.blocks();
+      user.world().stageChunkUpdate(0, 0, Blocks.forProtocol(user.protocolVersion()), ChunkColumnData.EMPTY, true).run();
+      user.world().predictBlockState(0, 64, 0, Blocks.get(Material.STONE).defaultBlockState(), 37);
+      user.world().predictBlockState(1, 64, 0, Blocks.get(Material.STONE).defaultBlockState(), 38);
       de.jpx3.intave.item.ItemStack stone = new de.jpx3.intave.item.ItemStack(
         MinecraftKey.withDefaultNamespace("stone"), 1, user.protocolVersion());
-      BlockInteraction placement = new BlockInteraction(0, null, world, player, null, 1,
+      BlockInteraction placement = new BlockInteraction(0, null, user, null, 1,
         InteractionType.PLACE, Material.STONE, stone,
         PlayerHand.MAIN_HAND, null, 0.5F, 1F, 0.5F, 37);
       placement.setEmulated();
@@ -124,8 +122,8 @@ public final class NativePacketTests extends IntegrationTests {
         check.receiveSwingContext(user, swing, new PacketReceiveEvent(user, swing));
       }
       check.receivePong(user, new PongWirePacket(0));
-      assertTrue(cache.isClientSpeculatingAt(0, 64, 0));
-      assertFalse(cache.currentlyInOverride(0, 64, 0));
+      assertTrue(blocks.hasSequencedPrediction(0, 64, 0));
+      assertTrue(blocks.hasPrediction(0, 64, 0));
       MutableBlockChangedAckPacket ack = WirePackets.createPlayPacket(BLOCK_CHANGED_ACK, user.protocolVersion());
       ack.setSequenceNumber(37);
       PacketSendEvent event = new PacketSendEvent(user, ack);
@@ -133,8 +131,8 @@ public final class NativePacketTests extends IntegrationTests {
       assertEquals(1, event.sendAfter().size());
       Packet feedback = event.sendAfter().get(0);
       assertTrue(feedback instanceof PingPacket || feedback instanceof CookieRequestPacket || feedback instanceof ResourcePackPushPacket);
-      assertTrue(cache.isClientSpeculatingAt(0, 64, 0));
-      assertFalse(cache.currentlyInOverride(0, 64, 0));
+      assertTrue(blocks.hasSequencedPrediction(0, 64, 0));
+      assertTrue(blocks.hasPrediction(0, 64, 0));
       Packet replyPacket;
       if (feedback instanceof PingPacket) {
         replyPacket = new PongWirePacket(((PingPacket) feedback).id());
@@ -146,19 +144,19 @@ public final class NativePacketTests extends IntegrationTests {
       PacketReceiveEvent reply = new PacketReceiveEvent(user, replyPacket);
       PacketEventBus.dispatch(reply);
       assertTrue(reply.isCancelled());
-      assertFalse(cache.isClientSpeculatingAt(0, 64, 0));
-      assertTrue(cache.currentlyInOverride(0, 64, 0));
-      assertEquals(Material.AIR, cache.peekStateAt(0, 64, 0).type());
-      assertTrue(cache.isClientSpeculatingAt(1, 64, 0));
-      assertFalse(cache.currentlyInOverride(1, 64, 0));
+      assertFalse(blocks.hasSequencedPrediction(0, 64, 0));
+      assertFalse(blocks.hasPrediction(0, 64, 0));
+      assertEquals(Material.AIR, blocks.knownStateAt(0, 64, 0).material());
+      assertTrue(blocks.hasSequencedPrediction(1, 64, 0));
+      assertTrue(blocks.hasPrediction(1, 64, 0));
 
       // Missing swings still cancel legacy predictions, but cannot cancel 26.3 placements.
-      cache.setClientSpeculationValue(world, 0, 64, 0, Material.AIR, 0, 38);
+      user.world().predictBlockState(0, 64, 0, Blocks.get(Material.STONE).defaultBlockState(), 38);
       interactionMeta.speculativeInteraction = placement;
       check.receivePong(user, new PongWirePacket(0));
-      assertEquals(MinecraftVersions.VER26_3.atOrAbove(), cache.isClientSpeculatingAt(0, 64, 0));
+      assertEquals(MinecraftVersions.VER26_3.atOrAbove(), blocks.hasSequencedPrediction(0, 64, 0));
 
-      BlockInteraction deferredPlacement = new BlockInteraction(1, null, world, player, null, 1,
+      BlockInteraction deferredPlacement = new BlockInteraction(1, null, user, null, 1,
         InteractionType.PLACE, Material.STONE, stone,
         PlayerHand.MAIN_HAND, null, 0.5F, 1F, 0.5F, 39);
       interactionMeta.speculativeInteraction = deferredPlacement;

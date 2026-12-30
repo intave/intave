@@ -28,6 +28,7 @@ import de.jpx3.intave.packet.wire.payload.PayloadInWirePacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePayloadInPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePayloadOutPacket;
 import de.jpx3.intave.packet.wire.window.TransactionWirePacket;
+import de.jpx3.intave.packet.wire.world.WorldBorderAction;
 import de.jpx3.intave.packet.wire.world.WorldBorderSetCenterWirePacket;
 import de.jpx3.intave.packet.wire.world.WorldBorderWirePacket;
 import de.jpx3.intave.registry.PacketTypeRegistry;
@@ -94,7 +95,7 @@ final class WirePacketMutationTest {
 		assertFalse(rotation.couldHaveBeenMutated());
 
 		WorldBorderWirePacket border = new WorldBorderWirePacket(
-			WorldBorderWirePacket.Action.SET_SIZE, Position.mutableOf(1, 0, 2), 100, 200, 0, 29999984, 5, 15);
+			WorldBorderAction.SET_SIZE, Position.mutableOf(1, 0, 2), 100, 200, 0, 29999984, 5, 15);
 		assertNull(border.center());
 		assertNull(border.mutableCenter());
 		assertFalse(border.couldHaveBeenMutated());

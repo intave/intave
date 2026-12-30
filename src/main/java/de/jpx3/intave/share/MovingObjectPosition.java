@@ -16,7 +16,7 @@ import de.jpx3.intave.block.shape.BlockRaytrace;
 public class MovingObjectPosition {
   private final BlockPosition blockPos;
 
-  public MovingObjectPosition.MovingObjectType typeOfHit;
+  public MovingObjectType typeOfHit;
   public Direction sideHit;
 
   /**
@@ -25,7 +25,7 @@ public class MovingObjectPosition {
   public RawVector3d hitVec;
 
   public MovingObjectPosition(RawVector3d hitVecIn, Direction facing, BlockPosition blockPosIn) {
-    this(MovingObjectPosition.MovingObjectType.BLOCK, hitVecIn, facing, blockPosIn);
+    this(MovingObjectType.BLOCK, hitVecIn, facing, blockPosIn);
   }
 
   public MovingObjectPosition(double x, double y, double z, Direction facing, BlockPosition blockPos) {
@@ -33,11 +33,11 @@ public class MovingObjectPosition {
   }
 
   public MovingObjectPosition(RawVector3d p_i45552_1_, Direction facing) {
-    this(MovingObjectPosition.MovingObjectType.BLOCK, p_i45552_1_, facing, BlockPosition.ORIGIN);
+    this(MovingObjectType.BLOCK, p_i45552_1_, facing, BlockPosition.ORIGIN);
   }
 
   public MovingObjectPosition(
-    MovingObjectPosition.MovingObjectType typeOfHitIn,
+    MovingObjectType typeOfHitIn,
     RawVector3d hitVecIn, Direction sideHitIn, BlockPosition blockPosIn
   ) {
     this(typeOfHitIn, hitVecIn.x, hitVecIn.y, hitVecIn.z, sideHitIn, blockPosIn);
@@ -82,10 +82,5 @@ public class MovingObjectPosition {
       + ", sideHit=" + this.sideHit
       + ", hitVec=" + this.hitVec
       + '}';
-  }
-
-  public enum MovingObjectType {
-    MISS,
-    BLOCK
   }
 }

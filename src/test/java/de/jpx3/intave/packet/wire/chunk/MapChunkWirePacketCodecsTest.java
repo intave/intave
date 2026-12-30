@@ -120,7 +120,7 @@ final class MapChunkWirePacketCodecsTest {
 				output.writeByte(0);
 				ChunkPacketFixtures.light(output, 774);
 			});
-			ChunkSection section = packet.chunkData().sections().get(0);
+			ChunkSectionData section = packet.chunkData().sections().get(0);
 			assertEquals(4, section.blockStates().bitsPerEntry());
 			assertEquals(1, section.blockStates().value(0));
 			assertEquals(2, section.blockStates().value(1));
@@ -135,7 +135,7 @@ final class MapChunkWirePacketCodecsTest {
 		MapChunkWirePacket.Base packet = roundTrip(CLIENTBOUND, PacketType.Server.MAP_CHUNK, 774, output -> output.writeBytes(payload));
 		assertEquals(217, packet.chunkX(0));
 		assertEquals(1, packet.chunkZ(0));
-		ChunkSection section = packet.chunkData().sections().get(4);
+		ChunkSectionData section = packet.chunkData().sections().get(4);
 		assertEquals(4097, section.nonAirCount());
 		assertFalse(section.hasFluidCount());
 	}
@@ -151,7 +151,7 @@ final class MapChunkWirePacketCodecsTest {
 			output.writeByte(0); // empty block entity list
 			ChunkPacketFixtures.light(output, 777);
 		});
-		ChunkSection section = packet.chunkData().sections().get(4);
+		ChunkSectionData section = packet.chunkData().sections().get(4);
 		assertEquals(4097, section.nonAirCount());
 		assertTrue(section.hasFluidCount());
 		assertEquals(0, section.fluidCount());
@@ -165,7 +165,7 @@ final class MapChunkWirePacketCodecsTest {
 		assertSame(packet.chunkData(), packet.chunkData(0));
 		assertThrows(IndexOutOfBoundsException.class, () -> packet.chunkData(1));
 		assertEquals(24, packet.chunkData(0).sections().size());
-		ChunkSection section = packet.chunkData().sections().get(4);
+		ChunkSectionData section = packet.chunkData().sections().get(4);
 		assertEquals(4096, section.nonAirCount());
 		assertTrue(section.hasFluidCount());
 		assertEquals(-1, section.fluidCount());
@@ -251,7 +251,7 @@ final class MapChunkWirePacketCodecsTest {
 				assertEquals(27, packet.chunkZ(0));
 				assertEquals(protocol >= 755 || full, packet.fullChunk());
 				assertEquals(2, packet.chunkData().sections().size());
-				ChunkSection section = packet.chunkData().sections().get(1);
+				ChunkSectionData section = packet.chunkData().sections().get(1);
 				assertEquals(16, section.blockStates().value(18));
 				assertEquals(256, section.blockStates().value(16));
 				if (protocol >= 477) assertEquals(3855, section.nonAirCount());
@@ -305,11 +305,11 @@ final class MapChunkWirePacketCodecsTest {
 		for (int protocol : new int[] {47, 107, 110, 477, 573, 735, 751, 755, 757, 763, 764, 770, 777}) {
 			MapChunkWirePacket.Base packet = WirePackets.createPlayPacket(PacketType.Server.MAP_CHUNK, protocol);
 			packet.setChunkCoordinates(0, -30, 40);
-			ChunkPalette blocks = ChunkPalette.single(ChunkPalette.Kind.BLOCK_STATES, 16);
-			ChunkPalette biomes = protocol >= 757 ? ChunkPalette.single(ChunkPalette.Kind.BIOMES, 7) : null;
-			ChunkSection section = new ChunkSection(4096, protocol >= 775 ? 0 : -1, blocks, biomes,
+			PalettedContainer blocks = PalettedContainer.single(PalettedContainerType.BLOCK_STATES, 16);
+			PalettedContainer biomes = protocol >= 757 ? PalettedContainer.single(PalettedContainerType.BIOMES, 7) : null;
+			ChunkSectionData section = new ChunkSectionData(4096, protocol >= 775 ? 0 : -1, blocks, biomes,
 				protocol < 477 ? new byte[2048] : null, null);
-			packet.setChunkData(new ChunkData(Arrays.asList(section, section), protocol < 573 ? new int[256] : new int[0]));
+			packet.setChunkData(new ChunkColumnData(Arrays.asList(section, section), protocol < 573 ? new int[256] : new int[0]));
 			assertThrows(UnsupportedOperationException.class, () -> packet.chunkData().sections().clear());
 			if (protocol < 755) packet.setFullChunk(true);
 			if (protocol < 757) {

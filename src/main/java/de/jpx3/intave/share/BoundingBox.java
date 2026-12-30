@@ -21,7 +21,6 @@ import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.diagnostic.MemoryTraced;
 import de.jpx3.intave.math.MathHelper;
-import de.jpx3.intave.share.link.WrapperConverter;
 import de.jpx3.intave.user.User;
 import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.doubles.DoubleSet;
@@ -30,8 +29,8 @@ import net.minecraft.world.phys.Vec3;
 import java.util.*;
 
 import static de.jpx3.intave.codec.JsonStreamCodecs.*;
+import static de.jpx3.intave.share.Axis.*;
 import static de.jpx3.intave.share.ClientMath.floor;
-import static de.jpx3.intave.share.Direction.Axis.*;
 
 public final class BoundingBox extends MemoryTraced implements BlockShape {
   private static final double EPSILON = 0.00001;
@@ -41,7 +40,7 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
   private static final double HALF_WIDTH = 0.3;
   public final double minX, minY, minZ;
   public final double maxX, maxY, maxZ;
-  private boolean originBox;
+  private boolean localSpace;
 
   public static final StreamCodec<ByteBuf, ByteBuf, BoundingBox> STREAM_CODEC = StreamCodec.of(
     (buf, box) -> {
@@ -51,7 +50,7 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
       buf.writeDouble(box.maxX);
       buf.writeDouble(box.maxY);
       buf.writeDouble(box.maxZ);
-      buf.writeBoolean(box.originBox);
+      buf.writeBoolean(box.localSpace);
     },
     (buf) -> {
       BoundingBox boundingBox = new BoundingBox(
@@ -59,7 +58,7 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
         buf.readDouble(), buf.readDouble(), buf.readDouble()
       );
       if (buf.readBoolean()) {
-        boundingBox.makeOriginBox();
+        boundingBox.markAsLocalSpace();
       }
       return boundingBox;
     }
@@ -72,7 +71,7 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
     doubleField("maxX", box -> box.maxX),
     doubleField("maxY", box -> box.maxY),
     doubleField("maxZ", box -> box.maxZ),
-    booleanField("originBox", box -> box.originBox),
+    booleanField("originBox", box -> box.localSpace),
 	  BoundingBox::new
   );
 
@@ -93,11 +92,11 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
   public BoundingBox(
     double x1, double y1, double z1,
     double x2, double y2, double z2,
-    boolean originBox
+    boolean localSpace
   ) {
     this(x1, y1, z1, x2, y2, z2);
-    if (originBox) {
-      makeOriginBox();
+    if (localSpace) {
+      markAsLocalSpace();
     }
   }
 
@@ -108,7 +107,7 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
     return new BoundingBox(x1, y1, z1, x2, y2, z2);
   }
 
-  public static BoundingBox originFrom(
+  public static BoundingBox fromLocalBounds(
     double x1, double y1, double z1,
     double x2, double y2, double z2
   ) {
@@ -119,7 +118,7 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
     double d4 = Math.max(y1, y2);
     double d5 = Math.max(z1, z2);
     BoundingBox boundingBox = new BoundingBox(d0, d1, d2, d3, d4, d5);
-    boundingBox.makeOriginBox();
+    boundingBox.markAsLocalSpace();
     return boundingBox;
   }
 
@@ -137,7 +136,7 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
       fromX / 16D, fromY / 16D, fromZ / 16D,
       toX / 16D, toY / 16D, toZ / 16D
     );
-    boundingBox.makeOriginBox();
+    boundingBox.markAsLocalSpace();
     return boundingBox;
   }
 
@@ -171,10 +170,6 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
     );
   }
 
-  public static BoundingBox fromNative(Object nativeBB) {
-    return WrapperConverter.boundingBoxFromAABB(nativeBB);
-  }
-
   @Deprecated
   // doomed to be inaccurate, just guesses default BB size - please remove ~richy
   public static BoundingBox fromPosition(
@@ -202,7 +197,7 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
     return new BoundingBox(x1, y1, z1, x2, y2, z2);
   }
 
-  public double min(Direction.Axis axis) {
+  public double min(Axis axis) {
     switch (axis) {
       case X_AXIS:
         return minX;
@@ -214,7 +209,7 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
     return axis.select(this.minX, this.minY, this.minZ);
   }
 
-  public double max(Direction.Axis axis) {
+  public double max(Axis axis) {
     switch (axis) {
       case X_AXIS:
         return maxX;
@@ -263,8 +258,8 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
       d5 += z;
     }
     BoundingBox resulting = new BoundingBox(d0, d1, d2, d3, d4, d5);
-    if (isOriginBox()) {
-      resulting.makeOriginBox();
+    if (isLocalSpace()) {
+      resulting.markAsLocalSpace();
     }
     return resulting;
   }
@@ -289,8 +284,8 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
     double d4 = this.maxY + y;
     double d5 = this.maxZ + z;
     BoundingBox resulting = new BoundingBox(d0, d1, d2, d3, d4, d5);
-    if (this.isOriginBox()) {
-      resulting.makeOriginBox();
+    if (this.isLocalSpace()) {
+      resulting.markAsLocalSpace();
     }
     return resulting;
   }
@@ -335,12 +330,12 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
 
   public BoundingBox originOffset(double x, double y, double z) {
     BoundingBox boundingBox = new BoundingBox(this.minX + x, this.minY + y, this.minZ + z, this.maxX + x, this.maxY + y, this.maxZ + z);
-    boundingBox.makeOriginBox();
+    boundingBox.markAsLocalSpace();
     return boundingBox;
   }
 
   @Override
-  public double allowedOffset(Direction.Axis axis, BoundingBox other, double offset) {
+  public double allowedOffset(Axis axis, BoundingBox other, double offset) {
     // always collide if axis is selected
     boolean collidesInXAxis = axis == X_AXIS || other.maxX > this.minX && other.minX < this.maxX;
     boolean collidesInYAxis = axis == Y_AXIS || (collidesInXAxis && other.maxY > this.minY && other.minY < this.maxY);
@@ -384,25 +379,25 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
   }
 
   @Override
-  public BoundingBox contextualized(int posX, int posY, int posZ) {
-    if (!isOriginBox()) {
+  public BoundingBox toWorldSpace(int posX, int posY, int posZ) {
+    if (!isLocalSpace()) {
       return this;
     }
     return offset(posX, posY, posZ);
   }
 
   @Override
-  public BlockShape normalized(int posX, int posY, int posZ) {
-    if (isOriginBox()) {
+  public BlockShape toLocalSpace(int posX, int posY, int posZ) {
+    if (isLocalSpace()) {
       return this;
     }
-    BoundingBox normalized = offset(-posX, -posY, -posZ);
-    normalized.makeOriginBox();
-    return normalized;
+    BoundingBox localBox = offset(-posX, -posY, -posZ);
+    localBox.markAsLocalSpace();
+    return localBox;
   }
 
   @Override
-  public void appendUnsortedCoordsTo(Direction.Axis axis, DoubleSet appendTo) {
+  public void appendUnsortedCoordsTo(Axis axis, DoubleSet appendTo) {
     appendTo.add(min(axis));
     appendTo.add(max(axis));
   }
@@ -424,7 +419,7 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
 
   @Override
   public boolean isCubic() {
-    if (isOriginBox()) {
+    if (isLocalSpace()) {
       return minX == 0 && minY == 0 && minZ == 0 &&
         maxX == 1 && maxY == 1 && maxZ == 1;
     } else {
@@ -880,10 +875,10 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
     int dominantY = motion.motionY >= 0.0 ? minY : maxY;
     int dominantZ = motion.motionZ >= 0.0 ? minZ : maxZ;
 
-    List<Direction.Axis> axisStepOrder = Direction.axisStepOrder(motion);
-    Direction.Axis firstAxis = axisStepOrder.get(0);
-    Direction.Axis secondAxis = axisStepOrder.get(1);
-    Direction.Axis thirdAxis = axisStepOrder.get(2);
+    List<Axis> axisStepOrder = Direction.axisStepOrder(motion);
+    Axis firstAxis = axisStepOrder.get(0);
+    Axis secondAxis = axisStepOrder.get(1);
+    Axis thirdAxis = axisStepOrder.get(2);
 
     Direction firstAxisDirection = motion.partialMotionIn(firstAxis) >= 0.0 ? firstAxis.positive() : firstAxis.negative();
     Direction secondAxisDirection = motion.partialMotionIn(secondAxis) >= 0.0 ? secondAxis.positive() : secondAxis.negative();
@@ -1010,12 +1005,12 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
     return (float) (maxY - minY);
   }
 
-  public boolean isOriginBox() {
-    return originBox;
+  public boolean isLocalSpace() {
+    return localSpace;
   }
 
-  public void makeOriginBox() {
-    this.originBox = true;
+  public void markAsLocalSpace() {
+    this.localSpace = true;
   }
 
   /*
@@ -1057,8 +1052,8 @@ public final class BoundingBox extends MemoryTraced implements BlockShape {
 
   public BoundingBox copy() {
     BoundingBox boundingBox = new BoundingBox(minX, minY, minZ, maxX, maxY, maxZ);
-    if (originBox) {
-      boundingBox.makeOriginBox();
+    if (localSpace) {
+      boundingBox.markAsLocalSpace();
     }
     return boundingBox;
   }

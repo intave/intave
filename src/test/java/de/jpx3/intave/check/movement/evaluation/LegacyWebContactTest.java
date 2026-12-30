@@ -11,10 +11,11 @@
 
 package de.jpx3.intave.check.movement.evaluation;
 
-import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.PlaybackBlockView;
 import de.jpx3.intave.check.movement.environment.MoveMetric;
 import de.jpx3.intave.check.movement.simulator.Simulators;
-import de.jpx3.intave.module.test.record.MaterialVariantStore;
+import de.jpx3.intave.module.test.record.BlockStateKey;
 import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.share.BlockPosition;
@@ -27,7 +28,6 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -115,8 +115,8 @@ final class LegacyWebContactTest {
 
   private MovementMetadata inWeb(int protocol) {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
-    var blocks = new PlaybackBlockCacheView(MovementRecording.create());
-    blocks.updateBlocks(Map.of(BlockPosition.of(0, 64, 0), MaterialVariantStore.of(Material.COBWEB, 0)));
+    var blocks = new PlaybackBlockView(MovementRecording.create());
+    blocks.updateBlocks(Map.of(BlockPosition.of(0, 64, 0), BlockStateKey.of(Material.COBWEB, 0)));
     var world = FakeWorldFactory.createWorld((name, args) -> name.equals("isChunkLoaded") ? true : null);
     var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
       case "getWorld" -> world;
@@ -124,7 +124,7 @@ final class LegacyWebContactTest {
       default -> null;
     });
     var user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
-      case "blockCache" -> blocks;
+      case "blocks" -> blocks;
       case "protocolVersion" -> protocol;
       default -> null;
     });

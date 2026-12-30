@@ -11,9 +11,9 @@
 
 package de.jpx3.intave.block.shape;
 
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
-import de.jpx3.intave.share.Direction.Axis;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
@@ -79,11 +79,11 @@ public final class BlockShapes {
   }
 
   public static Map<Direction, BlockShape> rotateAll(BlockShape up) {
-    BlockShape north = transform(up, b -> BoundingBox.originFrom(b.minX, b.minZ, 1 - b.maxY, b.maxX, b.maxZ, 1 - b.minY));
+    BlockShape north = transform(up, b -> BoundingBox.fromLocalBounds(b.minX, b.minZ, 1 - b.maxY, b.maxX, b.maxZ, 1 - b.minY));
     Map<Direction, BlockShape> shapes = rotateHorizontal(north);
     shapes.put(Direction.UP, up);
     shapes.put(Direction.DOWN, transform(up,
-      b -> BoundingBox.originFrom(b.minX, 1 - b.maxY, 1 - b.maxZ, b.maxX, 1 - b.minY, 1 - b.minZ)));
+      b -> BoundingBox.fromLocalBounds(b.minX, 1 - b.maxY, 1 - b.maxZ, b.maxX, 1 - b.minY, 1 - b.minZ)));
     return shapes;
   }
 
@@ -91,14 +91,14 @@ public final class BlockShapes {
     Map<Axis, BlockShape> shapes = new EnumMap<>(Axis.class);
     shapes.put(Axis.Y_AXIS, vertical);
     shapes.put(Axis.X_AXIS, transform(vertical,
-      b -> BoundingBox.originFrom(b.minY, b.minX, b.minZ, b.maxY, b.maxX, b.maxZ)));
+      b -> BoundingBox.fromLocalBounds(b.minY, b.minX, b.minZ, b.maxY, b.maxX, b.maxZ)));
     shapes.put(Axis.Z_AXIS, transform(vertical,
-      b -> BoundingBox.originFrom(b.minX, b.minZ, b.minY, b.maxX, b.maxZ, b.maxY)));
+      b -> BoundingBox.fromLocalBounds(b.minX, b.minZ, b.minY, b.maxX, b.maxZ, b.maxY)));
     return shapes;
   }
 
   private static BlockShape rotateY(BlockShape shape) {
-    return transform(shape, b -> BoundingBox.originFrom(1 - b.maxZ, b.minY, b.minX, 1 - b.minZ, b.maxY, b.maxX));
+    return transform(shape, b -> BoundingBox.fromLocalBounds(1 - b.maxZ, b.minY, b.minX, 1 - b.minZ, b.maxY, b.maxX));
   }
 
   private static BlockShape transform(BlockShape shape, Function<BoundingBox, BoundingBox> transform) {

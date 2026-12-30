@@ -11,23 +11,24 @@
 
 package de.jpx3.intave.check.movement.recording;
 
-import de.jpx3.intave.check.movement.update.SetOrAddMotion;
-import de.jpx3.intave.module.test.record.action.MotionChange;
-import de.jpx3.intave.module.tracker.entity.HorseEntity;
-import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.PlaybackBlockView;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
-import de.jpx3.intave.check.movement.simulator.BoatSimulator;
+import de.jpx3.intave.check.movement.simulator.BoatStatus;
 import de.jpx3.intave.check.movement.simulator.Simulators;
+import de.jpx3.intave.check.movement.update.MotionUpdateMode;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.test.PhysicsTestRecorder;
-import de.jpx3.intave.module.test.record.MaterialVariantStore;
+import de.jpx3.intave.module.test.record.BlockStateKey;
 import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.module.test.record.action.ClientTickEndAction;
+import de.jpx3.intave.module.test.record.action.MotionChange;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.entity.HorseEntity;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerPositionLookPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableVehicleMovePacket;
@@ -44,9 +45,8 @@ import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.user.meta.IgnoredMovement;
 import de.jpx3.intave.version.MinecraftVersions;
-import org.bukkit.Material;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -98,7 +98,7 @@ final class VehicleRecordingTest {
 		for (int protocol : List.of(VER_1_20_3, VER_1_20_5, VER_1_21, VER_1_21_2, VER_26_2, VER_26_3, VER_26_4)) {
 			User user = riding(protocol, "oak_boat");
 			var movement = user.meta().movement();
-			movement.setBoatStatus(BoatSimulator.Status.IN_AIR);
+			movement.setBoatStatus(BoatStatus.IN_AIR);
 			movement.recordRiderPosition(Rotation.zero());
 			movement.boatInput = new Input(true, true, false, false, false, false, false);
 			var tick = Simulators.BOAT.simulateTick(user, Motion.newEmpty(), movement.mutableView(), MovementConfiguration.blank());
@@ -115,7 +115,7 @@ final class VehicleRecordingTest {
 		for (int protocol : List.of(VER_1_13_2, VER_1_14, VER_1_16_4, VER_1_21, VER_1_21_2, VER_26_4)) {
 			User user = riding(protocol, "oak_boat");
 			var environment = user.meta().movement().mutableView();
-			environment.setBoatStatus(BoatSimulator.Status.IN_AIR);
+			environment.setBoatStatus(BoatStatus.IN_AIR);
 			double gravity = protocol >= VER_1_20_5 ? 0.04D : 0.04F;
 			Motion velocity = new Motion(1.0 / 4096, gravity, 0);
 			var config = MovementConfiguration.blank();
@@ -134,7 +134,7 @@ final class VehicleRecordingTest {
 		for (int protocol : List.of(VER_1_21_9, VER_1_21_11, VER_26_2, VER_26_3, VER_26_4, VER_26_4_1)) {
 			User user = riding(protocol, "oak_boat");
 			var movement = user.meta().movement();
-			movement.setBoatStatus(BoatSimulator.Status.IN_AIR);
+			movement.setBoatStatus(BoatStatus.IN_AIR);
 			// The long turn crosses a float-index boundary and then a rounding boundary.
 			movement.recordRiderPosition(new Rotation(-168.75F, 0));
 			var forward = MovementConfiguration.blank().withForward(1);
@@ -172,8 +172,8 @@ final class VehicleRecordingTest {
 	void waterAboveFillsTheLowerBlockStartingWith1_14() {
 		for (int protocol : List.of(VER_1_13_2, VER_1_14, VER_1_21_11, VER_26_4)) {
 			User user = boatInCurrent(protocol);
-			var cache = (PlaybackBlockCacheView) user.blockCache();
-			cache.updateBlocks(Map.of(new BlockPosition(0, 66, 0), MaterialVariantStore.of(Material.WATER, 0)));
+			var cache = (PlaybackBlockView) user.blocks();
+			cache.updateBlocks(Map.of(new BlockPosition(0, 66, 0), BlockStateKey.of(Material.WATER, 0)));
 			var layer = new BoundingBox(0, 65.9, 0, 1, 66, 1);
 			var current = Motion.newEmpty();
 			boolean wet = user.fluidflow().applyWaterFlowTo(user, user.meta().movement().mutableView(), current, layer);
@@ -201,10 +201,10 @@ final class VehicleRecordingTest {
 		var source = MovementRecording.create(protocol, MinecraftVersions.VER26_3);
 		source.fluids().put(Material.WATER, Map.of(0, Fluids.water(0), 1, Fluids.water(1)));
 		User user = riding(source, "oak_boat");
-		var cache = (PlaybackBlockCacheView) user.blockCache();
+		var cache = (PlaybackBlockView) user.blocks();
 		cache.updateBlocks(Map.of(
-			new BlockPosition(0, 65, 0), MaterialVariantStore.of(Material.WATER, 0),
-			new BlockPosition(1, 65, 0), MaterialVariantStore.of(Material.WATER, 1)
+			new BlockPosition(0, 65, 0), BlockStateKey.of(Material.WATER, 0),
+			new BlockPosition(1, 65, 0), BlockStateKey.of(Material.WATER, 1)
 		));
 		return user;
 	}
@@ -220,13 +220,13 @@ final class VehicleRecordingTest {
 		var source = MovementRecording.create(protocol, MinecraftVersions.VER26_3);
 		source.collisionShapes().put(Material.STONE, Map.of(0, BlockShapes.originCube()));
 		User user = riding(source, "oak_boat");
-		var cache = (PlaybackBlockCacheView) user.blockCache();
+		var cache = (PlaybackBlockView) user.blocks();
 		var environment = user.meta().movement().mutableView();
 		environment.setBoundingBox(new BoundingBox(0, 65, 0, 1, 65.5625, 1));
 		double tiny = Math.nextDown(1.0E-7);
 		var free = user.collider().collide(user, environment, new Motion(tiny, -0.04, 0.1), 0.5, 65, 0.5, false);
 		assertEquals(tiny, free.offsetMotion().motionX());
-		cache.updateBlocks(Map.of(new BlockPosition(0, 64, 0), MaterialVariantStore.of(Material.STONE, 0)));
+		cache.updateBlocks(Map.of(new BlockPosition(0, 64, 0), BlockStateKey.of(Material.STONE, 0)));
 		for (double x : new double[]{-tiny, tiny, 1.0E-7, -1.0E-7}) {
 			var grounded = user.collider().collide(user, environment, new Motion(x, -0.04, 0.1), 0.5, 65, 0.5, false);
 			assertTrue(grounded.onGround());
@@ -235,7 +235,7 @@ final class VehicleRecordingTest {
 			assertEquals(x, grounded.actualMotion().motionX());
 			assertEquals(Math.abs(x) == tiny ? 0 : x, grounded.offsetMotion().motionX());
 		}
-		cache.updateBlocks(Map.of(new BlockPosition(1, 65, 0), MaterialVariantStore.of(Material.STONE, 0)));
+		cache.updateBlocks(Map.of(new BlockPosition(1, 65, 0), BlockStateKey.of(Material.STONE, 0)));
 		double contact = 1.0E-5F;
 		for (double x : new double[]{Math.nextDown(contact), contact}) {
 			var wall = user.collider().collide(user, environment, new Motion(x, 0, 0), 0.5, 65, 0.5, false);
@@ -289,29 +289,28 @@ final class VehicleRecordingTest {
 		User user = riding(769, "oak_boat");
 		var water = MovementRecording.loadFrom(Resources.resourceFromJarOrTestBuild(
 			"physics_test_runs/blocks/honeyblock/honey_in_water.ptr"));
-		Fluids.overrideFluids(water.fluids());
 		int variant = water.fluids().get(Material.WATER).entrySet().stream()
 			.filter(entry -> entry.getValue().isSource()).findFirst().orElseThrow().getKey();
-		var cache = (PlaybackBlockCacheView) user.blockCache();
+		var cache = (PlaybackBlockView) user.blocks();
 		var block = new BlockPosition(0, 65, 0);
-		var source = MaterialVariantStore.of(Material.WATER, variant);
+		var source = BlockStateKey.of(Material.WATER, variant);
 		Position surface = START.add(0, 0.5, 0);
 		user.meta().movement().setPosition(surface);
 		cache.updateBlocks(Map.of(block, source));
 		look(user);
 		drive(user, surface);
 		recorder.recordClientTickEnd(user, null);
-		cache.updateBlocks(Map.of(block, MaterialVariantStore.air()));
+		cache.updateBlocks(Map.of(block, BlockStateKey.air()));
 		look(user);
 		drive(user, surface);
 
 		var recording = save(user);
 		assertEquals(source, recording.frames().getFirst().blocks().get(block));
-		assertEquals(MaterialVariantStore.air(), recording.frames().getLast().blocks().get(block));
+		assertEquals(BlockStateKey.air(), recording.frames().getLast().blocks().get(block));
 		assertTrue(recording.fluids().get(Material.WATER).get(variant).isSource());
-		List<BoatSimulator.Status> observed = new ArrayList<>();
+		List<BoatStatus> observed = new ArrayList<>();
 		replay(recording, (tick, simulation, actual) -> observed.add(simulation.environment().boatStatus()));
-		assertEquals(List.of(BoatSimulator.Status.IN_WATER, BoatSimulator.Status.IN_AIR), observed);
+		assertEquals(List.of(BoatStatus.IN_WATER, BoatStatus.IN_AIR), observed);
 	}
 
 	@Test
@@ -324,7 +323,7 @@ final class VehicleRecordingTest {
 		mule.setNoGravity(true);
 		mule.onRiderJump(45, false);
 		mule.finishMove(true, true);
-		var capture = recorder.beginVelocity(user, new Motion(0, 0.35, 0), SetOrAddMotion.Mode.REPLACE);
+		var capture = recorder.beginVelocity(user, new Motion(0, 0.35, 0), MotionUpdateMode.REPLACE);
 		look(user);
 		drive(user, START.add(0, 0.35, 0));
 		recorder.completeVelocity(capture);
@@ -339,7 +338,7 @@ final class VehicleRecordingTest {
 		MotionChange velocity = recording.actionsForReplay().stream().filter(MotionChange.class::isInstance)
 			.map(MotionChange.class::cast).findFirst().orElseThrow();
 		assertTrue(velocity.ofVehicle());
-		assertEquals(SetOrAddMotion.Mode.REPLACE, velocity.mode());
+		assertEquals(MotionUpdateMode.REPLACE, velocity.mode());
 		assertEquals(0.35, velocity.motion().motionY());
 	}
 
@@ -525,7 +524,7 @@ final class VehicleRecordingTest {
 		MutableVehicleMovePacket echo = WirePackets.createPlayPacket(VEHICLE_MOVE, 768);
 		echo.setPosition(START.add(30, 0, 20));
 		echo.setRotation(VEHICLE.copy());
-		user.meta().movement().ignoreMovement(echo, MovementMetadata.IgnoredMovement.FORWARD);
+		user.meta().movement().ignoreMovement(echo, IgnoredMovement.FORWARD);
 		receive(user, echo);
 		recorder.recordClientTickEnd(user, null);
 		drive(user, START);
@@ -564,7 +563,7 @@ final class VehicleRecordingTest {
 	}
 
 	private User riding(MovementRecording source, Entity entity) {
-		User user = MovementRecordingPhysicsTests.createReplayUser(source, new PlaybackBlockCacheView(source), START);
+		User user = MovementRecordingPhysicsTests.createReplayUser(source, new PlaybackBlockView(source), START);
 		entity.setPosition(START.getX(), START.getY(), START.getZ());
 		user.meta().connection().noteMount(user.entityId(), entity.entityId());
 		user.meta().movement().restoreRecordedVehicle(entity);

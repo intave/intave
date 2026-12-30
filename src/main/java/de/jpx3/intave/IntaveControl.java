@@ -44,8 +44,7 @@ public final class IntaveControl {
   public static final boolean TELEPORT_UP_ON_Q_PRESS = false;
   public static final boolean GIVE_VELOCITY_ON_Q_PRESS = false;
   public static final boolean EXTREME_VELOCITY_ON_Q_PRESS = false;
-  public static final boolean DISABLE_BLOCK_CACHING_ENTIRELY = false;
-  public static final boolean BLOCK_CACHE_DEBUG = false;
+  public static final boolean BLOCK_UPDATE_DEBUG = false;
   public static final boolean RESET_HURT_TIME_ON_JOIN = true;
   public static final boolean IGNORE_CACHE_REFRESH_ON_SIMULATION_FAULT = false;
   public static final boolean ENABLE_MEMTRACE = false;
@@ -62,7 +61,6 @@ public final class IntaveControl {
   public static final boolean USE_DEBUG_LOCATE_RESOURCE = false;
   public static final boolean USE_DEBUG_TRUSTFACTOR_RESOURCE = false;
   public static final boolean DEBUG_OUTPUT_FOR_TESTS = false;
-  public static final boolean DEBUG_VARIANT_COMPILATION = false;
   public static final boolean DEBUG_ENTITY_TRACKING = false;
   public static final boolean DEBUG_ATTACK_DAMAGE_MODIFIERS = false;
   public static final boolean GIVE_RIPTIDE_V_TRIDENT_ON_JOIN = false;

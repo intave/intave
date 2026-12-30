@@ -26,30 +26,6 @@ import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_11;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_4;
 
 public final class AttackCooldown {
-	public enum ResetCause {
-		START("Start"), ATTACK("Attack"), STAB("Stab"),
-		ITEM("Item change", "The held item may have changed."), RESPAWN("Respawn"),
-		SWING("Swing", "An air miss resets charge. A block swing can preserve it."),
-		DIG_ABORT("Dig abort", "Stopping a dig can reset charge. Switching blocks can preserve it."),
-		UNKNOWN("Unknown", "A cooldown reset could not be confirmed.");
-
-		private final String label;
-		private final String possibleResetHint;
-
-		ResetCause(String label) {
-			this(label, label + " may have reset charge.");
-		}
-
-		ResetCause(String label, String possibleResetHint) {
-			this.label = label;
-			this.possibleResetHint = possibleResetHint;
-		}
-
-		public String label() {
-			return label;
-		}
-	}
-
 	private static final int WAIT_FOR_PLAYER_LOADED = -1;
 	private static final int CLIENT_LOAD_TIMEOUT_TICKS = 60;
 	private static final float CHARGED_THRESHOLD = 0.9F;
@@ -59,8 +35,8 @@ public final class AttackCooldown {
 	private int ticksSinceConfirmedReset;
 	private final PendingCountingFeedbackObserver attackSpeedUpdates = new PendingCountingFeedbackObserver();
 	private float lastStabCharge = Float.NaN;
-	private ResetCause lastReset = ResetCause.START;
-	private final EnumSet<ResetCause> possibleResets = EnumSet.noneOf(ResetCause.class);
+	private AttackCooldownResetCause lastReset = AttackCooldownResetCause.START;
+	private final EnumSet<AttackCooldownResetCause> possibleResets = EnumSet.noneOf(AttackCooldownResetCause.class);
 	private ItemStack lastItemInMainHand;
 	private boolean lastItemKnown = true;
 	private boolean receivedSlotChange;
@@ -85,7 +61,7 @@ public final class AttackCooldown {
 			firstSelectedItemKnown = inventory.isKnown(EquipmentSlot.MAIN_HAND);
 		}
 		if (!lastItemKnown || !firstSelectedItemKnown || changesItem(lastItemInMainHand, firstSelectedItem)) {
-			possibleReset(ResetCause.ITEM, true);
+			possibleReset(AttackCooldownResetCause.ITEM, true);
 		}
 	}
 
@@ -115,9 +91,9 @@ public final class AttackCooldown {
 			ticksSinceConfirmedReset++;
 		}
 		if (!known || !lastItemKnown) {
-			possibleReset(ResetCause.ITEM, true);
+			possibleReset(AttackCooldownResetCause.ITEM, true);
 		} else if (changesItem(lastItemInMainHand, hand)) {
-			reset(ResetCause.ITEM);
+			reset(AttackCooldownResetCause.ITEM);
 			// Player.tick increments before comparing hands. If the switch was already
 			// observed last tick, this tick's increment survives even after an attack.
 			if (receivedSlotChange && (!firstSelectedItemKnown || !changesItem(firstSelectedItem, hand))) {
@@ -125,7 +101,7 @@ public final class AttackCooldown {
 			}
 		} else if (receivedSlotChange && (!firstSelectedItemKnown || changesItem(firstSelectedItem, hand))) {
 			// Switching back can also reset charge if the first selection spanned a tick.
-			possibleReset(ResetCause.ITEM, true);
+			possibleReset(AttackCooldownResetCause.ITEM, true);
 		}
 		receivedSlotChange = false;
 		firstSelectedItem = null;
@@ -134,10 +110,10 @@ public final class AttackCooldown {
 	}
 
 	public void reset() {
-		reset(ResetCause.UNKNOWN);
+		reset(AttackCooldownResetCause.UNKNOWN);
 	}
 
-	public void reset(ResetCause cause) {
+	public void reset(AttackCooldownResetCause cause) {
 		lastReset = cause;
 		possibleResets.clear();
 		ticksSinceConfirmedReset = 0;
@@ -145,7 +121,7 @@ public final class AttackCooldown {
 	}
 
 	public void respawn(int clientProtocol) {
-		reset(ResetCause.RESPAWN);
+		reset(AttackCooldownResetCause.RESPAWN);
 		receivedSlotChange = false;
 		firstSelectedItem = null;
 		lastItemInMainHand = null;
@@ -165,11 +141,11 @@ public final class AttackCooldown {
 	}
 
 	public void possibleReset() {
-		possibleReset(ResetCause.UNKNOWN, true);
+		possibleReset(AttackCooldownResetCause.UNKNOWN, true);
 	}
 
 	/** Returns true the first time this cause introduces uncertainty since the confirmed reset. */
-	public boolean possibleReset(ResetCause cause, boolean sendsTickEnd) {
+	public boolean possibleReset(AttackCooldownResetCause cause, boolean sendsTickEnd) {
 		minimumTicksSinceLastAttack = 0;
 		return (!sendsTickEnd || ticksSinceConfirmedReset > 0) && possibleResets.add(cause);
 	}
@@ -189,10 +165,10 @@ public final class AttackCooldown {
 	/** Capture the upper bound before STAB resets both counters, even for cancelled jabs. */
 	public void stab(double attackSpeed) {
 		boolean reliable = remainingLoadTicks == 0 && lastItemKnown && attackSpeedUpdates.pending() == 0
-			&& (lastReset == ResetCause.STAB || lastReset == ResetCause.ATTACK);
+			&& (lastReset == AttackCooldownResetCause.STAB || lastReset == AttackCooldownResetCause.ATTACK);
 		// startAttack tests full ticks without the half-tick damage bonus.
 		lastStabCharge = reliable ? strengthAfter(ticksSinceConfirmedReset, attackSpeed, 0.0F) : Float.NaN;
-		reset(ResetCause.STAB);
+		reset(AttackCooldownResetCause.STAB);
 	}
 
 	public float lastStabCharge() {
@@ -254,7 +230,7 @@ public final class AttackCooldown {
 	}
 
 	public String debugDetails(double attackSpeed, boolean sendsTickEnd) {
-		StringBuilder details = new StringBuilder("§7Last confirmed reset  §f").append(lastReset.label)
+		StringBuilder details = new StringBuilder("§7Last confirmed reset  §f").append(lastReset.label())
 			.append("\n§7Elapsed client ticks  §f").append(minimumTicksSinceLastAttack);
 		if (!sendsTickEnd) {
 			details.append("+\n§7Idle ticks can go unreported.");
@@ -262,7 +238,7 @@ public final class AttackCooldown {
 			details.append('–').append(ticksSinceConfirmedReset);
 		}
 		details.append("\n§7Attack speed  §f").append(formatDouble(attackSpeed, 2));
-		for (ResetCause cause : possibleResets) {
+		for (AttackCooldownResetCause cause : possibleResets) {
 			details.append("\n§e").append(cause.possibleResetHint);
 		}
 		if (remainingLoadTicks == WAIT_FOR_PLAYER_LOADED) {
@@ -272,5 +248,4 @@ public final class AttackCooldown {
 		}
 		return details.toString();
 	}
-
 }

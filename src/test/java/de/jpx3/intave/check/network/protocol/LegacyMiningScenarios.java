@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.check.network.protocol;
 
-import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.mining.MiningSpeed;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.combat.killaura.CivbreakHeuristic;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.interaction.interaction.CompletionDurationCheck;
@@ -35,23 +35,6 @@ import static de.jpx3.intave.share.PlayerDigAction.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class LegacyMiningScenarios extends LegacyPacketScenarios {
-  enum Conditions {
-    GROUNDED(true, false, 6),
-    AIRBORNE(false, false, 29),
-    FATIGUED(true, true, 19),
-    AIRBORNE_FATIGUED(false, true, 94);
-
-    final boolean grounded;
-    final boolean fatigued;
-    final int normalTicks;
-
-    Conditions(boolean grounded, boolean fatigued, int normalTicks) {
-      this.grounded = grounded;
-      this.fatigued = fatigued;
-      this.normalTicks = normalTicks;
-    }
-  }
-
   private static final BlockPosition TARGET = new BlockPosition(0, 63, 1);
   private long nowMillis = 10_000;
 
@@ -63,7 +46,7 @@ final class LegacyMiningScenarios extends LegacyPacketScenarios {
   }
 
   @Override
-  BlockCache worldBlocks() {
+  BlockView worldBlocks() {
     return STONE_FLOOR;
   }
 
@@ -107,14 +90,14 @@ final class LegacyMiningScenarios extends LegacyPacketScenarios {
     assertClean();
   }
 
-  private void applyConditions(Conditions conditions) {
+  private void applyConditions(MiningConditions conditions) {
     client.meta().movement().setOnGround(conditions.grounded);
     if (conditions.fatigued) {
       client.meta().abilities().potions().put(MinecraftKey.withDefaultNamespace("mining_fatigue"), new Effect(0, 500, false, 0));
     }
   }
 
-  void breakWithProgressFloor(Conditions conditions, float minimumProgress) {
+  void breakWithProgressFloor(MiningConditions conditions, float minimumProgress) {
     applyConditions(conditions);
     normalBreak(conditions.normalTicks);
     float damage = MiningSpeed.damage(client, TARGET);
@@ -130,7 +113,7 @@ final class LegacyMiningScenarios extends LegacyPacketScenarios {
     fail("Progress did not reach the vanilla threshold");
   }
 
-  void breakAtThreshold(Conditions conditions, float threshold) {
+  void breakAtThreshold(MiningConditions conditions, float threshold) {
     applyConditions(conditions);
     normalBreak(conditions.normalTicks);
     float damage = MiningSpeed.damage(client, TARGET);
@@ -156,7 +139,7 @@ final class LegacyMiningScenarios extends LegacyPacketScenarios {
     }
   }
 
-  void acceleratedBreak(int damageTicks, Conditions conditions) {
+  void acceleratedBreak(int damageTicks, MiningConditions conditions) {
     applyConditions(conditions);
     normalBreak(conditions.normalTicks);
     assertEarlyBreakRejected(damageTicks, conditions.normalTicks);
@@ -221,7 +204,7 @@ final class LegacyMiningScenarios extends LegacyPacketScenarios {
     sendRespawn(client, false);
     assertTrue(dig(STOP_DESTROY_BLOCK, TARGET, Direction.UP).isCancelled());
     assertClean();
-    acceleratedBreak(5, Conditions.GROUNDED);
+    acceleratedBreak(5, MiningConditions.GROUNDED);
   }
 
   void miningDuringRespawn() throws ReflectiveOperationException {

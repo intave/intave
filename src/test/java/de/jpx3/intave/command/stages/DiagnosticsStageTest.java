@@ -13,19 +13,30 @@ package de.jpx3.intave.command.stages;
 
 import ac.intave.cloud.protocol.packets.ServerboundExceptionReport;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.gc.GarbageCollector;
 import de.jpx3.intave.cloud.Cloud;
 import de.jpx3.intave.cloud.ObjectStore;
 import de.jpx3.intave.cloud.Session;
 import de.jpx3.intave.cloud.protocol.CloudTokenFixture;
+import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.BlockUpdate;
+import de.jpx3.intave.share.ChunkColumnData;
+import de.jpx3.intave.share.ChunkSectionData;
 import de.jpx3.intave.share.Motion;
+import de.jpx3.intave.share.PalettedContainer;
+import de.jpx3.intave.share.PalettedContainerType;
 import de.jpx3.intave.test.MockEmptyInventory;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.i18n.Language;
+import de.jpx3.intave.user.i18n.MessageRecipient;
 import de.jpx3.intave.user.meta.MetadataBundle;
+import de.jpx3.intave.world.PalettedContainerPool;
+import de.jpx3.intave.world.World;
+import io.netty.channel.DefaultEventLoopGroup;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
@@ -44,11 +55,14 @@ import java.lang.management.ManagementFactory;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
@@ -66,8 +80,103 @@ final class DiagnosticsStageTest {
 
   @Test
   void memoryRequiresDiagnosticsViewForPlayers() {
+    var root = BaseStage.singletonInstance();
+    assertTrue(root.tabComplete(sender(Player.class, COMMAND_DIAGNOSTICS_VIEW), "").contains("memory"));
+    assertFalse(root.canSuggest(sender(Player.class, COMMAND_DIAGNOSTICS_MODIFY), "memory"));
     assertTrue(diagnostics.tabComplete(sender(Player.class, COMMAND_DIAGNOSTICS_VIEW), "").contains("memory"));
     assertFalse(diagnostics.canSuggest(sender(Player.class, COMMAND_DIAGNOSTICS_MODIFY), "memory"));
+  }
+
+  @Test
+  void memoryRanksIntaveStorageAndCountsSharedContainersOnce() throws InterruptedException {
+    var registry = Blocks.forProtocol(Blocks.LATEST_PROTOCOL);
+    var world = World.create();
+    for (int x = 0; x < 128; x++) {
+      int[] ids = new int[4096];
+      ids[0] = x;
+      var blocks = PalettedContainer.direct(PalettedContainerType.BLOCK_STATES, 16, ids);
+      var data = new ChunkColumnData(List.of(new ChunkSectionData(1, blocks, null)));
+      world.stageChunkUpdate(x, 0, registry, data, true).run();
+      world.stageChunkUpdate(x, 1, registry, data, true).run();
+    }
+    var metadata = new MetadataBundle(null, null);
+    for (int id = 0; id < 256; id++) {
+      metadata.connection().enterClientEntity(new de.jpx3.intave.module.tracker.entity.Entity(id, null, false));
+    }
+    var messages = new LinkedBlockingQueue<String>();
+    new MemoryReport(MessageRecipient.of(console(messages))).sendOverview(List.of(terrainUser(world, metadata)));
+    assertEquals(Language.ENGLISH.text("memory.hotspots", 1), messages.poll(5, TimeUnit.SECONDS));
+    var lines = readReportRows(messages);
+    assertTrue(lines.get(0).startsWith("██████████"));
+    assertTrue(lines.get(0).endsWith("Block states"));
+    assertTrue(lines.stream().anyMatch(line -> line.endsWith("1.01 MiB  Packed chunk data")));
+    assertTrue(lines.stream().anyMatch(line -> line.endsWith("290 KiB  Entity tracking")));
+    assertTrue(lines.stream().anyMatch(line -> line.endsWith("Timing histograms")));
+  }
+
+  @Test
+  void chunkMemoryRequiresDiagnosticsViewAndHandlesAnEmptyServer() throws InterruptedException {
+    assertTrue(diagnostics.tabComplete(sender(Player.class, COMMAND_DIAGNOSTICS_VIEW), "").contains("chunkmemory"));
+    assertFalse(diagnostics.canSuggest(sender(Player.class, COMMAND_DIAGNOSTICS_MODIFY), "chunkmemory"));
+    var lines = chunkMemoryReport(List.of());
+    assertEquals("Chunk arrays (estimate)  Players 0  Columns 0  Sections 0", lines.get(0));
+    assertEquals("Unique containers 0  Saved 0 B (0%)", lines.get(2));
+    assertEquals("Private layers 0 B  Total array data 0 B", lines.get(3));
+  }
+
+  @Test
+  void chunkMemoryCountsSharedArraysByIdentityAndAddsPrivateLayersOnce() throws Exception {
+    var loops = new DefaultEventLoopGroup(3);
+    var players = new ArrayList<User>();
+    var registry = Blocks.forProtocol(Blocks.LATEST_PROTOCOL);
+    try {
+      for (var world : List.of(World.create(), World.create(), World.create(PalettedContainerPool.UNSHARED))) {
+        var blocks = PalettedContainer.direct(PalettedContainerType.BLOCK_STATES, 16, new int[4096]);
+        var data = new ChunkColumnData(List.of(new ChunkSectionData(0, blocks, null)));
+        world.stageChunkUpdate(0, 0, registry, data, true).run();
+        if (players.isEmpty()) {
+          world.stageBlockUpdates(List.of(new BlockUpdate(new BlockPosition(1, 2, 3), 1))).run();
+        }
+        world.bindToEventLoop(loops.next());
+        players.add(terrainUser(world, null));
+      }
+
+      var lines = chunkMemoryReport(players);
+      assertEquals("Chunk arrays (estimate)  Players 3  Columns 3  Sections 3", lines.get(0));
+      assertEquals("Container data 16 KiB  Without sharing 24 KiB", lines.get(1));
+      assertEquals("Unique containers 2  Saved 8 KiB (33.33%)", lines.get(2));
+      double[] sizes = numbersIn(lines.get(3));
+      assertEquals(2, sizes.length);
+      assertEquals(1.0, sizes[0], 0.13);
+      assertEquals(16 + sizes[0], sizes[1], 0.01);
+    } finally {
+      loops.shutdownGracefully(0, 5, TimeUnit.SECONDS).sync();
+    }
+  }
+
+  private List<String> chunkMemoryReport(List<User> players) throws InterruptedException {
+    var messages = new LinkedBlockingQueue<String>();
+    new MemoryReport(MessageRecipient.of(console(messages))).sendChunkMemory(players);
+    return readReportRows(messages);
+  }
+
+  private static List<String> readReportRows(LinkedBlockingQueue<String> messages) throws InterruptedException {
+    var lines = new ArrayList<String>();
+    for (int i = 0; i < 4; i++) {
+      String line = messages.poll(5, TimeUnit.SECONDS);
+      assertNotNull(line, lines.toString());
+      lines.add(ChatColor.stripColor(line));
+    }
+    return lines;
+  }
+
+  private static User terrainUser(World.Client world, MetadataBundle metadata) {
+    return (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
+      (proxy, method, args) -> switch (method.getName()) {
+        case "world" -> world;
+        case "meta" -> metadata;
+        default -> throw new AssertionError(method);
+      });
   }
 
   @Test
@@ -451,7 +560,7 @@ final class DiagnosticsStageTest {
     return event;
   }
 
-  private static ConsoleCommandSender console(List<String> messages) {
+  private static ConsoleCommandSender console(Collection<String> messages) {
     return (ConsoleCommandSender) Proxy.newProxyInstance(ConsoleCommandSender.class.getClassLoader(),
       new Class<?>[]{ConsoleCommandSender.class}, (proxy, method, args) -> {
         if (!method.getName().equals("sendMessage")) {

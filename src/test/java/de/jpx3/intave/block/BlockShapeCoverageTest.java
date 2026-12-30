@@ -15,9 +15,9 @@ import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
-import de.jpx3.intave.share.Direction.Axis;
 import de.jpx3.intave.share.RawVector3d;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
@@ -76,7 +76,7 @@ final class BlockShapeCoverageTest {
 		if (local.isEmpty()) {
 			return;
 		}
-		BlockShape placed = local.contextualized(POS);
+		BlockShape placed = local.toWorldSpace(POS);
 		// Only some blocks apply their model offset to their shapes.
 		Block block = state.block();
 		boolean shifted = block instanceof FlowerBlock || block instanceof BambooBlock || block instanceof BambooSaplingBlock

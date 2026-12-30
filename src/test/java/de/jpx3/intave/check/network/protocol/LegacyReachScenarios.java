@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.network.protocol;
 
-import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.combat.Hitbox;
 import de.jpx3.intave.check.combat.HitboxTestSupport;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
@@ -59,7 +59,7 @@ final class LegacyReachScenarios extends LegacyPacketScenarios {
   }
 
   @Override
-  BlockCache worldBlocks() {
+  BlockView worldBlocks() {
     return STONE_FLOOR;
   }
 

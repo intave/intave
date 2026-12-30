@@ -22,10 +22,11 @@ import java.util.List;
 
 import static de.jpx3.intave.block.LegacyBlockMappings.METADATA_COUNT;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_13;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_17;
 
 public final class BlockRegistry {
 	private final int protocol;
-	private final Block[] blocksByMaterial = new Block[Material.values().length];
+	private final Block[] blocksByMaterial = new Block[Material.blocks().size()];
 	private final int[] blockIds = new int[blocksByMaterial.length];
 	private final Block[] blocksById;
 	private final BlockState[] statesById;
@@ -116,13 +117,23 @@ public final class BlockRegistry {
 	}
 
 	public @Nullable Block get(@Nullable Material material) {
-		return material == null ? null : blocksByMaterial[material.ordinal()];
+		return material == null || !material.isBlock() ? null : blocksByMaterial[material.ordinal()];
+	}
+
+	/** From 1.13 to 1.16 the water level selected a material within the single cauldron block. */
+	public @Nullable Block blockForState(Material material) {
+		if (material == Material.WATER_CAULDRON && protocol >= VER_1_13 && protocol < VER_1_17) {
+			return get(Material.CAULDRON);
+		}
+		return get(material);
 	}
 
 	public @Nullable Block get(@Nullable String name) {
 		return get(Material.getMaterial(name));
 	}
 
+	/** @deprecated Use {@link #get(Material)} with the client material. */
+	@Deprecated
 	public @Nullable Block get(@Nullable org.bukkit.Material material) {
 		return material == null ? null : get(material.name());
 	}
@@ -133,7 +144,7 @@ public final class BlockRegistry {
 	}
 
 	public int blockId(Material material) {
-		int id = blockIds[material.ordinal()];
+		int id = material.isBlock() ? blockIds[material.ordinal()] : -1;
 		if (id < 0) {
 			throw new IllegalArgumentException("No unique block ID for " + material + " in protocol " + protocol);
 		}
@@ -173,7 +184,7 @@ public final class BlockRegistry {
 	public int stateId(BlockState state) {
 		Block block = state.block();
 		int material = block.material().ordinal();
-		if (blocksByMaterial[material] != block) {
+		if (get(block.material()) != block) {
 			throw new IllegalArgumentException("Unregistered block definition for " + block.material() + " in protocol " + protocol);
 		}
 		int index = state.indexInBlock();

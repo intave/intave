@@ -12,16 +12,15 @@
 package de.jpx3.intave.module.tracker.entity;
 
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.block.access.VolatileBlockAccess;
-import de.jpx3.intave.block.physics.MaterialMagic;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.player.attribute.AttributeModifier;
 import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.version.ProtocolVersions;
-import org.bukkit.Material;
 
 import java.util.List;
 import java.util.UUID;
@@ -50,8 +49,23 @@ public final class StriderEntity extends ItemSteeredEntity {
     }
     Position start = environment.verifiedLastPosition();
     Material below = user.meta().protocol().trailsAndTailsUpdate() ? environment.collideMaterial()
-      : VolatileBlockAccess.typeAccess(user, start.getX(), start.getY() - 0.2F, start.getZ());
-    return !MaterialMagic.isLava(below) && !MaterialMagic.isLava(VolatileBlockAccess.typeAccess(user, start));
+      : user.blocks().typeAt(start.getX(), start.getY() - 0.2F, start.getZ());
+    return below != Material.LAVA && user.blocks().typeAt(start) != Material.LAVA;
+  }
+
+  public static boolean aboveLavaSurface(double feet, int y) {
+    return feet > y + 0.5D - (double) 1.0E-5F;
+  }
+
+  public boolean floatOnLava(User user, Position position, Motion velocity) {
+    int y = position.getBlockY();
+    if (aboveLavaSurface(position.getY(), y)
+      && !user.blocks().fluidAt(position.getBlockX(), y + 1, position.getBlockZ()).isOfLava()) {
+      return true;
+    }
+    velocity.multiply(0.5D);
+    velocity.motionY += 0.05D;
+    return false;
   }
 
   public void rememberFluidContact(User user, SimulationEnvironment environment) {

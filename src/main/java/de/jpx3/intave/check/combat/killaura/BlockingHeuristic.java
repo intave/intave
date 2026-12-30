@@ -20,7 +20,6 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
-import org.bukkit.Material;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.packet.ListenerPriority.EARLY;
@@ -90,7 +89,7 @@ public final class BlockingHeuristic extends ClassicHeuristic<BlockingHeuristic.
     if (!meta.releasedItemAfterClientTick && !checkSwordToggle) return;
     ItemStack item = ((CarriedItem) packet).carriedItem();
     if (meta.releasedItemAfterClientTick) {
-      String name = item == null ? "null" : item.bukkitMaterial().map(Material::name).orElse(item.type().path());
+      String name = item == null ? "null" : item.material().name();
       flag(user, "violation.blocking", "item: " + name);
       user.nerf(AttackNerfStrategy.BLOCKING, Killaura.class, "block:multiple");
     }

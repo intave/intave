@@ -24,8 +24,9 @@ import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.world.section.Section;
+import de.jpx3.intave.world.ClientChunkState;
 import de.jpx3.intave.world.World;
+import de.jpx3.intave.world.section.Section;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -33,9 +34,9 @@ import java.util.function.Consumer;
 import java.util.function.IntUnaryOperator;
 import java.util.stream.IntStream;
 
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_17;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
 
 final class BlockCheck implements DebugOverlay {
   private static final int PARTICLE_REFRESH_TICKS = 5;
@@ -43,6 +44,7 @@ final class BlockCheck implements DebugOverlay {
   private final ShapeLayer outlines = new ShapeLayer(Material.CYAN_CONCRETE, 1f / 96);
   private final BlockRegistry registry;
   private final BlockPosition anchor;
+  private final long epoch;
   private final Position labelPosition;
   private InspectionLabel label;
   private Set<Position> particleCorners;
@@ -56,6 +58,7 @@ final class BlockCheck implements DebugOverlay {
 
   BlockCheck(User user, int startId, int interval) {
     registry = Blocks.forProtocol(user.protocolVersion());
+    epoch = user.world().epoch();
     nextStateId = startId;
     this.interval = interval;
     variantInterval = Math.max(1, interval / 5);
@@ -71,13 +74,23 @@ final class BlockCheck implements DebugOverlay {
   }
 
   void clear(User user) {
-    DebugBoxRenderer.sendPreviewBlock(user, anchor, registry.defaultStateId(Material.AIR));
+    if (user.world().epoch() == epoch) {
+      int id = user.world().confirmedBlockStateIdAt(anchor.getX(), anchor.getY(), anchor.getZ());
+      if (id >= 0) {
+        DebugBoxRenderer.sendPreviewBlock(user, anchor, id);
+      } else if (user.world().chunkLoadState(anchor.getX() >> 4, anchor.getZ() >> 4) == ClientChunkState.UNLOADED) {
+        DebugBoxRenderer.sendPreviewBlock(user, anchor, registry.defaultStateId(Material.AIR));
+      }
+    }
     if (readout != null && user.protocolVersion() >= VER_1_8) {
       ActionBar.sendActionBar(user, "");
     }
   }
 
   boolean tick(User user, IntUnaryOperator allocate, Consumer<int[]> destroy) {
+    if (user.world().epoch() != epoch) {
+      return false;
+    }
     if (ticksRemaining > 0) {
       ticksRemaining--;
       if (particleCorners != null) {
@@ -148,7 +161,7 @@ final class BlockCheck implements DebugOverlay {
   }
 
   private Set<BoundingBox> boxes(BlockShape shape) {
-    return new LinkedHashSet<>(shape.contextualized(anchor).elementaryBoxes());
+    return new LinkedHashSet<>(shape.toWorldSpace(anchor).elementaryBoxes());
   }
 
   @Override
@@ -172,17 +185,12 @@ final class BlockCheck implements DebugOverlay {
     }
 
     @Override
-    public BlockState stateAt(int x, int y, int z) {
+    public BlockState knownStateAt(int x, int y, int z) {
       return x == anchor.getX() && y == anchor.getY() && z == anchor.getZ() ? state : air;
     }
 
     @Override
     public Section sectionAt(int x, int y, int z) {
-      throw new UnsupportedOperationException("The block preview has no chunk sections");
-    }
-
-    @Override
-    public void setSectionAt(int x, int y, int z, Section section) {
       throw new UnsupportedOperationException("The block preview has no chunk sections");
     }
   }

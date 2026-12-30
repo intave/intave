@@ -11,9 +11,9 @@
 
 package de.jpx3.intave.module.debug;
 
-import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.BlockProperties;
 import de.jpx3.intave.block.fluid.Fluid;
-import de.jpx3.intave.block.physics.BlockProperties;
+import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.share.*;
 
 import java.util.Locale;
@@ -31,10 +31,10 @@ final class BlockInspectionText extends InspectionText {
     line(null, "#" + stateId + "  " + state, "white");
   }
 
-  BlockInspectionText(int protocol, BlockCacheEntry state, MovingObjectPosition hit, Position eyes) {
+  BlockInspectionText(int protocol, BlockState state, MovingObjectPosition hit, Position eyes) {
     super(protocol);
     outlineLabel = "Selection";
-    String material = state.type().name().toLowerCase(Locale.ROOT).replace('_', ' ');
+    String material = state.material().name().toLowerCase(Locale.ROOT).replace('_', ' ');
     line(null, Character.toUpperCase(material.charAt(0)) + material.substring(1), "white");
     BlockPosition pos = hit.getBlockPos();
     Direction face = hit.sideHit;
@@ -69,17 +69,25 @@ final class BlockInspectionText extends InspectionText {
 
   void fluid(Fluid fluid, boolean details) {
     if (fluid.isDry()) {
-      if (details) line("item/bucket", "Dry", "gray");
+      if (details) {
+        line("item/bucket", "Dry", "gray");
+      }
       return;
     }
     String text = fluid.isOfWater() ? "Water" : "Lava";
-    if (fluid.isSource()) text += " source";
-    if (fluid.falling()) text += " (falling)";
-    if (details) text += "   Level " + fluid.level() + "   Height " + formatDouble(fluid.height(), 2);
+    if (fluid.isSource()) {
+      text += " source";
+    }
+    if (fluid.falling()) {
+      text += " (falling)";
+    }
+    if (details) {
+      text += "   Level " + fluid.level() + "   Height " + formatDouble(fluid.height(), 2);
+    }
     line(fluid.isOfWater() ? "item/water_bucket" : "item/lava_bucket", text, "white");
   }
 
-  void details(BlockCacheEntry state, MovingObjectPosition hit) {
+  void details(BlockState state, MovingObjectPosition hit) {
     if (protocol >= VER_1_19_4) {
       BlockPosition pos = hit.getBlockPos();
       RawVector3d point = hit.hitVec;
@@ -87,24 +95,38 @@ final class BlockInspectionText extends InspectionText {
         + formatDouble(point.y() - pos.y(), 2) + ", " + formatDouble(point.z() - pos.z(), 2), "white");
     }
     StringJoiner properties = new StringJoiner(", ");
-    state.properties().forEach((key, value) -> properties.add(key + "=" + value));
-    line(null, "State variant " + state.variantIndex() + (properties.length() == 0 ? "" : "   " + properties), "gray");
+    state.namedProperties().forEach((key, value) -> properties.add(key + "=" + value));
+    line(null, "State index " + state.indexInBlock() + (properties.length() == 0 ? "" : "   " + properties), "gray");
 
-    BlockProperties.Property physics = BlockProperties.of(state.type());
+    BlockProperties physics = state.block().properties(protocol);
     line("item/iron_boots", "Speed ×" + physics.speedFactor() + "   Jump ×" + physics.jumpFactor(), "white");
-    line("block/ice", "Slip " + physics.slipperiness() + "   Bounce " + physics.bounceRestitution(), "white");
+    line("block/ice", "Slip " + physics.friction() + "   Bounce " + physics.bounceRestitution(), "white");
     StringJoiner traits = new StringJoiner(", ");
-    if (physics.climbable()) traits.add(physics.climbableSneakLimit() ? "Climbable (sneak limit)" : "Climbable");
-    if (physics.soulSpeedAffected()) traits.add("Soul Speed");
-    if (physics.suffocates()) traits.add("Suffocates");
-    if (traits.length() > 0) line(null, traits.toString(), "gray");
+    if (physics.climbable()) {
+      traits.add(physics.climbableSneakLimit() ? "Climbable (sneak limit)" : "Climbable");
+    }
+    if (physics.soulSpeedAffected()) {
+      traits.add("Soul Speed");
+    }
+    if (physics.suffocates()) {
+      traits.add("Suffocates");
+    }
+    if (traits.length() > 0) {
+      line(null, traits.toString(), "gray");
+    }
   }
 
-  void cache(boolean prediction, boolean override, boolean details) {
-    if (!details && !prediction && !override) return;
+  void terrain(boolean prediction, boolean override, boolean details) {
+    if (!details && !prediction && !override) {
+      return;
+    }
     StringJoiner status = new StringJoiner(" + ");
-    if (prediction) status.add("client prediction");
-    if (override) status.add("override");
-    line(null, "Cache   " + (status.length() == 0 ? "resolved" : status), prediction || override ? "yellow" : "gray");
+    if (prediction) {
+      status.add("client prediction");
+    }
+    if (override) {
+      status.add("override");
+    }
+    line(null, "Terrain   " + (status.length() == 0 ? "confirmed" : status), prediction || override ? "yellow" : "gray");
   }
 }

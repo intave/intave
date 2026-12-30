@@ -11,6 +11,8 @@
 
 package de.jpx3.intave.block.physics;
 
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Motion;
@@ -27,7 +29,6 @@ import static de.jpx3.intave.version.ProtocolVersions.VER_26_1_1;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class HoneyPhysicsTest {
-  private static final HoneyPhysics HONEY_PHYSICS = new HoneyPhysics();
   private static final BlockPosition HONEY_POSITION = new BlockPosition(0, 84, -11);
   private static final Position FROM = new Position(1.282445, 84.288475, -9.7625);
 
@@ -39,7 +40,7 @@ final class HoneyPhysicsTest {
   @Test
   void modernClientTestsThePreGravityVerticalMotion() {
     User user = userWithProtocol(VER_26_1_1);
-    MockSimulationEnvironment environment = sideContactEnvironment();
+    MockSimulationEnvironment environment = sideContactEnvironment(user);
     environment.addFallDistance(4.0D);
     double motionYBeforeGravity = -0.08D;
 
@@ -55,7 +56,7 @@ final class HoneyPhysicsTest {
   @Test
   void modernClientStoresThePostGravitySlideMotion() {
     User user = userWithProtocol(VER_26_1_1);
-    MockSimulationEnvironment environment = sideContactEnvironment();
+    MockSimulationEnvironment environment = sideContactEnvironment(user);
     environment.addFallDistance(4.0D);
     double motionX = 0.000165D;
     double motionZ = -0.025D;
@@ -75,7 +76,7 @@ final class HoneyPhysicsTest {
   @Test
   void modernClientScalesHorizontalMotionUsingThePreGravityVerticalMotion() {
     User user = userWithProtocol(VER_26_1_1);
-    MockSimulationEnvironment environment = sideContactEnvironment();
+    MockSimulationEnvironment environment = sideContactEnvironment(user);
     double motionYBeforeGravity = -0.2D;
     double horizontalReductionFactor = -0.05D / motionYBeforeGravity;
 
@@ -93,7 +94,7 @@ final class HoneyPhysicsTest {
   @Test
   void legacyClientKeepsTheDirectSlideMotion() {
     User user = userWithProtocol(VER_1_21);
-    MockSimulationEnvironment environment = sideContactEnvironment();
+    MockSimulationEnvironment environment = sideContactEnvironment(user);
 
     Motion result = collide(user, environment, new Motion(0.3D, -0.1D, -0.4D));
 
@@ -108,13 +109,14 @@ final class HoneyPhysicsTest {
     MockSimulationEnvironment environment,
     Motion motion
   ) {
-    return HONEY_PHYSICS.entityInside(
-      user, environment, HONEY_POSITION, FROM, motion, true
+    var state = Blocks.get(Material.HONEY_BLOCK).defaultBlockState();
+    return state.block().entityInside(
+      state, user.world(), HONEY_POSITION, environment, FROM, motion, true
     );
   }
 
-  private static MockSimulationEnvironment sideContactEnvironment() {
-    MockSimulationEnvironment environment = new MockSimulationEnvironment();
+  private static MockSimulationEnvironment sideContactEnvironment(User user) {
+    MockSimulationEnvironment environment = new MockSimulationEnvironment(user);
     environment.setPosition(FROM.getX(), FROM.getY(), FROM.getZ());
     environment.setOnGround(false);
     return environment;

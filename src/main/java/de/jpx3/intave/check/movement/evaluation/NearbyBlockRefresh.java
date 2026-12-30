@@ -11,65 +11,30 @@
 
 package de.jpx3.intave.check.movement.evaluation;
 
-import de.jpx3.intave.block.access.VolatileBlockAccess;
-import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.share.Position;
-import de.jpx3.intave.version.MinecraftVersions;
-import org.bukkit.Location;
-import org.bukkit.World;
-import org.bukkit.block.Block;
-import org.bukkit.entity.Player;
+import de.jpx3.intave.user.User;
 
-import java.lang.reflect.Method;
 import java.util.List;
 
 public final class NearbyBlockRefresh implements Runnable {
-  private final Player player;
+  private final User user;
   private final List<Position> positions;
+  private final long epoch;
 
-  public NearbyBlockRefresh(Player player, List<Position> positions) {
-    this.player = player;
+  public NearbyBlockRefresh(User user, List<Position> positions) {
+    this.user = user;
     this.positions = positions;
+    this.epoch = user.world().epoch();
   }
 
   @Override
   public void run() {
-    if (!player.isOnline()) return;
-    World world = player.getWorld();
-    for (Position position : positions) {
-      Location location = position.toLocation(world);
-      if (!Synchronizer.isOwnedByCurrentRegion(location) ||
-        !VolatileBlockAccess.isInLoadedChunk(world, location.getBlockX(), location.getBlockZ())) {
-        continue;
-      }
-      sendBlockChange(location, VolatileBlockAccess.blockAccess(location));
-    }
-  }
-
-  private void sendBlockChange(Location location, Block block) {
-    if (MinecraftVersions.VER1_13_0.below()) {
-      player.sendBlockChange(location, block.getType(), block.getData());
-      return;
-    }
-    try {
-      Modern.SEND_BLOCK_CHANGE.invoke(player, location, Modern.GET_BLOCK_DATA.invoke(block));
-    } catch (ReflectiveOperationException exception) {
-      throw new IllegalStateException("Unable to refresh the block at " + location, exception);
-    }
-  }
-
-  // The compile-time Bukkit interfaces predate BlockData. Resolve the 1.13+ overload once.
-  private static final class Modern {
-    private static final Method GET_BLOCK_DATA;
-    private static final Method SEND_BLOCK_CHANGE;
-
-    static {
-      try {
-        GET_BLOCK_DATA = Block.class.getMethod("getBlockData");
-        SEND_BLOCK_CHANGE = Player.class.getMethod("sendBlockChange", Location.class, GET_BLOCK_DATA.getReturnType());
-      } catch (NoSuchMethodException exception) {
-        throw new ExceptionInInitializerError(exception);
-      }
+    if (user.player().isOnline()) {
+      user.world().runOnEventLoopIfEpochMatches(epoch, () -> {
+        for (Position position : positions) {
+          user.sendBlockUpdate(position.toBlockPosition());
+        }
+      });
     }
   }
 }

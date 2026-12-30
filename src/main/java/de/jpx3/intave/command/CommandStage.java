@@ -72,11 +72,11 @@ public abstract class CommandStage {
     CommandExecutor link = findLink(command[0]);
     if (link == null) {
       LevenshteinPicker.SearchResult nearest = levenshteinSubCommandPick(sender, command[0]);
-      if (nearest.result() == LevenshteinPicker.Result.NONE) {
+      if (nearest.result() == MatchConfidence.NONE) {
         showAllCommands(sender);
         return;
       }
-      if (nearest.result() == LevenshteinPicker.Result.INCONCLUSIVE) {
+      if (nearest.result() == MatchConfidence.INCONCLUSIVE) {
         showInconclusiveCommandSelection(sender, nearest.matches().stream().map(this::findLink).collect(Collectors.toList()));
         return;
       }

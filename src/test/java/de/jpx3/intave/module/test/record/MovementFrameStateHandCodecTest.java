@@ -11,12 +11,12 @@
 
 package de.jpx3.intave.module.test.record;
 
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.share.PlayerHand;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
-import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 
 import java.util.Collections;

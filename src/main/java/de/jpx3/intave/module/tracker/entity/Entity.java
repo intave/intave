@@ -254,7 +254,7 @@ public class Entity {
       metadataSnapshot = null;
       metadataDescription = null;
     });
-    refreshDimensions(HitboxChange.Cause.METADATA_DIMENSIONS, before);
+    refreshDimensions(HitboxChangeCause.METADATA_DIMENSIONS, before);
   }
 
   /** Latest outbound value of each metadata index for this particular viewer and spawn. */
@@ -292,7 +292,7 @@ public class Entity {
   void updateScale(int protocol, double scale) {
     BoundingBox before = currentBoxIfObserving();
     dimensions(protocol).setScale(scale);
-    refreshDimensions(HitboxChange.Cause.SCALE_ATTRIBUTE, before);
+    refreshDimensions(HitboxChangeCause.SCALE_ATTRIBUTE, before);
   }
 
   /** A click can still refer to the larger box until the client acknowledges a shrink. */
@@ -312,10 +312,10 @@ public class Entity {
     if (!isPlayer || !hasTypeData()) return;
     BoundingBox before = currentBoxIfObserving();
     dimensions(protocol).setLegacySleeping(sleeping);
-    refreshDimensions(HitboxChange.Cause.LEGACY_SLEEP, before);
+    refreshDimensions(HitboxChangeCause.LEGACY_SLEEP, before);
   }
 
-  private void refreshDimensions(HitboxChange.Cause cause, BoundingBox before) {
+  private void refreshDimensions(HitboxChangeCause cause, BoundingBox before) {
     if (typeData == null || !dimensions.needsRefresh()) return;
     HitboxSize size = dimensions.compute();
     if (size.width() != typeData.size().width() || size.height() != typeData.size().height()) {
@@ -337,7 +337,7 @@ public class Entity {
     BoundingBox before = currentBoxIfObserving();
     applyTypeData(typeData);
     if (typeData != null) {
-      emitHitboxChange(HitboxChange.Cause.TYPE_CHANGE, null, before);
+      emitHitboxChange(HitboxChangeCause.TYPE_CHANGE, null, before);
     }
   }
 
@@ -361,7 +361,7 @@ public class Entity {
     return hitboxChangeObserver == null || !hasTypeData() ? null : boundingBox();
   }
 
-  private void emitHitboxChange(HitboxChange.Cause cause, String detail, BoundingBox before) {
+  private void emitHitboxChange(HitboxChangeCause cause, String detail, BoundingBox before) {
     if (hitboxChangeObserver == null || !hasTypeData()) return;
     BoundingBox after = boundingBox();
     if (before == null || !after.equals(before)) {
@@ -372,10 +372,10 @@ public class Entity {
   public static final class HitboxChange {
     private final BoundingBox previousBox;
     private final BoundingBox newBox;
-    private final Cause cause;
+    private final HitboxChangeCause cause;
     private final String detail;
 
-    public HitboxChange(BoundingBox previousBox, BoundingBox newBox, Cause cause, String detail) {
+    public HitboxChange(BoundingBox previousBox, BoundingBox newBox, HitboxChangeCause cause, String detail) {
       this.previousBox = previousBox;
       this.newBox = Objects.requireNonNull(newBox, "newBox");
       this.cause = Objects.requireNonNull(cause, "cause");
@@ -390,7 +390,7 @@ public class Entity {
       return newBox;
     }
 
-    public Cause cause() {
+    public HitboxChangeCause cause() {
       return cause;
     }
 
@@ -398,29 +398,6 @@ public class Entity {
       return detail;
     }
 
-    public enum Cause {
-      LERP("Lerp (client tick)"),
-      SNAP_RECONCILE("Snap reconcile (client tick)"),
-      CLIENT_TICK_DIMENSIONS("Dimensions (client tick)"),
-      RELATIVE_MOVE("Relative move"),
-      TELEPORT("Teleport"),
-      POSITION_SYNC("Position sync"),
-      METADATA_DIMENSIONS("Metadata resize"),
-      SCALE_ATTRIBUTE("Scale attribute"),
-      LEGACY_SLEEP("Legacy sleep"),
-      SPAWN("Spawn"),
-      TYPE_CHANGE("Type change");
-
-      private final String label;
-
-      Cause(String label) {
-        this.label = label;
-      }
-
-      public String label() {
-        return label;
-      }
-    }
   }
 
   public static class EntityPositionContext implements Cloneable {
@@ -464,7 +441,7 @@ public class Entity {
     if (dimensions != null) {
       BoundingBox before = currentBoxIfObserving();
       dimensions.tick();
-      refreshDimensions(HitboxChange.Cause.CLIENT_TICK_DIMENSIONS, before);
+      refreshDimensions(HitboxChangeCause.CLIENT_TICK_DIMENSIONS, before);
     }
     this.onEntityUpdate();
     this.onLivingUpdate(tickSpeed);
@@ -528,7 +505,7 @@ public class Entity {
         setShiftedPositionY(sample.getY());
         pushDebug("LERP", -1, sample.getX(), sample.getY(), sample.getZ());
         String detail = !interpolation.active() ? "final" : formatDouble(interpolation.remaining(), 1) + "t left";
-        emitHitboxChange(reconciledSnap ? HitboxChange.Cause.SNAP_RECONCILE : HitboxChange.Cause.LERP, detail, before);
+        emitHitboxChange(reconciledSnap ? HitboxChangeCause.SNAP_RECONCILE : HitboxChangeCause.LERP, detail, before);
       }
       return;
     }
@@ -547,7 +524,7 @@ public class Entity {
       --position.newPosRotationIncrements;
       pushDebug("LERP", position.newPosRotationIncrements, newPosX, newPosY, newPosZ);
       String detail = position.newPosRotationIncrements == 0 ? "final" : position.newPosRotationIncrements + " left";
-      emitHitboxChange(HitboxChange.Cause.LERP, detail, before);
+      emitHitboxChange(HitboxChangeCause.LERP, detail, before);
     }
   }
 
@@ -618,7 +595,7 @@ public class Entity {
     hitboxChangeObserver = null;
     try {
       dimensions(protocol);
-      refreshDimensions(HitboxChange.Cause.METADATA_DIMENSIONS, null);
+      refreshDimensions(HitboxChangeCause.METADATA_DIMENSIONS, null);
       blockAlignedShulker = protocol >= ProtocolVersions.VER_26_3 && "Shulker".equals(entityName());
       if (protocol >= ProtocolVersions.VER_26_3 && typeData.isLivingEntity() && !blockAlignedShulker) {
         int updateInterval = isPlayer || "Allay".equals(entityName()) || "Mannequin".equals(entityName()) ? 2 : 3;
@@ -637,7 +614,7 @@ public class Entity {
     } finally {
       hitboxChangeObserver = observer;
     }
-    emitHitboxChange(HitboxChange.Cause.SPAWN, null, null);
+    emitHitboxChange(HitboxChangeCause.SPAWN, null, null);
   }
 
   void setSpawnRotation(Rotation rotation) {
@@ -753,7 +730,7 @@ public class Entity {
         if (hasPosition) {
           BoundingBox before = currentBoxIfObserving();
           setShulkerPosition(end);
-          emitHitboxChange(HitboxChange.Cause.RELATIVE_MOVE, "shulker", before);
+          emitHitboxChange(HitboxChangeCause.RELATIVE_MOVE, "shulker", before);
         }
       } else {
         Position destination = end;
@@ -776,7 +753,7 @@ public class Entity {
         if (angles != null) {
           setRotationTarget(angles);
         }
-        emitHitboxChange(HitboxChange.Cause.RELATIVE_MOVE, null, before);
+        emitHitboxChange(HitboxChangeCause.RELATIVE_MOVE, null, before);
       }
     };
   }
@@ -838,7 +815,7 @@ public class Entity {
           }
           BoundingBox before = currentBoxIfObserving();
           setShulkerPosition(teleport ? update.apply(position.toPosition()) : sent);
-          emitHitboxChange(teleport ? HitboxChange.Cause.TELEPORT : HitboxChange.Cause.POSITION_SYNC, "shulker", before);
+          emitHitboxChange(teleport ? HitboxChangeCause.TELEPORT : HitboxChangeCause.POSITION_SYNC, "shulker", before);
         } else {
           boolean useTarget = teleport && this instanceof MountEntity && MountInterpolation.supported(protocol);
           Position end = useTarget ? update.apply(linearTarget()) : sent;
@@ -865,7 +842,7 @@ public class Entity {
         setMovementEndpoint(end);
         setPosition(end.getX(), end.getY(), end.getZ());
         setShiftedPositionY(end.getY());
-        emitHitboxChange(teleport ? HitboxChange.Cause.TELEPORT : HitboxChange.Cause.POSITION_SYNC, "snap", before);
+        emitHitboxChange(teleport ? HitboxChangeCause.TELEPORT : HitboxChangeCause.POSITION_SYNC, "snap", before);
       } else {
         enqueueMovement(current, path == null ? EntityPositionPath.linear(end) : path, angles);
       }
@@ -895,7 +872,7 @@ public class Entity {
       }
       pushDebug("TP(Set lerp target)", -1, newPosX, newPosY, newPosZ);
     }
-    emitHitboxChange(HitboxChange.Cause.TELEPORT, immediateTeleport ? "snap" : null, before);
+    emitHitboxChange(HitboxChangeCause.TELEPORT, immediateTeleport ? "snap" : null, before);
     double alternativeNewPosY = protocol < ProtocolVersions.VER_1_9 ? newPosY + 0.015625 : newPosY;
     if (Math.abs(position.posX - newPosX) < 0.03125d &&
       Math.abs(alternativePosition.posY - alternativeNewPosY) < 0.015625d &&
@@ -925,7 +902,7 @@ public class Entity {
       setPositionAndRotationEntityLiving(newPosX, newPosY, newPosZ, 3);
       pushDebug("TP(Set lerp target)", -1, newPosX, newPosY, newPosZ);
     }
-    emitHitboxChange(HitboxChange.Cause.POSITION_SYNC, instantTeleport ? "snap" : null, before);
+    emitHitboxChange(HitboxChangeCause.POSITION_SYNC, instantTeleport ? "snap" : null, before);
   }
 
   private double squaredDistanceTo(double newX, double newY, double newZ) {

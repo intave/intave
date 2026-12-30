@@ -11,10 +11,12 @@
 
 package de.jpx3.intave.check.movement.misc;
 
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.cache.BlockCaches;
+import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.shape.BlockShape;
-import de.jpx3.intave.block.shape.ShapeResolverPipeline;
+import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
@@ -27,7 +29,6 @@ import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
@@ -53,30 +54,31 @@ final class LegacyStepTest {
       case "getLocation" -> start.clone();
       default -> null;
     });
-    BlockCache cache = BlockCaches.cacheForPlayerWithResolver(player, new ShapeResolverPipeline() {
+    BlockView cache = new BlockView() {
+      private boolean solid(int x, int y, int z) {
+        return x >= 0 && x <= 1 && z == 0 && (y == 63 || x == 1 && (y == 64 || ceiling && y == 66));
+      }
+
       @Override
-      public BlockShape collisionShapeOf(World world, User user, Material type, int variant, int x, int y, int z) {
+      public BlockState stateAt(int x, int y, int z) {
+        return solid(x, y, z) ? Blocks.get(Material.STONE).defaultBlockState() : Blocks.AIR.defaultBlockState();
+      }
+
+      @Override
+      public BlockShape collisionShapeAt(int x, int y, int z) {
+        if (!solid(x, y, z)) {
+          return BlockShapes.emptyShape();
+        }
         double bottom = y == 66 ? 0.125D : 0;
         double top = y == 64 ? height : 1;
         return BoundingBox.fromBounds(x, y + bottom, z, x + 1, y + top, z + 1);
       }
-
-      @Override
-      public BlockShape outlineShapeOf(World world, User user, Material type, int variant, int x, int y, int z) {
-        return collisionShapeOf(world, user, type, variant, x, y, z);
-      }
-    });
+    };
     User user = UserFactory.createTestUserFor(player, (u, key) -> switch (key) {
-      case "blockCache" -> cache;
+      case "blocks" -> cache;
       case "protocolVersion" -> protocol;
       default -> null;
     });
-    for (int x = 0; x <= 1; x++) {
-      for (int y = 62; y <= 67; y++) {
-        boolean solid = y == 63 || x == 1 && (y == 64 || ceiling && y == 66);
-        cache.override(world, x, y, 0, solid ? Material.STONE : Material.AIR, 0, "legacy step");
-      }
-    }
     MockSimulationEnvironment environment = new MockSimulationEnvironment(user);
     environment.setBoundingBox(BoundingBox.fromBounds(0.325, 64, 0.2, 0.925, 65.8, 0.8));
     environment.setStepHeight(Simulators.PLAYER.stepHeight(user));

@@ -1,13 +1,21 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.klass;
 
 import ac.intave.access.IntaveInternalException;
 import de.jpx3.intave.klass.locate.Locate;
-import de.jpx3.intave.library.asm.Type;
 import org.bukkit.Bukkit;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import java.util.Arrays;
 
 public final class Lookup {
   private static final String VERSION;
@@ -27,31 +35,6 @@ public final class Lookup {
   }
 
   private static final String CRAFT_BUKKIT_PREFIX = "org.bukkit.craftbukkit." + VERSION;
-
-  public static Method serverMethod(String classKey, String name, Class<?> returnType) {
-    return serverMethod(classKey, name, new Class[0], returnType);
-  }
-
-  public static Method serverMethod(String classKey, String name, Class<?>[] arguments) {
-    return serverMethod(classKey, name, arguments, Void.TYPE);
-  }
-
-  public static Method serverMethod(String classKey, String name, Class<?>[] arguments, Class<?> returnType) {
-    Type[] argumentTypes = Arrays.stream(arguments).map(Type::getType).toArray(Type[]::new);
-    return serverMethod(classKey, name + Type.getMethodDescriptor(Type.getType(returnType), argumentTypes));
-  }
-
-  public static Method serverMethod(String classKey, String name, Type[] arguments) {
-    return serverMethod(classKey, name + Type.getMethodDescriptor(Type.VOID_TYPE, arguments));
-  }
-
-  public static Method serverMethod(String classKey, String name, Type[] arguments, Type returnType) {
-    return serverMethod(classKey, name + Type.getMethodDescriptor(returnType, arguments));
-  }
-
-  public static Method serverMethod(String classKey, String methodKey) {
-    return Locate.methodByKey(classKey, methodKey);
-  }
 
   public static Field serverField(String serverClassName, String fieldName) {
     return Locate.fieldByKey(serverClassName, fieldName);
@@ -76,14 +59,6 @@ public final class Lookup {
 
   private static String appendCraftBukkitPrefixToClass(String className) {
     return failedToGetVersion ? "org.bukkit.craftbukkit." + className : CRAFT_BUKKIT_PREFIX + "." + className;
-  }
-
-  public static Field declaredFieldIn(Class<?> clazz, String name) {
-    try {
-      return clazz.getDeclaredField(name);
-    } catch (NoSuchFieldException exception) {
-      throw new IntaveInternalException(exception);
-    }
   }
 
   public static String version() {

@@ -50,7 +50,14 @@ public final class MergingSimulationCollector {
 	}
 
 	public List<Simulation> flyingSimulations() {
-		return possibleFlyingSimulations == null ? Collections.emptyList() : new ArrayList<>(possibleFlyingSimulations);
+		if (possibleFlyingSimulations == null) {
+			return Collections.emptyList();
+		}
+		// The next tick has a work limit. Expand the closest unreported positions first,
+		// using the same distance as the retention limit instead of hash iteration order.
+		List<Simulation> retained = new ArrayList<>(possibleFlyingSimulations);
+		retained.sort(Comparator.comparingDouble(simulation -> simulation.positionDifference(lastReportedPosition)));
+		return retained;
 	}
 
 	private MergingSimulationCollector mergedWith(MergingSimulationCollector other) {

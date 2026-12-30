@@ -22,7 +22,7 @@ import de.jpx3.intave.share.WallSide;
 import org.junit.jupiter.api.Test;
 
 import static de.jpx3.intave.block.state.property.BlockStateProperties.*;
-import static de.jpx3.intave.share.Direction.Axis.*;
+import static de.jpx3.intave.share.Axis.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class BlockVersionShapesTest {
@@ -112,8 +112,8 @@ final class BlockVersionShapesTest {
 			world.set(POS.east(), center);
 			BlockShape outline = center.outlineShape(world.user, world, POS);
 			assertSame(outline, center.outlineShape(world.user, world, POS));
-			assertEquals(POS.getZ(), outline.contextualized(POS).min(Z_AXIS));
-			assertEquals(POS.getX() + 1, outline.contextualized(POS).max(X_AXIS));
+			assertEquals(POS.getZ(), outline.toWorldSpace(POS).min(Z_AXIS));
+			assertEquals(POS.getX() + 1, outline.toWorldSpace(POS).max(X_AXIS));
 			assertTrue(outline.strictlyInside(0.9, 0.5, 0.1));
 			assertFalse(center.collisionShape(world.user, world, POS).strictlyInside(0.9, 0.5, 0.1));
 		}

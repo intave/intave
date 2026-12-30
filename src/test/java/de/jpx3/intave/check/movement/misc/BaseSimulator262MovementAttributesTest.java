@@ -11,10 +11,11 @@
 
 package de.jpx3.intave.check.movement.misc;
 
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
-import de.jpx3.intave.block.physics.BlockPhysics;
-import de.jpx3.intave.block.physics.BlockProperties;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.MovementCharacteristics;
 import de.jpx3.intave.check.movement.simulator.Simulators;
@@ -32,7 +33,6 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
@@ -56,13 +56,11 @@ final class BaseSimulator262MovementAttributesTest {
   @BeforeEach
   void setUp() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
-    BlockPhysics.setup(MinecraftVersions.VER26_2);
   }
 
   @AfterEach
   void tearDown() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
-    BlockPhysics.setup(MinecraftVersions.VER1_21_4);
   }
 
   @Test
@@ -105,9 +103,9 @@ final class BaseSimulator262MovementAttributesTest {
       .findFirst()
       .orElseThrow(AssertionError::new);
 
-    assertEquals(1.0F, BlockProperties.of(Material.SLIME_BLOCK).bounceRestitution());
-    assertEquals(0.75F, BlockProperties.of(bed).bounceRestitution());
-    assertEquals(0.0F, BlockProperties.of(Material.STONE).bounceRestitution());
+    assertEquals(1.0F, Material.SLIME_BLOCK.properties(VER_26_3).bounceRestitution());
+    assertEquals(0.75F, bed.properties(VER_26_3).bounceRestitution());
+    assertEquals(0.0F, Material.STONE.properties(VER_26_3).bounceRestitution());
   }
 
   @Test
@@ -282,6 +280,21 @@ final class BaseSimulator262MovementAttributesTest {
   }
 
   @Test
+  void honeyStopsTheEntityBounceEvenWithPositiveBounciness() {
+    for (int protocol : new int[]{VER_26_2, VER_26_3}) {
+      TestContext context = context(protocol, materialPlane(Material.HONEY_BLOCK));
+      context.user.meta().abilities().modifyBaseValue(AttributeType.BOUNCINESS, 1.0D);
+      Motion input = new Motion(0.0D, -0.5D, 0.0D);
+      Motion clipped = Motion.newEmpty();
+      SimulationResult collision = collisionResult(input, clipped, true, false, true, false, false);
+
+      Motion actual = simulateAfterTick(context, clipped, collision, false, Material.HONEY_BLOCK);
+
+      assertEquals(-context.environment.gravity() * 0.98F, actual.motionY, EPSILON);
+    }
+  }
+
+  @Test
   void bouncingAtExactlyGravityStopsIn263While262KeepsItsBoundary() {
     for (int protocol : new int[]{VER_26_2, VER_26_3}) {
       for (double speed : new double[]{Math.nextDown(0.08D), 0.08D, Math.nextUp(0.08D)}) {
@@ -328,8 +341,8 @@ final class BaseSimulator262MovementAttributesTest {
 
   @Test
   void shelfMushroomsBounceAndStrawBedsDoNot() {
-    assertEquals(0.75F, BlockProperties.of(Material.valueOf("SHELF_MUSHROOM")).bounceRestitution());
-    assertEquals(0.0F, BlockProperties.of(Material.valueOf("STRAW_BED")).bounceRestitution());
+    assertEquals(0.75F, Material.valueOf("SHELF_MUSHROOM").properties(VER_26_3).bounceRestitution());
+    assertEquals(0.0F, Material.valueOf("STRAW_BED").properties(VER_26_3).bounceRestitution());
     TestContext context = context(VER_26_3, materialPlane(Material.valueOf("SHELF_MUSHROOM")));
     Motion input = new Motion(0.0D, -0.5D, 0.0D);
     Motion clipped = Motion.newEmpty();
@@ -338,13 +351,15 @@ final class BaseSimulator262MovementAttributesTest {
     assertEquals((0.5D * 0.75F - context.environment.gravity()) * 0.98F, actual.motionY, EPSILON);
   }
 
-  private static BlockCache materialPlane(Material material) {
-    BlockCache plane = MockFullBlockStaticPlane.createWithHorizontalPlaneAt(49);
-    return (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(), new Class<?>[]{BlockCache.class}, (proxy, method, args) -> {
+  private static BlockView materialPlane(Material material) {
+    BlockView plane = MockFullBlockStaticPlane.createWithHorizontalPlaneAt(49);
+    return (BlockView) Proxy.newProxyInstance(BlockView.class.getClassLoader(), new Class<?>[]{BlockView.class}, (proxy, method, args) -> {
       Object value = method.invoke(plane, args);
-      if (value == Material.STONE) return material;
-      if (value instanceof BlockCacheEntry state && state.type() == Material.STONE) {
-        return new BlockCacheEntry(state.outlineShape(), state.collisionShape(), material, state.variantIndex());
+      if (value == Material.STONE) {
+        return material;
+      }
+      if (value instanceof BlockState state && state.material() == Material.STONE) {
+        return Blocks.get(material).defaultBlockState();
       }
       return value;
     });
@@ -404,7 +419,7 @@ final class BaseSimulator262MovementAttributesTest {
     );
   }
 
-  private static TestContext context(int protocolVersion, BlockCache blockCache) {
+  private static TestContext context(int protocolVersion, BlockView blockView) {
     World world = FakeWorldFactory.createWorld((methodName, ignored) -> switch (methodName) {
       case "isChunkLoaded", "isChunkInUse" -> true;
       case "isThundering", "hasStorm" -> false;
@@ -420,7 +435,7 @@ final class BaseSimulator262MovementAttributesTest {
       default -> null;
     });
     User user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
-      case "blockCache" -> blockCache;
+      case "blocks" -> blockView;
       case "protocolVersion" -> protocolVersion;
       default -> null;
     });

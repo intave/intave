@@ -18,8 +18,8 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
-import de.jpx3.intave.world.section.Section;
 import de.jpx3.intave.world.World;
+import de.jpx3.intave.world.section.Section;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -52,18 +52,13 @@ final class BlockShapeWorld implements World {
 	}
 
 	@Override
-	public BlockState stateAt(int x, int y, int z) {
+	public BlockState knownStateAt(int x, int y, int z) {
 		return stateAt(new BlockPosition(x, y, z));
 	}
 
 	@Override
 	public Section sectionAt(int x, int y, int z) {
 		throw new AssertionError("Unexpected section access");
-	}
-
-	@Override
-	public void setSectionAt(int x, int y, int z, Section section) {
-
 	}
 
 	static User user(int protocol) {

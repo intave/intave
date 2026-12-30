@@ -74,7 +74,7 @@ final class FaceShapes {
 		BlockShape[] bounds = new BlockShape[shapes.length];
 		for (int mask = 0; mask < shapes.length; mask++) {
 			BoundingBox box = shapes[mask].outline();
-			bounds[mask] = BoundingBox.originFrom(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
+			bounds[mask] = BoundingBox.fromLocalBounds(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
 		}
 		return bounds;
 	}

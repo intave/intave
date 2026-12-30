@@ -19,14 +19,14 @@ import de.jpx3.intave.check.interaction.interaction.BlockBreakCheck;
 import de.jpx3.intave.check.interaction.interaction.BlockInteraction;
 import de.jpx3.intave.check.interaction.interaction.BlockPlacementCheck;
 import de.jpx3.intave.check.interaction.interaction.BlockRaytraceCheck;
-import de.jpx3.intave.check.interaction.interaction.BlockRaytraceCheck.Decision;
-import de.jpx3.intave.check.interaction.interaction.BlockRaytraceCheck.PreprocessResult;
+import de.jpx3.intave.check.interaction.interaction.BlockRaytraceDecision;
 import de.jpx3.intave.check.interaction.interaction.BlockTrustChain;
 import de.jpx3.intave.check.interaction.interaction.CompletionDurationCheck;
 import de.jpx3.intave.check.interaction.interaction.EntityInteractionCheck;
 import de.jpx3.intave.check.interaction.interaction.FastStab;
 import de.jpx3.intave.check.interaction.interaction.InteractionEmulator;
 import de.jpx3.intave.check.interaction.interaction.MultiActions;
+import de.jpx3.intave.check.interaction.interaction.RaytracePreprocessResult;
 import de.jpx3.intave.check.interaction.interaction.RestartCheck;
 import de.jpx3.intave.executor.RateLimiter;
 import de.jpx3.intave.executor.Synchronizer;
@@ -53,7 +53,6 @@ import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.ChatColor;
-import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.block.BlockPlaceEvent;
@@ -103,11 +102,11 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
   public void refreshAfterCancelledBreak(User user, BlockPosition position) {
     Player player = user.player();
     boolean refreshTarget = user.canInspectBlockTarget(position);
-    Location location = refreshTarget ? position.toLocation(player.getWorld()) : null;
+    long epoch = user.world().epoch();
     Synchronizer.synchronize(user, () -> {
       player.updateInventory();
-      if (location != null) {
-        user.sendBlockUpdate(location);
+      if (refreshTarget) {
+        user.world().runOnEventLoopIfEpochMatches(epoch, () -> user.sendBlockUpdate(position));
       }
     });
   }
@@ -122,7 +121,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
       meta.speculativeInteraction = interaction;
     }
 
-    PreprocessResult result = preprocess(user, meta, interaction);
+    RaytracePreprocessResult result = preprocess(user, meta, interaction);
     switch (result) {
       case FAILED_MINOR:
         meta.interactionList.add(interaction);
@@ -155,7 +154,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     if (interaction.sequenceNumber() >= 0) {
       acknowledgeBlockChange(user, interaction.sequenceNumber());
     }
-    refreshBlocksAround(user, interaction.targetBlock().toLocation(interaction.world()));
+    refreshBlocksAround(user, interaction.targetBlock());
     return true;
   }
 
@@ -184,7 +183,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
       meta.remainingBlockStart = 0;
     }
 
-    PreprocessResult result = preprocess(user, meta, interaction);
+    RaytracePreprocessResult result = preprocess(user, meta, interaction);
     if (IntaveControl.DEBUG_INTERACTION) {
       user.sendMessage("receiveBreak " + result + " " + meta.remainingBlockStart);
     }
@@ -218,12 +217,12 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     }
   }
 
-  private PreprocessResult preprocess(User user, InteractionMeta meta, BlockInteraction interaction) {
+  private RaytracePreprocessResult preprocess(User user, InteractionMeta meta, BlockInteraction interaction) {
     interaction.capturePositionUncertainty(user);
-    return meta.remainingBlockStart > 0 ? PreprocessResult.ENFORCE_ROUTING : raytrace.preprocess(user, interaction);
+    return meta.remainingBlockStart > 0 ? RaytracePreprocessResult.ENFORCE_ROUTING : raytrace.preprocess(user, interaction);
   }
 
-  private void debugPacketHold(User user, Cancellable cancellable, BlockInteraction interaction, PreprocessResult result) {
+  private void debugPacketHold(User user, Cancellable cancellable, BlockInteraction interaction, RaytracePreprocessResult result) {
     if (user.receives(MessageChannel.DEBUG_PACKET_HOLD)) {
       if (!cancellable.isCancelled()) {
         user.sendMessage("%PH " + ChatColor.GREEN + "Allowing " + interaction.type().name() + " without hold at " + (System.currentTimeMillis() % 1000));
@@ -389,7 +388,9 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
   private void processInteraction(
     User user, InteractionMeta meta, BlockInteraction interaction, PositionAndRotation current, PositionAndRotation previousYaw
   ) {
-    if (interaction.entered()) return;
+    if (interaction.entered() || !interaction.belongsToCurrentWorld()) {
+      return;
+    }
     interaction.enter();
     if (IntaveControl.DEBUG_INTERACTION_DISCREET && IntaveControl.INTERACTION_DEBUG_NAMES.contains(user.name())) {
       System.out.println("[Intave/DID] PROC/" + interaction.type() + " " + interaction.itemTypeInHand() + " " + interaction.digType());
@@ -400,7 +401,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     if (!interaction.hasTargetBlock()) {
       interactionEmulator.emulate(interaction);
       if (interaction.shouldSendPacket()) {
-        forwardInteractionToServer(user, interaction, Decision.ALLOW);
+        forwardInteractionToServer(user, interaction, BlockRaytraceDecision.ALLOW);
       }
       return;
     }
@@ -411,27 +412,26 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     if (interaction.shouldSendPacket() && user.receives(MessageChannel.DEBUG_PACKET_HOLD)) {
       user.sendMessage("%PH " + ChatColor.YELLOW + "Processing " + interaction.type().name() + " packet at " + (System.currentTimeMillis() % 1000));
     }
-    Decision decision = raytrace.check(user, interaction, current, previousYaw);
-    if (decision == Decision.OUT_OF_RANGE) {
+    BlockRaytraceDecision decision = raytrace.check(user, interaction, current, previousYaw);
+    if (decision == BlockRaytraceDecision.OUT_OF_RANGE) {
       preventHeldInteraction(user, interaction, "out_of_range");
-    } else if (decision != Decision.DISCARD) {
+    } else if (decision != BlockRaytraceDecision.DISCARD) {
       forwardInteractionToServer(user, interaction, decision);
     }
   }
 
-  private void forwardInteractionToServer(User user, BlockInteraction interaction, Decision decision) {
+  private void forwardInteractionToServer(User user, BlockInteraction interaction, BlockRaytraceDecision decision) {
     boolean abort = interaction.digType() == ABORT_DESTROY_BLOCK;
-    boolean correct = decision != Decision.ALLOW || user.meta().movement().awaitTeleport;
+    boolean correct = decision != BlockRaytraceDecision.ALLOW || user.meta().movement().awaitTeleport;
     boolean refresh = interaction.type() != INTERACT && interaction.hasTargetBlock();
-    BlockPosition target = interaction.targetBlock();
 
-    if (decision == Decision.CANCEL || interaction.type().response() == ResponseType.CANCEL) {
+    if (decision == BlockRaytraceDecision.CANCEL || interaction.type().response() == InteractionResponse.CANCEL) {
       if (!correct || abort) {
         interaction.replay();
       } else {
-        String reason = decision == Decision.CANCEL ? "emulation_failed" : "raytrace_mismatch";
+        String reason = decision == BlockRaytraceDecision.CANCEL ? "emulation_failed" : "raytrace_mismatch";
         if (preventHeldInteraction(user, interaction, reason) && refresh) {
-          refreshBlocksAround(user, target.toLocation(interaction.world()));
+          refreshBlocksAround(user, interaction.targetBlock());
         }
       }
       return;
@@ -460,7 +460,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
       interaction.replay();
     }
     if (refresh && correct) {
-      refreshBlocksAround(user, target.toLocation(interaction.world()));
+      refreshBlocksAround(user, interaction.targetBlock());
     }
   }
 
@@ -482,27 +482,32 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
 
   private void restoreTarget(User user, BlockInteraction interaction) {
     BlockPosition target = interaction.targetBlock();
-    refreshBlocksAround(user, target.toLocation(interaction.world()));
-    user.blockCache().invalidateOverride(target.getBlockX(), target.getBlockY(), target.getBlockZ());
+    refreshBlocksAround(user, target);
+    user.discardBlockPrediction(target);
   }
 
-  private void refreshBlocksAround(User user, Location targetLocation) {
-    if (!user.canInspectBlockTarget(new BlockPosition(targetLocation))) {
+  private void refreshBlocksAround(User user, BlockPosition target) {
+    if (!user.canInspectBlockTarget(target)) {
       return;
     }
     ConnectionMetadata connection = user.meta().connection();
     RateLimiter refreshBlockRatelimit = connection.refreshBlockRatelimit;
     if (refreshBlockRatelimit.tryAcquire()) {
+      long epoch = user.world().epoch();
       Synchronizer.synchronize(user, () -> {
+        if (user.world().epoch() != epoch) {
+          return;
+        }
         if (IntaveControl.DEBUG_INTERACTION_REFRESHES) {
-          user.sendMessage("Refreshed blocks around " + targetLocation);
+          user.sendMessage("Refreshed blocks around " + target);
         }
         user.player().updateInventory();
-        refreshBlock(user, targetLocation);
-        for (Direction direction : Direction.values()) {
-          Location placedBlock = targetLocation.clone().add(direction.normalX(), direction.normalY(), direction.normalZ());
-          refreshBlock(user, placedBlock);
-        }
+        user.world().runOnEventLoopIfEpochMatches(epoch, () -> {
+          refreshBlock(user, target);
+          for (Direction direction : Direction.values()) {
+            refreshBlock(user, target.offset(direction));
+          }
+        });
       });
     }
   }
@@ -538,20 +543,15 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     }
   }
 
-  private void refreshBlock(User user, Location location) {
-    if (user.sendBlockUpdate(location) && IntaveControl.DEBUG_INTERACTION_PACKET_ROUTING) {
-      System.out.println("[Intave/DIPR] REFRESHED BLOCK " + location);
+  private void refreshBlock(User user, BlockPosition position) {
+    if (user.sendBlockUpdate(position) && IntaveControl.DEBUG_INTERACTION_PACKET_ROUTING) {
+      System.out.println("[Intave/DIPR] REFRESHED BLOCK " + position);
     }
   }
 
   @Override
   public boolean performLinkage() {
     return true;
-  }
-
-  public enum ResponseType {
-    RAYTRACE_CAST,
-    CANCEL
   }
 
   public static class InteractionMeta extends CheckCustomMetadata {

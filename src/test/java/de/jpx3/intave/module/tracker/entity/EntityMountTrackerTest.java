@@ -11,26 +11,26 @@
 
 package de.jpx3.intave.module.tracker.entity;
 
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.simulator.Simulators;
-import de.jpx3.intave.item.ItemStack;
-import de.jpx3.intave.packet.contract.immutable.EntityEquipmentPacket;
-import de.jpx3.intave.packet.contract.immutable.EntityVelocityPacket;
-import de.jpx3.intave.packet.wire.WirePacketTestSupport;
-import de.jpx3.intave.packet.wire.payload.EntityEquipmentWirePacket;
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
-import de.jpx3.intave.block.physics.BlockPhysics;
 import de.jpx3.intave.entity.type.EntityMetadataRegistry;
 import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.entity.type.MetadataValueType;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.PacketType.Server;
+import de.jpx3.intave.packet.contract.immutable.EntityEquipmentPacket;
+import de.jpx3.intave.packet.contract.immutable.EntityVelocityPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.wire.WirePacketTestSupport;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.EntityPositionWirePacket;
 import de.jpx3.intave.packet.wire.entity.MountEntityWirePacket;
+import de.jpx3.intave.packet.wire.payload.EntityEquipmentWirePacket;
 import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Motion;
@@ -80,7 +80,6 @@ class EntityMountTrackerTest {
   void setup() throws Exception {
     feedback = new NativeFeedbackTestSupport();
     feedback.linker.linkSubscriptionsIn(new EntityTracker());
-    BlockPhysics.setup(MinecraftVersions.VER26_3);
   }
 
   @AfterEach
@@ -106,7 +105,7 @@ class EntityMountTrackerTest {
     });
     user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
       case "protocolVersion" -> protocol;
-      case "blockCache" -> MockFullBlockStaticPlane.createWithHorizontalPlaneAt(63);
+      case "blocks" -> MockFullBlockStaticPlane.createWithHorizontalPlaneAt(63);
       default -> null;
     });
     UserRepository.manuallyRegisterUser(player, user);
@@ -234,7 +233,7 @@ class EntityMountTrackerTest {
     sendWithFeedback(Server.ENTITY_METADATA, roundTrip(CLIENTBOUND, Server.ENTITY_METADATA, VER_26_3, out -> {
       VARINT.encode(out, vehicle.entityId());
       out.writeByte(20);
-      VARINT.encode(out, EntityMetadataRegistry.forProtocol(VER_26_3).serializerId(EntityMetadataRegistry.ValueType.VAR_LONG));
+      VARINT.encode(out, EntityMetadataRegistry.forProtocol(VER_26_3).serializerId(MetadataValueType.VAR_LONG));
       VARLONG.encode(out, -1000L);
       out.writeByte(255);
     }));
@@ -331,7 +330,7 @@ class EntityMountTrackerTest {
     sendWithFeedback(Server.ENTITY_METADATA, roundTrip(CLIENTBOUND, Server.ENTITY_METADATA, VER_26_3, out -> {
       VARINT.encode(out, vehicle.entityId());
       out.writeByte(index);
-      VARINT.encode(out, EntityMetadataRegistry.forProtocol(VER_26_3).serializerId(EntityMetadataRegistry.ValueType.BOOLEAN));
+      VARINT.encode(out, EntityMetadataRegistry.forProtocol(VER_26_3).serializerId(MetadataValueType.BOOLEAN));
       out.writeBoolean(value).writeByte(255);
     }));
   }

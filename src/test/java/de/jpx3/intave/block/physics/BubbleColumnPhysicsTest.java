@@ -11,15 +11,20 @@
 
 package de.jpx3.intave.block.physics;
 
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.state.property.BlockStateProperties;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
+import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.BlockUpdate;
+import de.jpx3.intave.share.ChunkColumnData;
 import de.jpx3.intave.share.Motion;
+import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
-import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_4;
@@ -29,43 +34,35 @@ import static org.junit.jupiter.api.Assertions.*;
 final class BubbleColumnPhysicsTest {
   @Test
   void legacyClientOnlyTreatsAirAsAnOpenSurface() {
-    ProtocolMetadata protocol = protocol(VER_1_21_4);
-
-    assertTrue(BubbleColumnPhysics.openSurfaceAbove(protocol, Material.AIR, false, false));
-    assertFalse(BubbleColumnPhysics.openSurfaceAbove(protocol, Material.STONE, true, true));
+    assertEquals(0.1D, rise(VER_1_21_4, Material.AIR));
+    assertEquals(0.06D, rise(VER_1_21_4, Material.TORCH));
   }
 
   @Test
   void modernClientRequiresAnEmptyCollisionShapeAndDryFluid() {
-    ProtocolMetadata protocol = protocol(VER_1_21_5);
-
-    assertTrue(BubbleColumnPhysics.openSurfaceAbove(protocol, Material.STONE, true, true));
-    assertFalse(BubbleColumnPhysics.openSurfaceAbove(protocol, Material.AIR, true, false));
-    assertFalse(BubbleColumnPhysics.openSurfaceAbove(protocol, Material.AIR, false, true));
+    assertEquals(0.1D, rise(VER_1_21_5, Material.TORCH));
+    assertEquals(0.06D, rise(VER_1_21_5, Material.WATER));
+    assertEquals(0.06D, rise(VER_1_21_5, Material.STONE));
   }
 
-  @Test
-  void submergedBubbleColumnResetsOnlyTheCandidateEnvironment() {
-    MockSimulationEnvironment root = new MockSimulationEnvironment();
-    root.addFallDistance(4.0D);
-    SimulationEnvironment candidate = root.mutableView();
-
-    Motion result = new BubbleColumnPhysics().enterBubbleColumn(
-      candidate, false, 0.1D, 0.0D, -0.2D
-    );
-
-    assertEquals(4.0D, root.fallDistance(), 0.0D);
-    assertEquals(0.0D, candidate.fallDistance(), 0.0D);
-    assertEquals(0.06D, result.motionY(), 0.0D);
-
-    candidate.commitTo(root);
-    assertEquals(0.0D, root.fallDistance(), 0.0D);
-  }
-
-  private static ProtocolMetadata protocol(int protocolVersion) {
+  private static double rise(int protocol, Material above) {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_5);
     User user = UserFactory.createFallback();
-    user.meta().protocol().setProtocolVersion(protocolVersion);
-    return user.meta().protocol();
+    user.meta().protocol().setProtocolVersion(protocol);
+    var registry = Blocks.forProtocol(protocol);
+    user.world().stageChunkUpdate(0, 0, registry, ChunkColumnData.EMPTY, true).run();
+    var position = new BlockPosition(0, 64, 0);
+    user.world().stageBlockUpdates(java.util.List.of(new BlockUpdate(position.above(), registry.defaultStateId(above)))).run();
+    var state = registry.get(Material.BUBBLE_COLUMN).defaultBlockState().withProperty(BlockStateProperties.DRAG, false);
+    MockSimulationEnvironment root = new MockSimulationEnvironment(user);
+    root.addFallDistance(4.0D);
+    SimulationEnvironment candidate = root.mutableView();
+    Motion result = state.block().entityInside(state, user.world(), position, candidate,
+      Position.of(0, 64, 0), new Motion(0.1D, 0.0D, -0.2D), true);
+    assertEquals(4.0D, root.fallDistance());
+    assertEquals(result.motionY() == 0.06D ? 0.0D : 4.0D, candidate.fallDistance());
+    candidate.commitTo(root);
+    assertEquals(result.motionY() == 0.06D ? 0.0D : 4.0D, root.fallDistance());
+    return result.motionY();
   }
 }

@@ -67,7 +67,7 @@ import static de.jpx3.intave.packet.CancellationPolicy.DONT_RECEIVE_CANCELLED;
 import static de.jpx3.intave.packet.ListenerPriority.LAST;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.contract.PacketType.Server;
-import static de.jpx3.intave.share.Teleport.LegacyMotionPacket.NONE;
+import static de.jpx3.intave.share.LegacyMotionPacket.NONE;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_2;
 
 public class TeleportController implements PacketEventSubscriber {

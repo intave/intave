@@ -11,21 +11,23 @@
 
 package de.jpx3.intave.block.physics;
 
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
-import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
+import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.PlaybackBlockView;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.entity.type.EntityTypeData;
-import de.jpx3.intave.module.test.record.MaterialVariantStore;
+import de.jpx3.intave.module.test.record.BlockStateKey;
 import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.player.collider.Colliders;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
+import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.HitboxSize;
@@ -40,7 +42,6 @@ import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -51,12 +52,10 @@ import static de.jpx3.intave.version.ProtocolVersions.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class WebPhysicsTest {
-  private final WebPhysics physics = new WebPhysics();
 
   @BeforeEach
   void setup() {
     MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
-    BlockPhysics.setup(MinecraftVersions.VER26_2);
   }
 
   @Test
@@ -141,11 +140,11 @@ final class WebPhysicsTest {
     var recording = MovementRecording.create();
     recording.collisionShapes().put(Material.STONE, Map.of(0, BlockShapes.cubeAt(0, 0, 0)));
     recording.collisionShapes().put(Material.ICE, Map.of(0, BlockShapes.cubeAt(0, 0, 0)));
-    var blocks = new PlaybackBlockCacheView(recording);
+    var blocks = new PlaybackBlockView(recording);
     BlockPosition stone = BlockPosition.of(0, 63, 0);
     BlockPosition ice = BlockPosition.of(0, 63, 1);
-    blocks.updateBlocks(Map.of(stone, MaterialVariantStore.of(Material.STONE, 0),
-      ice, MaterialVariantStore.of(Material.ICE, 0)));
+    blocks.updateBlocks(Map.of(stone, BlockStateKey.of(Material.STONE, 0),
+      ice, BlockStateKey.of(Material.ICE, 0)));
 
     for (int protocol : new int[]{VER_1_20_1, VER_1_20_5, VER_26_1_1}) {
       User user = user(protocol, blocks);
@@ -198,7 +197,8 @@ final class WebPhysicsTest {
 
   private void contact(User user, SimulationEnvironment environment) {
     Motion motion = Motion.of(0.4D, 0.8D, -0.6D);
-    assertNull(physics.entityInside(user, environment, BlockPosition.of(0, 64, 0), Position.of(0, 64, 0), motion, true));
+    var state = Blocks.get(Material.COBWEB).defaultBlockState();
+    assertNull(state.block().entityInside(state, user.blocks(), BlockPosition.of(0, 64, 0), environment, Position.of(0, 64, 0), motion, true));
     assertEquals(Motion.of(0.4D, 0.8D, -0.6D), motion, "Contact stores slowdown without scaling this tick's velocity");
   }
 
@@ -221,7 +221,7 @@ final class WebPhysicsTest {
     return user(protocol, new MockFullBlockStaticPlane());
   }
 
-  private User user(int protocol, BlockCache blocks) {
+  private User user(int protocol, BlockView blocks) {
     var world = FakeWorldFactory.createWorld((name, args) -> "isChunkLoaded".equals(name) ? true : null);
     UUID id = UUID.randomUUID();
     var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
@@ -232,7 +232,7 @@ final class WebPhysicsTest {
       default -> null;
     });
     User user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
-      case "blockCache" -> blocks;
+      case "blocks" -> blocks;
       case "protocolVersion" -> protocol;
       default -> null;
     });

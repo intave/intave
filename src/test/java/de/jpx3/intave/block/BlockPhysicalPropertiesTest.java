@@ -68,6 +68,9 @@ final class BlockPhysicalPropertiesTest {
 		assertEquals(0.75F, properties(RED_BED, VER_1_12).bounceRestitution());
 		assertEquals(0.75F, properties(SHELF_MUSHROOM, LATEST_PROTOCOL).bounceRestitution());
 		assertEquals(1.0F, properties(SLIME_BLOCK, LATEST_PROTOCOL).bounceRestitution());
+		assertFalse(properties(SLIME_BLOCK, LATEST_PROTOCOL).suppressesBounce());
+		assertFalse(properties(STONE, LATEST_PROTOCOL).suppressesBounce());
+		assertTrue(properties(HONEY_BLOCK, LATEST_PROTOCOL).suppressesBounce());
 	}
 
 	@Test
@@ -105,8 +108,8 @@ final class BlockPhysicalPropertiesTest {
 
 	@Test
 	void modelOffsetsDependOnBlockAndProtocol() {
-		assertEquals(BlockProperties.OffsetType.NONE, properties(SHORT_GRASS, VER_1_10).offsetType());
-		assertEquals(BlockProperties.OffsetType.XYZ, properties(SHORT_GRASS, VER_1_11).offsetType());
+		assertEquals(OffsetType.NONE, properties(SHORT_GRASS, VER_1_10).offsetType());
+		assertEquals(OffsetType.XYZ, properties(SHORT_GRASS, VER_1_11).offsetType());
 		assertEquals(0.125F, properties(POINTED_DRIPSTONE, LATEST_PROTOCOL).maxHorizontalOffset());
 	}
 

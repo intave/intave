@@ -11,11 +11,9 @@
 
 package de.jpx3.intave.check.movement.simulator;
 
-import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.fluid.Fluid;
-import de.jpx3.intave.block.fluid.Fluids;
-import de.jpx3.intave.block.physics.BlockProperties;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.diagnostic.timings.Timings;
@@ -28,7 +26,6 @@ import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.Material;
 
 import javax.annotation.Nullable;
 
@@ -50,10 +47,10 @@ public final class BoatSimulator extends BaseSimulator {
     SimulationEnvironment environment
   ) {
     Motion motion = super.simulatePreTick(user, baseMotion, environment);
-    Status previousBoatStatus = environment.boatStatus();
-    Status boatStatus = boatStatus(user, environment);
-    if (previousBoatStatus == Status.IN_AIR && boatStatus != Status.IN_AIR && boatStatus != Status.ON_LAND) {
-      boatStatus = Status.IN_WATER;
+    BoatStatus previousBoatStatus = environment.boatStatus();
+    BoatStatus boatStatus = boatStatus(user, environment);
+    if (previousBoatStatus == BoatStatus.IN_AIR && boatStatus != BoatStatus.IN_AIR && boatStatus != BoatStatus.ON_LAND) {
+      boatStatus = BoatStatus.IN_WATER;
       environment.setBoatWaterLevel(environment.boundingBox().maxY);
     }
     environment.setPreviousBoatStatus(previousBoatStatus);
@@ -109,17 +106,17 @@ public final class BoatSimulator extends BaseSimulator {
     return attempted != null && attempted.lengthSquared() - travelSquared >= MOVE_THRESHOLD_SQUARED;
   }
 
-  private Status boatStatus(User user, SimulationEnvironment environment) {
-    Status boatStatus = this.underwaterStatus(user, environment);
+  private BoatStatus boatStatus(User user, SimulationEnvironment environment) {
+    BoatStatus boatStatus = this.underwaterStatus(user, environment);
     if (boatStatus != null) {
       environment.setBoatWaterLevel(environment.boundingBox().maxY);
       return boatStatus;
     } else if (this.checkInWater(user, environment)) {
-      return Status.IN_WATER;
+      return BoatStatus.IN_WATER;
     } else {
       float glide = boatGlide(user, environment.boundingBox());
       environment.setBoatGlide(glide);
-      return glide > 0.0F ? Status.ON_LAND : Status.IN_AIR;
+      return glide > 0.0F ? BoatStatus.ON_LAND : BoatStatus.IN_AIR;
     }
   }
 
@@ -137,7 +134,7 @@ public final class BoatSimulator extends BaseSimulator {
     for (int x = minX; x < maxX; ++x) {
       for (int y = minY; y < maxY; ++y) {
         for (int z = minZ; z < maxZ; ++z) {
-          Fluid fluid = Fluids.fluidAt(user, x, y, z);
+          Fluid fluid = user.blocks().fluidAt(x, y, z);
           if (fluid.isOfWater()) {
             float surface = y + fluid.height();
             waterLevel = Math.max(surface, waterLevel);
@@ -151,7 +148,7 @@ public final class BoatSimulator extends BaseSimulator {
   }
 
   @Nullable
-  private Status underwaterStatus(User user, SimulationEnvironment environment) {
+  private BoatStatus underwaterStatus(User user, SimulationEnvironment environment) {
     BoundingBox boundingBox = environment.boundingBox();
     double d0 = boundingBox.maxY + 0.001D;
     int minX = floor(boundingBox.minX);
@@ -164,21 +161,21 @@ public final class BoatSimulator extends BaseSimulator {
     for (int x = minX; x < maxX; ++x) {
       for (int y = minY; y < maxY; ++y) {
         for (int z = minZ; z < maxZ; ++z) {
-          Fluid fluid = Fluids.fluidAt(user, x, y, z);
+          Fluid fluid = user.blocks().fluidAt(x, y, z);
           if (fluid.isOfWater() && d0 < (double) ((float) y + fluid.height())) {
             if (!fluid.isSource()) {
-              return Status.UNDER_FLOWING_WATER;
+              return BoatStatus.UNDER_FLOWING_WATER;
             }
             flag = true;
           }
         }
       }
     }
-    return flag ? Status.UNDER_WATER : null;
+    return flag ? BoatStatus.UNDER_WATER : null;
   }
 
   private boolean enteringWater(SimulationEnvironment environment) {
-    return environment.previousBoatStatus() == Status.IN_AIR && environment.boatStatus() == Status.IN_WATER;
+    return environment.previousBoatStatus() == BoatStatus.IN_AIR && environment.boatStatus() == BoatStatus.IN_WATER;
   }
 
   private double enterWater(User user, SimulationEnvironment environment, Motion motion) {
@@ -199,7 +196,7 @@ public final class BoatSimulator extends BaseSimulator {
       float height = 0;
       for (int x = floor(hull.minX); x < ceil(hull.maxX); x++) {
         for (int z = floor(hull.minZ); z < ceil(hull.maxZ); z++) {
-          Fluid fluid = VolatileBlockAccess.fluidAccess(user, x, y, z);
+          Fluid fluid = user.blocks().fluidAt(x, y, z);
           if (fluid.isOfWater()) {
             height = Math.max(height, fluid.heightAt(user, x, y, z));
           }
@@ -302,28 +299,20 @@ public final class BoatSimulator extends BaseSimulator {
           if ((edgeX || edgeZ) && (y == minY || y == maxY - 1)) {
             continue;
           }
-          if (!VolatileBlockAccess.collisionShapeAccess(user, x, y, z).intersectsWith(support)) {
+          if (!user.blocks().collisionShapeAt(x, y, z).intersectsWith(support)) {
             continue;
           }
-          Material material = VolatileBlockAccess.typeAccess(user, x, y, z);
-          if (user.protocolVersion() >= VER_1_13 && (material.name().equals("LILY_PAD") || material.name().equals("WATER_LILY"))) {
+          Material material = user.blocks().typeAt(x, y, z);
+          if (user.protocolVersion() >= VER_1_13 && material == Material.LILY_PAD) {
             continue;
           }
-          slipperiness += BlockProperties.of(material).slipperiness();
+          slipperiness += material.properties(user.protocolVersion()).friction();
           ++collisions;
         }
       }
     }
 
     return slipperiness / (float) collisions;
-  }
-
-  public enum Status {
-    IN_WATER,
-    UNDER_WATER,
-    UNDER_FLOWING_WATER,
-    ON_LAND,
-    IN_AIR
   }
 
   @Override

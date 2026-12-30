@@ -17,7 +17,7 @@ import de.jpx3.intave.packet.contract.mutable.MutableEntityAttributesPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeModifier;
-import de.jpx3.intave.player.attribute.AttributeModifier.Operation;
+import de.jpx3.intave.player.attribute.AttributeOperation;
 import de.jpx3.intave.registry.ProtocolRegistryFiles;
 import de.jpx3.intave.share.MinecraftKey;
 import io.netty.buffer.ByteBuf;
@@ -142,7 +142,7 @@ public final class EntityAttributesWirePacket {
 			double amount = in.readDouble();
 			int id = protocol < 766 ? in.readByte() : VARINT.decode(in);
 			// The registry-era operation codec maps unknown IDs to operation zero.
-			Operation operation = protocol >= 766 && (id < 0 || id > 2) ? Operation.ADD_NUMBER : Operation.fromId(id);
+			AttributeOperation operation = protocol >= 766 && (id < 0 || id > 2) ? AttributeOperation.ADD_NUMBER : AttributeOperation.fromId(id);
 			return new AttributeModifier(key, uuid, protocol < 767 ? "Unknown synced attribute modifier" : null, operation, amount);
 		}
 

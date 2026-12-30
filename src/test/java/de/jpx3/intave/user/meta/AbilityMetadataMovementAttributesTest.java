@@ -11,13 +11,14 @@
 
 package de.jpx3.intave.user.meta;
 
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.item.ItemEnchantments;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeModifier;
+import de.jpx3.intave.player.attribute.AttributeOperation;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.inventory.PlayerInventory;
 import de.jpx3.intave.share.MinecraftKey;
@@ -183,7 +184,7 @@ final class AbilityMetadataMovementAttributesTest {
     AbilityMetadata abilities = abilities(ProtocolVersions.VER_1_20_5);
     Attribute scale = abilities.findAttribute(AttributeType.SCALE);
     AttributeModifier growth = AttributeModifier.newBuilder(UUID.randomUUID())
-      .withName("growth").withOperation(AttributeModifier.Operation.ADD_NUMBER).withAmount(0.5D).build();
+      .withName("growth").withOperation(AttributeOperation.ADD_NUMBER).withAmount(0.5D).build();
     abilities.updateAttribute(scale, 0.0D, List.of(growth));
     assertEquals(0.5D, abilities.scale());
     assertEquals(0.0D, abilities.attributeSnapshot().get(scale.attributeKey()).baseValue());
@@ -215,7 +216,7 @@ final class AbilityMetadataMovementAttributesTest {
     AbilityMetadata abilities = abilities(ProtocolVersions.VER_26_3);
     Attribute scale = abilities.findAttribute(AttributeType.SCALE);
     AttributeModifier growth = AttributeModifier.newBuilder(UUID.randomUUID())
-      .withName("test-growth").withOperation(AttributeModifier.Operation.ADD_NUMBER).withAmount(0.5D).build();
+      .withName("test-growth").withOperation(AttributeOperation.ADD_NUMBER).withAmount(0.5D).build();
 
     assertEquals(1.0D, abilities.scale());
     List<AttributeModifier> modifiers = abilities.modifiersOf(scale);
@@ -234,7 +235,7 @@ final class AbilityMetadataMovementAttributesTest {
   @Test
   void protocolFiveUsesLegacySpeedForWalkingAndSprintingOnStone() {
     User player = user(ProtocolVersions.VER_1_7_10);
-    ((MockFullBlockStaticPlane) player.blockCache()).horizontalFill(63);
+    ((MockFullBlockStaticPlane) player.blocks()).horizontalFill(63);
     var movement = player.meta().movement();
     movement.setVerifiedLastPosition(new Position(0, 64, 0), "grounded start");
     movement.setLastOnGround(true);
@@ -261,7 +262,7 @@ final class AbilityMetadataMovementAttributesTest {
       var speed = abilities.findAttribute(AttributeType.MOVEMENT_SPEED);
       var sprint = MovementMetadata.SPRINTING_MODIFIER;
       var slow = AttributeModifier.newBuilder(UUID.randomUUID())
-        .withName("slow").withOperation(AttributeModifier.Operation.ADD_PERCENTAGE).withAmount(-1.05D).build();
+        .withName("slow").withOperation(AttributeOperation.ADD_PERCENTAGE).withAmount(-1.05D).build();
       abilities.updateAttribute(speed, 0.1D, List.of(slow, sprint));
       movement.updateMovement(0, 64, 0, 0, 0, true, false);
       assertEquals(0.0D, abilities.movementSpeed());
@@ -276,7 +277,7 @@ final class AbilityMetadataMovementAttributesTest {
       assertEquals(1024.0D, abilities.movementSpeed());
 
       var half = AttributeModifier.newBuilder(UUID.randomUUID())
-        .withName("half").withOperation(AttributeModifier.Operation.ADD_PERCENTAGE).withAmount(-0.5D).build();
+        .withName("half").withOperation(AttributeOperation.ADD_PERCENTAGE).withAmount(-0.5D).build();
       abilities.updateAttribute(speed, 1500.0D, List.of(half));
       assertEquals(750.0D, abilities.movementSpeedWithoutSprinting());
       assertEquals(750.0D, abilities.movementSpeed());
@@ -301,7 +302,7 @@ final class AbilityMetadataMovementAttributesTest {
     AbilityMetadata abilities = abilities(ProtocolVersions.VER_26_3);
     AttributeModifier sprint = MovementMetadata.SPRINTING_MODIFIER;
     AttributeModifier boost = AttributeModifier.newBuilder(UUID.randomUUID())
-      .withName("test-boost").withOperation(AttributeModifier.Operation.ADD_NUMBER).withAmount(0.1D).build();
+      .withName("test-boost").withOperation(AttributeOperation.ADD_NUMBER).withAmount(0.1D).build();
     abilities.updateAttribute(abilities.findAttribute(AttributeType.MOVEMENT_SPEED), 0.2D, List.of(boost, sprint));
     assertEquals(0.3D * (1.0D + sprint.amount()), abilities.movementSpeed(), 1.0E-12D);
     assertEquals(0.3D, abilities.movementSpeedWithoutSprinting(), 1.0E-12D);
@@ -319,7 +320,7 @@ final class AbilityMetadataMovementAttributesTest {
       new MinecraftKey("intave", "custom_modifier"),
       LEGACY_SPRINT_MODIFIER_ID,
       "Sprinting speed boost",
-      AttributeModifier.Operation.ADD_PERCENTAGE,
+      AttributeOperation.ADD_PERCENTAGE,
       0.30000001192092896D
     );
 
@@ -375,7 +376,7 @@ final class AbilityMetadataMovementAttributesTest {
       new MinecraftKey("minecraft", "sprinting"),
       null,
       null,
-      AttributeModifier.Operation.ADD_PERCENTAGE,
+      AttributeOperation.ADD_PERCENTAGE,
       0.3D
     );
 
@@ -388,7 +389,7 @@ final class AbilityMetadataMovementAttributesTest {
       new MinecraftKey("minecraft", "powder_snow"),
       UUID.randomUUID(),
       "Powder snow slow",
-      AttributeModifier.Operation.ADD_NUMBER,
+      AttributeOperation.ADD_NUMBER,
       -0.025D
     );
 
@@ -426,7 +427,7 @@ final class AbilityMetadataMovementAttributesTest {
     });
     MockFullBlockStaticPlane blocks = new MockFullBlockStaticPlane();
     return UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
-      case "blockCache" -> blocks;
+      case "blocks" -> blocks;
       case "protocolVersion" -> protocolVersion;
       default -> null;
     });

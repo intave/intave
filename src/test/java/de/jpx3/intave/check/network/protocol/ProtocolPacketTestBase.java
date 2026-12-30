@@ -12,8 +12,7 @@
 package de.jpx3.intave.check.network.protocol;
 
 import ac.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.cache.BlockCaches;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckConfiguration;
 import de.jpx3.intave.check.network.Protocol;
@@ -180,7 +179,7 @@ abstract class ProtocolPacketTestBase {
   }
 
   User user(int protocol) {
-    return user(protocol, BlockCaches.emptyCache());
+    return user(protocol, BlockView.EMPTY);
   }
 
   // A JDK proxy reuses its generated class across large parameter sweeps. State stays per player.
@@ -217,13 +216,13 @@ abstract class ProtocolPacketTestBase {
       });
   }
 
-  User user(int protocol, BlockCache cache) {
+  User user(int protocol, BlockView cache) {
     return UserFactory.createTestUserFor(createPlayer(), (ignored, method) -> switch (method) {
       case "protocolVersion" -> protocol;
       case "latency" -> 0;
       case "trustFactor" -> TrustFactor.YELLOW;
       case "justJoined" -> false;
-      case "blockCache" -> cache;
+      case "blocks" -> cache;
       case "binding" -> binding;
       default -> null;
     });

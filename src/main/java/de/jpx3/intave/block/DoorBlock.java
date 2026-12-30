@@ -12,6 +12,7 @@
 package de.jpx3.intave.block;
 
 import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.shape.ShapeCacheBehavior;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.share.BlockPosition;
@@ -27,9 +28,9 @@ import static de.jpx3.intave.block.shape.BlockShapes.box;
 import static de.jpx3.intave.block.shape.BlockShapes.rotateHorizontal;
 import static de.jpx3.intave.block.state.property.BlockStateProperties.*;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_13;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_4;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_9;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_4;
 
 public class DoorBlock extends Block {
 	private static final BlockProperties LEGACY_IRON = BlockProperties.builder()
@@ -64,6 +65,11 @@ public class DoorBlock extends Block {
 	}
 
 	@Override
+	public ShapeCacheBehavior shapeCacheBehavior(int protocolVersion) {
+		return protocolVersion < VER_1_13 ? ShapeCacheBehavior.NEIGHBORS : ShapeCacheBehavior.STATE;
+	}
+
+	@Override
 	public BlockProperties properties(int protocolVersion) {
 		if (protocolVersion < VER_1_21_4 && material() == Material.IRON_DOOR) {
 			return LEGACY_IRON;
@@ -72,6 +78,36 @@ public class DoorBlock extends Block {
 			return LEGACY_COPPER;
 		}
 		return super.properties(protocolVersion);
+	}
+
+	@Override
+	public boolean interact(User user, BlockState state, BlockPosition position, int sequence) {
+		if (material() == Material.IRON_DOOR) {
+			return false;
+		}
+		boolean upper = state.property(DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER;
+		BlockPosition otherPos = position.offset(upper ? Direction.DOWN : Direction.UP);
+		BlockState other = user.world().stateAt(otherPos);
+		boolean paired = other.block() == this && other.property(DOUBLE_BLOCK_HALF) != state.property(DOUBLE_BLOCK_HALF);
+		// Before flattening the upper half has no open bit. Its shape reads the lower half.
+		if (user.protocolVersion() < VER_1_13) {
+			if (!upper || paired) {
+				BlockState lower = upper ? other : state;
+				user.predictBlock(upper ? otherPos : position, lower.withProperty(OPEN, !lower.property(OPEN)), sequence);
+			}
+			return true;
+		}
+		boolean open = !state.property(OPEN);
+		user.predictBlock(position, state.withProperty(OPEN, open), sequence);
+		if (paired) {
+			user.predictBlock(otherPos, other.withProperty(OPEN, open), sequence);
+		}
+		return true;
+	}
+
+	@Override
+	public BlockState stateForPlacement(BlockPlaceContext context) {
+		return defaultBlockState().withProperty(HORIZONTAL_FACING, context.horizontalDirection());
 	}
 
 	@Override

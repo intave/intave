@@ -11,11 +11,9 @@
 
 package de.jpx3.intave.benchmark;
 
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.fluid.FluidFlow;
 import de.jpx3.intave.block.fluid.Fluids;
-import de.jpx3.intave.block.shape.resolve.DrillResolver;
-import de.jpx3.intave.block.shape.resolve.MockShapeResolverPipeline;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.simulator.Simulators;
@@ -84,7 +82,6 @@ public final class SimulatorMemoryBenchmark {
 
 	private static void setupMinecraftVersion() {
 		MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_4);
-		DrillResolver.manualInit(MockShapeResolverPipeline.createStoneDefault());
 	}
 
 	private static void warmUp(int ticks) {
@@ -202,7 +199,7 @@ public final class SimulatorMemoryBenchmark {
 				case "collider" -> collider;
 				case "waterflow" -> waterflow;
 				case "simplifiedCollider" -> simpleCollider;
-				case "blockCache" -> plane;
+				case "blocks" -> plane;
 				case "protocolVersion" -> ProtocolVersions.VER_1_21_2;
 				default -> null;
 			});

@@ -27,7 +27,7 @@ import static de.jpx3.intave.codec.NbtCodecs.entryListCodec;
 public final class DimensionTypes {
   public static final MinecraftKey REGISTRY_KEY = MinecraftKey.withDefaultNamespace("dimension_type");
   public static final Bounds LEGACY = new Bounds(0, 256);
-  private static final Bounds OVERWORLD = new Bounds(-64, 320);
+  public static final Bounds OVERWORLD = new Bounds(-64, 320);
 
   private static final NbtCodec<Map<MinecraftKey, Bounds>> REGISTRY_CODEC = entryListCodec(
     "name", MinecraftKey.NBT_CODEC, "element", Bounds.NBT_CODEC, null

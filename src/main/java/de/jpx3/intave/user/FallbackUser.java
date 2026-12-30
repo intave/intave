@@ -11,16 +11,15 @@
 
 package de.jpx3.intave.user;
 
-import ac.intave.cloud.protocol.Packet;
-import ac.intave.cloud.protocol.listener.Serverbound;
 import ac.intave.access.UnsupportedFallbackOperationException;
 import ac.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.cache.BlockCaches;
+import ac.intave.cloud.protocol.Packet;
+import ac.intave.cloud.protocol.listener.Serverbound;
 import de.jpx3.intave.block.fluid.FluidFlow;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.inside.BlockInsideCheck;
 import de.jpx3.intave.block.inside.BlockInsideChecks;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.connect.customclient.CustomClientSupportConfig;
@@ -48,10 +47,7 @@ import de.jpx3.intave.user.permission.PermissionCache;
 import de.jpx3.intave.user.storage.PlayerStorage;
 import de.jpx3.intave.user.storage.Storage;
 import de.jpx3.intave.user.storage.Storages;
-import de.jpx3.intave.world.NonSharedWorld;
-import de.jpx3.intave.world.World;
 import net.md_5.bungee.api.chat.BaseComponent;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
 import java.util.List;
@@ -65,14 +61,13 @@ import java.util.function.Predicate;
 
 final class FallbackUser implements User {
   private final MetadataBundle metadata;
-  private final World world = new NonSharedWorld();
   private final PermissionCache permissionCache;
   private final Collider collider;
   private final FluidFlow fluidFlow;
   private final SimpleCollider simpleCollider;
   private final List<BlockInsideCheck> blockInsideChecks;
   private final Map<Pose, HitboxSize> poseSizes;
-  private final BlockCache blockStateAccess;
+  private final BlockView blockStateAccess;
 
   private final UserContext userContext = new UserContext(this);
   private final PlayerContext playerContext = PlayerContext.empty();
@@ -82,7 +77,7 @@ final class FallbackUser implements User {
   FallbackUser() {
     this.metadata = new MetadataBundle(null, this);
     this.permissionCache = ExpiringPermissionCache.withDefaultExpirationTime();
-    this.blockStateAccess = BlockCaches.emptyCache();
+    this.blockStateAccess = BlockView.EMPTY;
     this.collider = Colliders.suitableComplexColliderProcessorFor(this);
     this.fluidFlow = Fluids.suitableFluidflowFor(this);
     this.simpleCollider = Colliders.suitableSimpleColliderProcessorFor(this);
@@ -103,11 +98,6 @@ final class FallbackUser implements User {
   @Override
   public MetadataBundle meta() {
     return this.metadata;
-  }
-
-  @Override
-  public World world() {
-    return world;
   }
 
   private final static UUID id = new UUID(0,0);
@@ -196,7 +186,7 @@ final class FallbackUser implements User {
   }
 
   @Override
-  public BlockCache blockCache() {
+  public BlockView blocks() {
     return blockStateAccess;
   }
 
@@ -307,19 +297,6 @@ final class FallbackUser implements User {
   @Override
   public HitboxSize sizeOf(Pose pose) {
     return poseSizes.get(pose);
-  }
-
-  @Override
-  public void clearTypeTranslations() {
-  }
-
-  @Override
-  public void applyTypeTranslation(Material from, Material to) {
-  }
-
-  @Override
-  public Material typeTranslationOf(Material source) {
-    return null;
   }
 
   @Override

@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.movement.misc;
 
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.simulator.Simulation;
@@ -109,7 +109,7 @@ final class BaseSimulatorSwimmingStateTest {
 			}
 		);
 		User user = UserFactory.createTestUserFor(player, (usr, key) -> switch (key) {
-			case "blockCache" -> new MockFullBlockStaticPlane();
+			case "blocks" -> new MockFullBlockStaticPlane();
 			case "protocolVersion" -> VER_26_1_1;
 			default -> null;
 		});

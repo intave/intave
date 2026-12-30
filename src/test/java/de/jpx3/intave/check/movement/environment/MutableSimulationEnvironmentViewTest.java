@@ -13,7 +13,7 @@ package de.jpx3.intave.check.movement.environment;
 
 import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.tick.piston.PistonSlimeMovement;
-import de.jpx3.intave.check.movement.simulator.BoatSimulator.Status;
+import de.jpx3.intave.check.movement.simulator.BoatStatus;
 import de.jpx3.intave.share.*;
 import org.junit.jupiter.api.Test;
 
@@ -103,20 +103,20 @@ final class MutableSimulationEnvironmentViewTest {
     MockSimulationEnvironment delegate = new MockSimulationEnvironment();
     SimulationEnvironment view = delegate.mutableView();
 
-    view.setPreviousBoatStatus(Status.IN_AIR);
-    view.setBoatStatus(Status.IN_WATER);
+    view.setPreviousBoatStatus(BoatStatus.IN_AIR);
+    view.setBoatStatus(BoatStatus.IN_WATER);
     view.setBoatGlide(0.6F);
     view.setBoatWaterLevel(12.5);
 
-    assertEquals(Status.ON_LAND, delegate.boatStatus());
-    assertEquals(Status.IN_WATER, view.boatStatus());
+    assertEquals(BoatStatus.ON_LAND, delegate.boatStatus());
+    assertEquals(BoatStatus.IN_WATER, view.boatStatus());
     assertEquals(0.6F, view.boatGlide(), 0.0F);
     assertEquals(12.5, view.boatWaterLevel(), 0.0);
 
     view.commitTo(delegate);
 
-    assertEquals(Status.IN_AIR, delegate.previousBoatStatus());
-    assertEquals(Status.IN_WATER, delegate.boatStatus());
+    assertEquals(BoatStatus.IN_AIR, delegate.previousBoatStatus());
+    assertEquals(BoatStatus.IN_WATER, delegate.boatStatus());
     assertEquals(0.6F, delegate.boatGlide(), 0.0F);
     assertEquals(12.5, delegate.boatWaterLevel(), 0.0);
   }

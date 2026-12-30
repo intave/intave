@@ -39,7 +39,7 @@ final class ViewerDisplays {
   private final Map<MessageChannel, DebugOverlay.Ticking> ticking = new EnumMap<>(MessageChannel.class);
   private final Map<MessageChannel, WireframeOverlay> wireframes = new EnumMap<>(MessageChannel.class);
   private int nextEntityId = Integer.MIN_VALUE;
-  private final Map<StationaryBot.Kind, StationaryBot> bots = new EnumMap<>(StationaryBot.Kind.class);
+  private final Map<BotKind, StationaryBot> bots = new EnumMap<>(BotKind.class);
   private ReplayAnimation replay;
   private BlockCheck blockCheck;
   private ScheduledFuture<?> blockCheckTimer;
@@ -119,7 +119,7 @@ final class ViewerDisplays {
     if (replay != null) replay.stop(false);
   }
 
-  boolean toggleBot(User user, StationaryBot.Kind kind) {
+  boolean toggleBot(User user, BotKind kind) {
     StationaryBot existing = bots.remove(kind);
     if (existing != null) {
       existing.despawn(user);
@@ -137,39 +137,39 @@ final class ViewerDisplays {
   }
 
   void recordHitRay(RawVector3d from, RawVector3d to) {
-    HitRayOverlay ray = (HitRayOverlay) overlay(DebugOverlay.Kind.HITRAY);
+    HitRayOverlay ray = (HitRayOverlay) overlay(OverlayKind.HITRAY);
     ray.record(from, to);
   }
 
   void recordHitboxChange(User user, Entity entity, Entity.HitboxChange change) {
-    ((HitboxChangeOverlay) overlay(DebugOverlay.Kind.HITBOX_CHANGES)).record(user, entity, change);
+    ((HitboxChangeOverlay) overlay(OverlayKind.HITBOX_CHANGES)).record(user, entity, change);
   }
 
-  void recordBlockCacheEvent(BlockPosition pos, String event) {
-    ((BlockCacheOverlay) overlay(DebugOverlay.Kind.BLOCK_CACHE)).record(pos, event);
+  void recordBlockUpdate(BlockPosition pos, String event) {
+    ((BlockUpdateOverlay) overlay(OverlayKind.BLOCK_UPDATES)).record(pos, event);
   }
 
-  void subscribe(User user, DebugOverlay.Kind kind) {
+  void subscribe(User user, OverlayKind kind) {
     overlay(kind).subscribe(user);
   }
 
   void recordReach(double blocks) {
-    ((ReachHistogramOverlay) overlay(DebugOverlay.Kind.REACH)).record(blocks);
+    ((ReachHistogramOverlay) overlay(OverlayKind.REACH)).record(blocks);
   }
 
   void recordPlayerAction(String message) {
-    ((ActionsOverlay) overlay(DebugOverlay.Kind.ACTIONS)).record(message);
+    ((ActionsOverlay) overlay(OverlayKind.ACTIONS)).record(message);
   }
 
   void sortPacketTraffic(PacketTrafficSort sort) {
-    ((PacketTrafficOverlay) overlay(DebugOverlay.Kind.PACKETS)).setSort(sort);
+    ((PacketTrafficOverlay) overlay(OverlayKind.PACKETS)).setSort(sort);
   }
 
-  private DebugOverlay.Ticking overlay(DebugOverlay.Kind kind) {
+  private DebugOverlay.Ticking overlay(OverlayKind kind) {
     return ticking.computeIfAbsent(kind.channel, unused -> kind.factory.get());
   }
 
-  void tick(User user, DebugOverlay.Kind kind) {
+  void tick(User user, OverlayKind kind) {
     DebugOverlay.Ticking overlay = overlay(kind);
     overlay.subscribe(user);
     overlay.update(user, this::allocateIds, ids -> destroy(user, ids));

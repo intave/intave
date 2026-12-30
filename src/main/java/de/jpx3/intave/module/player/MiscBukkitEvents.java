@@ -14,9 +14,10 @@ package de.jpx3.intave.module.player;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.adapter.ViaVersionAdapter;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.interaction.Inventory;
-import de.jpx3.intave.gc.GarbageCollector;
 import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.gc.GarbageCollector;
 import de.jpx3.intave.klass.trace.Caller;
 import de.jpx3.intave.klass.trace.PluginInvocation;
 import de.jpx3.intave.module.Module;
@@ -29,11 +30,11 @@ import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
-import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.i18n.DurationTranslator;
+import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.version.IntaveVersion;
 import de.jpx3.intave.version.MinecraftVersions;
-import de.jpx3.intave.world.WorldHeight;
+import de.jpx3.intave.version.VersionStatus;
 import org.bukkit.*;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockPlaceEvent;
@@ -43,12 +44,11 @@ import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.inventory.ItemStack;
 
 import static de.jpx3.intave.IntaveControl.DISALLOW_ALL_BLOCK_PLACEMENTS_WITH_EVENT;
-import static org.bukkit.event.EventPriority.LOWEST;
-import static org.bukkit.event.EventPriority.MONITOR;
-
 import static de.jpx3.intave.user.permission.IntavePermissions.ADMIN;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_NOUPDATE;
 import static de.jpx3.intave.user.permission.IntavePermissions.NOTICES_SYSTEM;
+import static org.bukkit.event.EventPriority.LOWEST;
+import static org.bukkit.event.EventPriority.MONITOR;
 
 public final class MiscBukkitEvents extends Module {
   private static final Correction PREVENT_SHOT = Correction.builderFor(Inventory.class)
@@ -96,7 +96,7 @@ public final class MiscBukkitEvents extends Module {
       user.sendTranslatedMessage("notice.unlisted", currentVersion);
       user.sendTranslatedMessage("notice.bugs");
     } else {
-      if (version.typeClassifier() == IntaveVersion.Status.OUTDATED) {
+      if (version.typeClassifier() == VersionStatus.OUTDATED) {
         long duration = System.currentTimeMillis() - version.release();
         String durationAsString = DurationTranslator.translateHours(duration, user.language());
 
@@ -165,7 +165,6 @@ public final class MiscBukkitEvents extends Module {
   @BukkitEventSubscription
   public void on(WorldUnloadEvent unloadEvent) {
     World world = unloadEvent.getWorld();
-    WorldHeight.invalidate(world);
     GarbageCollector.clear(world);
     GarbageCollector.clearIf(o -> o instanceof Location && ((Location) o).getWorld().equals(world));
   }
@@ -186,7 +185,7 @@ public final class MiscBukkitEvents extends Module {
     Player player = event.getPlayer();
     User user = UserRepository.userOf(player);
     ItemStack item = player.getItemOnCursor();
-    Material type = item.getType();
+    Material type = Material.fromBukkit(item.getType());
     boolean problematic = false;
     if (ItemProperties.isSwordItem(item) && !ViaVersionAdapter.ignoreBlocking(user.player())) {
       problematic = true;

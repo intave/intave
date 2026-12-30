@@ -59,21 +59,16 @@ final class SlimeBlockTest {
 	}
 
 	@Test
-	void matchesSimulatorProperties() {
+	void definesMovementAndMiningProperties() {
 		BlockProperties properties = SLIME_BLOCK.properties(USER.protocolVersion());
-		var simulator = de.jpx3.intave.block.physics.BlockProperties.of(org.bukkit.Material.SLIME_BLOCK);
 		assertEquals(0.0F, properties.hardness());
 		assertFalse(properties.requiresCorrectTool());
 		assertEquals(0.8F, properties.friction());
 		assertEquals(1.0F, properties.bounceRestitution());
-		assertEquals(simulator.slipperiness(), properties.friction());
-		assertEquals(simulator.bounceRestitution(), properties.bounceRestitution());
-		assertEquals(simulator.speedFactor(), properties.speedFactor());
-		assertEquals(simulator.jumpFactor(), properties.jumpFactor());
-		assertEquals(simulator.climbable(), properties.climbable());
-		assertEquals(simulator.climbableSneakLimit(), properties.climbableSneakLimit());
-		assertEquals(simulator.soulSpeedAffected(), properties.soulSpeedAffected());
-		assertEquals(simulator.suffocates(), properties.suffocates());
+		assertEquals(1.0F, properties.speedFactor());
+		assertEquals(1.0F, properties.jumpFactor());
+		assertFalse(properties.climbable());
+		assertFalse(properties.soulSpeedAffected());
 	}
 
 	@Test

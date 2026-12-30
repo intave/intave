@@ -60,6 +60,8 @@ final class WirePacketCatalog {
 			AbilityOutWirePacket.class,
 			BlockChangedAckWirePacket.class,
 			BlockBreakAckWirePacket.class,
+			ViewCenterWirePacket.class,
+			ViewDistanceWirePacket.class,
 			ChunkBatchStartWirePacket.class,
 			ChunkBatchFinishedWirePacket.class,
 			ChunkBatchReceivedWirePacket.class,

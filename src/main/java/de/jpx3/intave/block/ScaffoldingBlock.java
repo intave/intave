@@ -12,6 +12,7 @@
 package de.jpx3.intave.block;
 
 import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.shape.ShapeCacheBehavior;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
@@ -21,10 +22,10 @@ import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.World;
 
+import static de.jpx3.intave.block.shape.BlockShapes.*;
 import static de.jpx3.intave.block.state.property.BlockStateProperties.BOTTOM;
 import static de.jpx3.intave.block.state.property.BlockStateProperties.STABILITY_DISTANCE;
 import static de.jpx3.intave.block.state.property.BlockStateProperties.WATERLOGGED;
-import static de.jpx3.intave.block.shape.BlockShapes.*;
 
 public final class ScaffoldingBlock extends Block {
 	private static final BlockProperties PROPERTIES = BlockProperties.builder()
@@ -50,10 +51,20 @@ public final class ScaffoldingBlock extends Block {
 	}
 
 	@Override
+	public ShapeCacheBehavior shapeCacheBehavior(int protocolVersion) {
+		return ShapeCacheBehavior.DYNAMIC;
+	}
+
+	@Override
 	protected void createBlockStateDefinition(StateDefinition builder) {
 		builder.add(BOTTOM, false);
 		builder.add(STABILITY_DISTANCE, 7);
 		builder.add(WATERLOGGED, false);
+	}
+
+	@Override
+	public BlockShape interactionShape(User user, BlockState state, World world, BlockPosition position) {
+		return originCube();
 	}
 
 	@Override

@@ -11,11 +11,6 @@
 
 package de.jpx3.intave.world;
 
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
-import org.bukkit.World;
-
-import java.lang.reflect.Proxy;
 import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 
@@ -28,7 +23,6 @@ public final class WorldHeightBenchmark {
     int measuredOperations = args.length == 0
       ? MEASURED_OPERATIONS
       : Integer.parseInt(args[0]);
-    MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
     World singleWorld = worldWithBounds(-3000, 3001);
     World[] manyWorlds = new World[64];
     for (int index = 0; index < manyWorlds.length; index++) {
@@ -49,7 +43,7 @@ public final class WorldHeightBenchmark {
     long hits = 0;
     long started = System.nanoTime();
     for (int index = 0; index < operations; index++) {
-      hits += WorldHeight.contains(world, (index & 8191) - 4096) ? 1 : 0;
+      hits += world.heightBounds().contains((index & 8191) - 4096) ? 1 : 0;
     }
     sink = hits;
     return System.nanoTime() - started;
@@ -60,7 +54,7 @@ public final class WorldHeightBenchmark {
     long started = System.nanoTime();
     for (int index = 0; index < operations; index++) {
       World world = worlds[index & (worlds.length - 1)];
-      hits += WorldHeight.contains(world, (index & 8191) - 4096) ? 1 : 0;
+      hits += world.heightBounds().contains((index & 8191) - 4096) ? 1 : 0;
     }
     sink = hits;
     return System.nanoTime() - started;
@@ -85,7 +79,7 @@ public final class WorldHeightBenchmark {
         }
         long count = 0;
         for (int index = 0; index < operationsPerThread; index++) {
-          count += WorldHeight.contains(world, (index & 8191) - 4096) ? 1 : 0;
+          count += world.heightBounds().contains((index & 8191) - 4096) ? 1 : 0;
         }
         hits[workerIndex] = count;
       }, "world-height-benchmark-" + thread);
@@ -116,25 +110,8 @@ public final class WorldHeightBenchmark {
   }
 
   private static World worldWithBounds(int minimum, int maximumExclusive) {
-    return (World) Proxy.newProxyInstance(
-      World.class.getClassLoader(),
-      new Class<?>[]{World.class},
-      (proxy, method, arguments) -> {
-        switch (method.getName()) {
-          case "getMinHeight":
-            return minimum;
-          case "getMaxHeight":
-            return maximumExclusive;
-          case "hashCode":
-            return System.identityHashCode(proxy);
-          case "equals":
-            return proxy == arguments[0];
-          case "toString":
-            return "World[" + minimum + ", " + maximumExclusive + ")";
-          default:
-            throw new UnsupportedOperationException(method.toString());
-        }
-      }
-    );
+    var world = World.create();
+    world.enterDimension("benchmark", new WorldHeight.Bounds(minimum, maximumExclusive), true);
+    return world;
   }
 }

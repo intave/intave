@@ -11,10 +11,14 @@
 
 package de.jpx3.intave.block;
 
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.Motion;
+import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.World;
 
@@ -76,4 +80,16 @@ public final class SoulSandBlock extends Block {
 	public BlockShape collisionShape(User user, BlockState state, World world, BlockPosition position) {
 		return COLLISION;
 	}
+
+	@Override
+	public @Nullable Motion entityInside(
+		BlockState state, World world, BlockPosition position,
+		SimulationEnvironment environment, Position from, Motion motion, boolean insideBlockOrTooFast
+	) {
+		if (environment.user().protocolVersion() < VER_1_15) {
+			return motion.copy().multiplyXZByFactor(0.4D);
+		}
+		return null;
+	}
+
 }

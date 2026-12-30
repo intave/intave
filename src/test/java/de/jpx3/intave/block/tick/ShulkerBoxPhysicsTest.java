@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.block.tick;
 
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.test.FakePlayerFactory;
@@ -40,7 +40,7 @@ final class ShulkerBoxPhysicsTest {
 
 	@Test
 	void openingPushMovesThePlayerAfterTheirOwnTick() {
-		User user = createUserWithEmptyBlockCache();
+		User user = createUserWithEmptyBlockView();
 		MockSimulationEnvironment environment = new MockSimulationEnvironment(user);
 		Position initialPosition = new Position(0.5D, 1.05D, 0.5D);
 		environment.setPosition(initialPosition);
@@ -139,7 +139,7 @@ final class ShulkerBoxPhysicsTest {
 		);
 	}
 
-	private static User createUserWithEmptyBlockCache() {
+	private static User createUserWithEmptyBlockView() {
 		World world = FakeWorldFactory.createWorld(
 			(methodName, arguments) -> "isChunkLoaded".equals(methodName) ? true : null
 		);
@@ -158,12 +158,12 @@ final class ShulkerBoxPhysicsTest {
 				}
 			}
 		);
-		MockFullBlockStaticPlane blockCache = new MockFullBlockStaticPlane();
+		MockFullBlockStaticPlane blockView = new MockFullBlockStaticPlane();
 		return UserFactory.createTestUserFor(player, (user, key) -> {
 			if ("protocolVersion".equals(key)) {
 				return VER_1_21_11;
 			}
-			return "blockCache".equals(key) ? blockCache : null;
+			return "blocks".equals(key) ? blockView : null;
 		});
 	}
 }

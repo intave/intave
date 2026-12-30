@@ -11,8 +11,9 @@
 
 package de.jpx3.intave.block.fluid;
 
-import org.bukkit.Material;
+import de.jpx3.intave.block.type.Material;
 import org.junit.jupiter.api.Test;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class FluidFlowBlockingTest {

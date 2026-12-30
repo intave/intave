@@ -1,87 +1,93 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.module.test;
 
-import de.jpx3.intave.block.type.MaterialSearch;
-import de.jpx3.intave.gc.GarbageCollector;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
+import de.jpx3.intave.packet.PacketSender;
+import de.jpx3.intave.packet.contract.PacketType;
+import de.jpx3.intave.packet.contract.mutable.MutableSingleBlockChangePacket;
+import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.BlockUpdate;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.Bukkit;
-import org.bukkit.Location;
-import org.bukkit.Material;
-import org.bukkit.World;
-import org.bukkit.block.Chest;
 import org.bukkit.entity.Player;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Collectors;
 
 public class ChestLootProvider extends Module {
-  private final Map<Player, ChestLocation> lootChests = GarbageCollector.watch(new WeakHashMap<>());
+  private final Map<Player, LootChest> lootChests = new ConcurrentHashMap<>();
 
   @Override
   public void disable() {
-    for (ChestLocation location : lootChests.values()) {
-      location.restore();
-    }
+    lootChests.forEach((player, chest) -> chest.restore(UserRepository.userOf(player)));
     lootChests.clear();
   }
 
   @BukkitEventSubscription
   public void on(PlayerQuitEvent quit) {
-    ChestLocation remove = lootChests.remove(quit.getPlayer());
-    if (remove != null) {
-      remove.restore();
-    }
-  }
-
-  @BukkitEventSubscription
-  public void on(WorldUnloadEvent unload) {
-    lootChests.values().removeIf(chest -> chest.worldId.equals(unload.getWorld().getUID()));
+    lootChests.remove(quit.getPlayer());
   }
 
   @BukkitEventSubscription
   public void on(PlayerChangedWorldEvent change) {
-    ChestLocation chest = lootChests.get(change.getPlayer());
-    if (chest != null && chest.worldId.equals(change.getFrom().getUID())) {
-      lootChests.remove(change.getPlayer());
-      chest.restore();
-    }
+    lootChests.remove(change.getPlayer());
   }
 
   @BukkitEventSubscription
   public void on(PlayerInteractEvent interact) {
-    if (interact.getClickedBlock() == null) {
+    Player player = interact.getPlayer();
+    LootChest chest = lootChests.get(player);
+    if (chest == null || interact.getAction() != Action.RIGHT_CLICK_BLOCK || interact.getClickedBlock() == null
+      || !chest.position.equals(new BlockPosition(interact.getClickedBlock().getLocation()))) {
       return;
     }
-    Location location = interact.getClickedBlock().getLocation().clone();
-    location.setYaw(0);
-    location.setPitch(0);
-    location.setX(floor(location.getX()));
-    location.setY(floor(location.getY()));
-    location.setZ(floor(location.getZ()));
-
-    if (lootChests.values().stream().anyMatch(chest -> chest.matches(location))) {
-      // check player
-      if (interact.getPlayer() == null) {
-        return;
-      }
-      Player player = interact.getPlayer();
-      if (!lootChests.containsKey(player)) {
-        return;
-      }
-      // fill chest
-      Chest chest = (Chest) interact.getClickedBlock().getState();
-      fillChest(chest);
+    User user = UserRepository.userOf(player);
+    if (chest.epoch != user.world().epoch()) {
+      lootChests.remove(player, chest);
+      return;
     }
+    interact.setCancelled(true);
+    user.world().runOnEventLoopIfEpochMatches(chest.epoch, () -> {
+      if (user.world().stateAt(chest.position).material() != Material.CHEST) {
+        lootChests.remove(player, chest);
+        return;
+      }
+      Synchronizer.synchronize(user, () -> {
+        if (player.isOnline() && lootChests.get(player) == chest && chest.epoch == user.world().epoch()) {
+          chest.refill();
+          player.openInventory(chest.inventory);
+        }
+      });
+    });
   }
 
   @BukkitEventSubscription
@@ -90,107 +96,92 @@ public class ChestLootProvider extends Module {
       return;
     }
     Player player = (Player) close.getPlayer();
-    if (lootChests.containsKey(player)) {
+    LootChest chest = lootChests.get(player);
+    if (chest != null && chest.inventory.equals(close.getInventory())) {
       User user = UserRepository.userOf(player);
       Synchronizer.synchronizeDelayed(user, () -> {
-        // clear player inventory
-        player.getInventory().clear();
-        player.getInventory().setArmorContents(new ItemStack[4]);
+        if (lootChests.get(player) == chest) {
+          player.getInventory().clear();
+          player.getInventory().setArmorContents(new ItemStack[4]);
+        }
       }, 20);
     }
   }
 
   public void openLootChestCommand(Player player) {
-    // if player already has a loot chest, remove it
-    if (lootChests.containsKey(player)) {
-      ChestLocation remove = lootChests.remove(player);
-      if (remove != null) {
-        remove.restore();
-      }
+    User user = UserRepository.userOf(player);
+    LootChest existing = lootChests.remove(player);
+    if (existing != null) {
+      existing.restore(user);
       return;
     }
-
-    // create a new loot chest
-    Location location = player.getLocation().clone().add(0, -1, 0);
-    location.setYaw(0);
-    location.setPitch(0);
-    location.setX(floor(location.getX()));
-    location.setY(floor(location.getY()));
-    location.setZ(floor(location.getZ()));
-    location.getBlock().setType(Material.CHEST);
-    lootChests.put(player, new ChestLocation(location));
-
-    // fill the chest with loot
-    Chest leChest = (Chest) location.getBlock().getState();
-    fillChest(leChest);
-  }
-
-  private static int floor(double value) {
-    int i = (int) value;
-    return value < (double) i ? i - 1 : i;
-  }
-
-  private static final class ChestLocation {
-    private final UUID worldId;
-    private final int x, y, z;
-
-    private ChestLocation(Location location) {
-      this.worldId = location.getWorld().getUID();
-      this.x = location.getBlockX();
-      this.y = location.getBlockY();
-      this.z = location.getBlockZ();
-    }
-
-    private boolean matches(Location location) {
-      return worldId.equals(location.getWorld().getUID())
-        && x == location.getBlockX() && y == location.getBlockY() && z == location.getBlockZ();
-    }
-
-    private void restore() {
-      World world = Bukkit.getWorld(worldId);
-      if (world != null) {
-        world.getBlockAt(x, y, z).setType(Material.REDSTONE_ORE);
+    BlockPosition position = new BlockPosition(player.getLocation()).down();
+    LootChest chest = new LootChest(position, user.world().epoch());
+    lootChests.put(player, chest);
+    user.world().runOnEventLoop(() -> {
+      if (lootChests.get(player) != chest) {
+        return;
       }
-    }
+      if (chest.epoch != user.world().epoch() || user.world().confirmedBlockStateIdAt(position.getX(), position.getY(), position.getZ()) < 0) {
+        lootChests.remove(player, chest);
+        return;
+      }
+      int protocol = user.protocolVersion();
+      int chestId = Blocks.forProtocol(protocol).defaultStateId(Material.CHEST);
+      MutableSingleBlockChangePacket packet = WirePackets.createPlayPacket(PacketType.Server.BLOCK_CHANGE, protocol);
+      packet.setBlockUpdate(new BlockUpdate(position, chestId));
+      user.predictBlock(position, Blocks.forProtocol(protocol).stateById(chestId), -1);
+      PacketSender.sendSilently(user, packet);
+    });
   }
 
-  private Set<Material> lootTable() {
-    return MaterialSearch.materialsThatContain(
-      "HELMET",
-      "CHESTPLATE",
-      "LEGGINGS",
-      "BOOTS",
-      "SWORD",
-      "AXE",
-      "PICKAXE",
-      "SHOVEL",
-      "HOE",
-      "DIRT",
-      "STONE",
-      "WOOD",
-      "LOG"
+  private static final class LootChest {
+    private static final List<String> LOOT_NAMES = Arrays.asList(
+      "HELMET", "CHESTPLATE", "LEGGINGS", "BOOTS", "SWORD", "AXE", "SHOVEL", "HOE", "DIRT", "STONE", "WOOD", "LOG"
     );
-  }
+    private static final List<Material> LOOT = Arrays.stream(Material.values())
+      .filter(type -> LOOT_NAMES.stream().anyMatch(type.name()::contains))
+      .collect(Collectors.toList());
 
-  private void fillChest(Chest chest) {
-    Inventory inventory = chest.getBlockInventory();
-    inventory.clear();
+    private final BlockPosition position;
+    private final long epoch;
+    private final Inventory inventory = Bukkit.createInventory(null, 27);
 
-    List<Material> lootTable = new ArrayList<>(lootTable());
-    Set<Material> selectedLoot = new HashSet<>(); // select 7 random loot items
-
-    Random random = new Random();
-    while (selectedLoot.size() < 18) {
-      Material randomMaterial = lootTable.get(random.nextInt(lootTable.size()));
-      selectedLoot.add(randomMaterial);
+    private LootChest(BlockPosition position, long epoch) {
+      this.position = position;
+      this.epoch = epoch;
     }
 
-    for (Material material : selectedLoot) {
-      int randomIndex;
-      do {
-        randomIndex = random.nextInt(inventory.getSize());
-      } while (inventory.getItem(randomIndex) != null);
-      inventory.setItem(randomIndex, new ItemStack(material, material.isBlock() ? ThreadLocalRandom.current().nextInt(1, 64) : 1));
+    private void restore(User user) {
+      user.world().runOnEventLoopIfEpochMatches(epoch, () -> {
+        if (user.world().stateAt(position).material() == Material.CHEST) {
+          user.discardBlockPrediction(position);
+          user.sendBlockUpdate(position);
+        }
+      });
+    }
+
+    private void refill() {
+      inventory.clear();
+      List<Material> items = new ArrayList<>(LOOT);
+      Collections.shuffle(items);
+      List<Integer> slots = new ArrayList<>();
+      for (int i = 0; i < inventory.getSize(); i++) {
+        slots.add(i);
+      }
+      Collections.shuffle(slots);
+      int filled = 0;
+      for (Material type : items) {
+        org.bukkit.Material item = org.bukkit.Material.getMaterial(type.name());
+        if (item == null || item.getMaxStackSize() <= 0) {
+          continue;
+        }
+        int amount = ThreadLocalRandom.current().nextInt(1, item.getMaxStackSize() + 1);
+        inventory.setItem(slots.get(filled++), new ItemStack(item, amount));
+        if (filled == 18) {
+          break;
+        }
+      }
     }
   }
 }

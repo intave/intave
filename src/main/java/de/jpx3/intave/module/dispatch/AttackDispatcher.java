@@ -13,7 +13,7 @@ package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.check.movement.environment.AttackCooldown;
-import de.jpx3.intave.check.movement.environment.AttackCooldown.ResetCause;
+import de.jpx3.intave.check.movement.environment.AttackCooldownResetCause;
 import de.jpx3.intave.check.movement.update.Reduce;
 import de.jpx3.intave.item.ItemEnchantments;
 import de.jpx3.intave.module.Module;
@@ -100,9 +100,9 @@ public final class AttackDispatcher extends Module {
       attack.lastDigStartOrStopPacketNumber = event.incomingPacketNumber();
     } else if (action == ABORT_DESTROY_BLOCK) {
       // Stopping a dig resets charge. Switching directly to another block also sends an abort.
-      notePossibleReset(user, ResetCause.DIG_ABORT);
+      notePossibleReset(user, AttackCooldownResetCause.DIG_ABORT);
     } else if (action == STAB) {
-      debugCooldown(user, ResetCause.STAB);
+      debugCooldown(user, AttackCooldownResetCause.STAB);
       attack.attackCooldown().stab(user.meta().abilities().attackSpeed());
     }
   }
@@ -116,7 +116,7 @@ public final class AttackDispatcher extends Module {
     if (digNumber != 0 && event.incomingPacketNumber() == digNumber + 1) {
 	    return;
     }
-    notePossibleReset(user, ResetCause.SWING);
+    notePossibleReset(user, AttackCooldownResetCause.SWING);
   }
 
   @OnReceive(priority = EARLY)
@@ -144,8 +144,8 @@ public final class AttackDispatcher extends Module {
         && (!meta.protocol().sendsClientTickEnd() || attackCooldown.possiblyCharged(attackSpeed));
     }
     if (isAttacking) {
-      debugCooldown(user, ResetCause.ATTACK);
-      attackCooldown.reset(ResetCause.ATTACK);
+      debugCooldown(user, AttackCooldownResetCause.ATTACK);
+      attackCooldown.reset(AttackCooldownResetCause.ATTACK);
     }
 
     Entity entity = connectionData.clientEntityById(entityId);
@@ -202,14 +202,14 @@ public final class AttackDispatcher extends Module {
     Modules.physicsTestRecorder().recordAttackReduction(user, first, mandatory);
   }
 
-  private void notePossibleReset(User user, ResetCause cause) {
+  private void notePossibleReset(User user, AttackCooldownResetCause cause) {
     MetadataBundle meta = user.meta();
     if (meta.attack().attackCooldown().possibleReset(cause, meta.protocol().sendsClientTickEnd())) {
       debugCooldown(user, cause);
     }
   }
 
-  private void debugCooldown(User user, ResetCause action) {
+  private void debugCooldown(User user, AttackCooldownResetCause action) {
     if (!user.receives(MessageChannel.DEBUG_COOLDOWN)) {
 	    return;
     }

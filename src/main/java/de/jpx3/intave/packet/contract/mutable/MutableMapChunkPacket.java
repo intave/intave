@@ -12,8 +12,12 @@
 package de.jpx3.intave.packet.contract.mutable;
 
 import de.jpx3.intave.packet.contract.immutable.MapChunkPacket;
-import de.jpx3.intave.share.ChunkData;
+import de.jpx3.intave.share.ChunkColumnData;
 
 public interface MutableMapChunkPacket extends MapChunkPacket, MutableChunkAddressed, Mutable {
-	void setChunkData(ChunkData chunkData);
+	void setChunkData(ChunkColumnData chunkData);
+
+	void setFullChunk(boolean fullChunk);
+
+	void setSectionMask(long[] mask);
 }

@@ -42,7 +42,7 @@ final class ChunkBorders implements DebugOverlay {
   void update(User user, Position position, IntUnaryOperator allocate, Consumer<int[]> destroy) {
     int blockY = position.getBlockY();
     Position next = Position.of((position.chunkX() << 4) + 8, (blockY & ~15) + 8, (position.chunkZ() << 4) + 8);
-    WorldHeight.Bounds height = WorldHeight.bounds(user.player().getWorld());
+    WorldHeight.Bounds height = user.blocks().heightBounds();
     boolean inside = height.contains(blockY);
     if (next.equals(center) && bounds == height && inside == (section != null)) return;
     center = next;

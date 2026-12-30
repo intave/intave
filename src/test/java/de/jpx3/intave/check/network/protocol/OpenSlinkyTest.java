@@ -152,7 +152,7 @@ final class OpenSlinkyTest {
       tests.add(mining("Fast Mine break delay " + ticks, c -> c.shortenedCooldown(ticks)));
     }
     // Up to 2x speed. Settings with the same rounded damage duration have identical packets.
-    for (var conditions : LegacyMiningScenarios.Conditions.values()) {
+    for (var conditions : MiningConditions.values()) {
       for (int duration = (conditions.normalTicks + 1) / 2; duration < conditions.normalTicks; duration++) {
         int ticks = duration;
         tests.add(mining("Fast Mine " + conditions + " " + ticks + " of " + conditions.normalTicks + " ticks",

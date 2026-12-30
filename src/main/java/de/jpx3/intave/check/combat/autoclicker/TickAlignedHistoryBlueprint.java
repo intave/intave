@@ -204,22 +204,5 @@ public abstract class TickAlignedHistoryBlueprint<E extends TickAlignedMeta> ext
     baseMeta.tickIntensity.remove(0);
     baseMeta.tickIntensity.add(intensity);
   }
-
-  public enum TickAction {
-    NOTHING('_'),
-    CLICK('C'),
-    ATTACK('A'),
-    PLACE('P'),
-    ;
-    private final char representation;
-
-    TickAction(char representation) {
-      this.representation = representation;
-    }
-
-    public char repChar() {
-      return representation;
-    }
-  }
 }
 

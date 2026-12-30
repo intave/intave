@@ -245,14 +245,18 @@ tasks.named<JavaExec>("evaluateNoWeb") {
 }
 
 registerBenchmarkTask(
-  "benchmarkReplacementCache",
-  "Compares replacement cache implementations under sustained concurrent load in isolated JVMs.",
-  "de.jpx3.intave.block.cache.BlockReplacementCacheBenchmark",
+  "benchmarkPacketWorld",
+  "Measures reads, block updates and prediction acknowledgements on a client world.",
+  "org.openjdk.jmh.Main",
 )
+
+tasks.named<JavaExec>("benchmarkPacketWorld") {
+  args("de.jpx3.intave.world.PacketWorldBenchmark")
+}
 
 registerBenchmarkTask(
   "benchmarkWorldHeight",
-  "Measures cached per-world height-bound lookup latency and throughput.",
+  "Measures packet world height lookup latency and throughput.",
   "de.jpx3.intave.world.WorldHeightBenchmark",
 )
 

@@ -13,8 +13,8 @@ package de.jpx3.intave.packet.wire.entity;
 
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.entity.type.EntityMetadataRegistry;
-import de.jpx3.intave.entity.type.EntityMetadataRegistry.ValueType;
 import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.entity.type.MetadataValueType;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
 import de.jpx3.intave.registry.PacketTypeRegistries;
@@ -104,7 +104,7 @@ final class EntityMetadataWirePacketTest {
 		for (int protocol : new int[]{759, 760}) {
 			MutableEntityMetadataPacket packet = roundTrip(CLIENTBOUND, ENTITY_METADATA, protocol, out -> {
 				VARINT.encode(out, 12);
-				header(out, 16, MetadataLayout.V1_19.serializerId(ValueType.BOOLEAN));
+				header(out, 16, MetadataLayout.V1_19.serializerId(MetadataValueType.BOOLEAN));
 				out.writeBoolean(true).writeByte(255);
 			});
 			var fields = new TreeMap<Integer, String>();
@@ -119,16 +119,16 @@ final class EntityMetadataWirePacketTest {
 		var layout = MetadataLayout.V26_3;
 		MutableEntityMetadataPacket packet = roundTrip(CLIENTBOUND, ENTITY_METADATA, 777, out -> {
 			VARINT.encode(out, 3);
-			header(out, 2, layout.serializerId(ValueType.OPTIONAL_COMPONENT));
+			header(out, 2, layout.serializerId(MetadataValueType.OPTIONAL_COMPONENT));
 			out.writeBoolean(true);
 			ChatComponent.NBT_CODEC.encode(out, ChatComponent.legacy("Moon"));
-			header(out, 6, layout.serializerId(ValueType.POSE));
+			header(out, 6, layout.serializerId(MetadataValueType.POSE));
 			VARINT.encode(out, 5);
-			header(out, 14, layout.serializerId(ValueType.OPTIONAL_POSITION));
+			header(out, 14, layout.serializerId(MetadataValueType.OPTIONAL_POSITION));
 			out.writeBoolean(false);
-			header(out, 25, layout.serializerId(ValueType.VECTOR));
+			header(out, 25, layout.serializerId(MetadataValueType.VECTOR));
 			out.writeFloat(1).writeFloat(-2).writeFloat(3.5f);
-			header(out, 26, layout.serializerId(ValueType.STRING));
+			header(out, 26, layout.serializerId(MetadataValueType.STRING));
 			VARINT_STRING.encode(out, "A".repeat(4096));
 			out.writeByte(255);
 		});

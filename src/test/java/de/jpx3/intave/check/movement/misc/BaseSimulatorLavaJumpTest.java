@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.movement.misc;
 
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.check.movement.simulator.Simulation;
@@ -111,7 +111,7 @@ final class BaseSimulatorLavaJumpTest {
 			}
 		);
 		User user = UserFactory.createTestUserFor(player, (usr, key) -> switch (key) {
-			case "blockCache" -> new MockFullBlockStaticPlane();
+			case "blocks" -> new MockFullBlockStaticPlane();
 			case "protocolVersion" -> protocolVersion;
 			default -> null;
 		});

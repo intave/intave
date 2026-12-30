@@ -522,7 +522,7 @@ public final class EntityTracker extends Module {
       DebugBoxRenderer debugBoxes = Modules.debugBoxes();
 	    debugBoxes.recordHitboxChange(
 		    user, entity,
-		    new Entity.HitboxChange(null, entity.boundingBox(), Entity.HitboxChange.Cause.SPAWN, null)
+		    new Entity.HitboxChange(null, entity.boundingBox(), HitboxChangeCause.SPAWN, null)
 	    );
     }
   }

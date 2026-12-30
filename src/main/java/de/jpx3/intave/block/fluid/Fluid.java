@@ -11,14 +11,12 @@
 
 package de.jpx3.intave.block.fluid;
 
-import de.jpx3.intave.block.access.VolatileBlockAccess;
-import de.jpx3.intave.block.physics.BlockProperties;
 import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.user.User;
 import io.netty.buffer.ByteBuf;
-import org.bukkit.Material;
 
 public interface Fluid {
 	StreamCodec<ByteBuf, ByteBuf, Fluid> STREAM_CODEC = StreamCodec.dispatchBuilder(Fluid.class, ByteBufStreamCodecs.UNSIGNED_BYTE)
@@ -40,15 +38,17 @@ public interface Fluid {
 	float height();
 
 	default float heightAt(User user, int x, int y, int z) {
-		return similarTo(VolatileBlockAccess.fluidAccess(user, x, y + 1, z)) ? 1.0F : height();
+		return similarTo(user.blocks().fluidAt(x, y + 1, z)) ? 1.0F : height();
 	}
 
 	default float heightForCamera(User user, int x, int y, int z) {
 		if (isSource()) {
 			int aboveY = y + 1;
-			Material type = VolatileBlockAccess.typeAccess(user, x, aboveY, z);
-			BlockShape shape = VolatileBlockAccess.collisionShapeAccess(user, x, aboveY, z);
-			if (BlockProperties.hasSturdyDownFace(type, shape.normalized(x, aboveY, z))) return 1.0F;
+			Material type = user.blocks().typeAt(x, aboveY, z);
+			BlockShape shape = user.blocks().collisionShapeAt(x, aboveY, z);
+			if (type.hasSturdyDownFace(shape.toLocalSpace(x, aboveY, z))) {
+				return 1.0F;
+			}
 		}
 		return heightAt(user, x, y, z);
 	}

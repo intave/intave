@@ -20,7 +20,7 @@ import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.PlayerAction;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.meta.MovementMetadata.IgnoredMovement;
+import de.jpx3.intave.user.meta.IgnoredMovement;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

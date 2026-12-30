@@ -12,6 +12,7 @@
 package de.jpx3.intave.block;
 
 import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.shape.ShapeCacheBehavior;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.share.BlockPosition;
@@ -44,6 +45,30 @@ public final class FenceGateBlock extends Block {
 
 	FenceGateBlock(Material material, StateDefinition definition) {
 		super(material, PROPERTIES, definition);
+	}
+
+	@Override
+	public ShapeCacheBehavior shapeCacheBehavior(int protocolVersion) {
+		return protocolVersion >= VER_1_9 && protocolVersion < VER_1_13 ? ShapeCacheBehavior.NEIGHBORS : ShapeCacheBehavior.STATE;
+	}
+
+	@Override
+	public boolean interact(User user, BlockState state, BlockPosition position, int sequence) {
+		boolean open = state.property(OPEN);
+		Direction facing = Direction.fromAngle(user.meta().movement().rotationYaw());
+		if (!open && state.property(HORIZONTAL_FACING) == facing.getOpposite()) {
+			state = state.withProperty(HORIZONTAL_FACING, facing);
+		}
+		user.predictBlock(position, state.withProperty(OPEN, !open), sequence);
+		return true;
+	}
+
+	@Override
+	public BlockState stateForPlacement(BlockPlaceContext context) {
+		Direction facing = context.horizontalDirection();
+		boolean inWall = context.neighbor(facing.rotateY()).block() instanceof WallBlock
+			|| context.neighbor(facing.rotateYCCW()).block() instanceof WallBlock;
+		return defaultBlockState().withProperty(HORIZONTAL_FACING, facing).withProperty(IN_WALL, inWall);
 	}
 
 	@Override

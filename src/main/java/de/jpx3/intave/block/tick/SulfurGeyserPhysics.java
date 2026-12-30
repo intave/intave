@@ -11,11 +11,10 @@
 
 package de.jpx3.intave.block.tick;
 
-import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.fluid.Fluid;
-import de.jpx3.intave.block.variant.BlockVariant;
+import de.jpx3.intave.block.state.property.BlockStateProperties;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
-import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Motion;
@@ -25,15 +24,12 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
-import org.bukkit.Material;
 
 public final class SulfurGeyserPhysics {
 	static final int ALLOWED_WATER_BLOCKS_ABOVE = 4;
 	static final int MAX_LAUNCH_HEIGHT = 6 * ALLOWED_WATER_BLOCKS_ABOVE;
 	static final float BASE_LAUNCH_SPEED = 0.3F;
 	static final float LAUNCH_FORCE = 0.2F;
-
-	private static final Material POTENT_SULFUR = Material.getMaterial("POTENT_SULFUR");
 
 	private SulfurGeyserPhysics() {
 	}
@@ -42,7 +38,7 @@ public final class SulfurGeyserPhysics {
 		MetadataBundle meta = user.meta();
 		ProtocolMetadata protocol = meta.protocol();
 		AbilityMetadata abilities = meta.abilities();
-		if (!protocol.supportsSulfurGeysers() || POTENT_SULFUR == null
+		if (!protocol.supportsSulfurGeysers()
 			|| abilities.inGameMode(GameMode.SPECTATOR) || user.isDead()) {
 			return motion;
 		}
@@ -142,27 +138,21 @@ public final class SulfurGeyserPhysics {
 	}
 
 	private static boolean activeGeyserAt(User user, int blockX, int blockY, int blockZ) {
-		Material material = VolatileBlockAccess.typeAccess(user, blockX, blockY, blockZ);
-		if (material != POTENT_SULFUR) {
-			return false;
-		}
-		BlockVariant variant = VolatileBlockAccess.variantAccess(user, user.player().getWorld(), blockX, blockY, blockZ);
-		PotentSulfurState state = variant.enumProperty(PotentSulfurState.class, "potent_sulfur_state");
+		PotentSulfurState state = user.blocks().stateAt(blockX, blockY, blockZ).property(BlockStateProperties.POTENT_SULFUR_STATE);
 		return state != null && state.activeGeyser();
 	}
 
 	private static boolean sourceWaterAt(User user, int blockX, int blockY, int blockZ) {
-		Fluid fluid = VolatileBlockAccess.fluidAccess(user, blockX, blockY, blockZ);
+		Fluid fluid = user.blocks().fluidAt(blockX, blockY, blockZ);
 		return fluid.isOfWater() && fluid.isSource();
 	}
 
 	private static boolean passableAt(User user, int blockX, int blockY, int blockZ) {
-		Material material = VolatileBlockAccess.typeAccess(user, blockX, blockY, blockZ);
-		String materialName = material.name();
-		if (material == Material.AIR || material == Material.WATER || "CAVE_AIR".equals(materialName) || "VOID_AIR".equals(materialName) || "POWDER_SNOW".equals(materialName) || "SCAFFOLDING".equals(materialName)) {
+		Material material = user.blocks().typeAt(blockX, blockY, blockZ);
+		if (material.isAir() || material == Material.WATER || material == Material.POWDER_SNOW || material == Material.SCAFFOLDING) {
 			return true;
 		}
-		return VolatileBlockAccess.collisionShapeAccess(user, new BlockPosition(blockX, blockY, blockZ)).isEmpty();
+		return user.blocks().collisionShapeAt(blockX, blockY, blockZ).isEmpty();
 	}
 
 	private static void capAccumulatedFallDistance(SimulationEnvironment environment, double motionY) {

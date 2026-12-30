@@ -50,6 +50,11 @@ public final class ComposterBlock extends Block {
 	}
 
 	@Override
+	public BlockShape interactionShape(User user, BlockState state, World world, BlockPosition position) {
+		return BlockShapes.originCube();
+	}
+
+	@Override
 	public BlockShape outlineShape(User user, BlockState state, World world, BlockPosition position) {
 		return LEVELS[state.property(LEVEL_COMPOSTER)];
 	}

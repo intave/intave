@@ -13,6 +13,7 @@ package de.jpx3.intave.block.shape;
 
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.diagnostic.MemoryTraced;
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
@@ -27,7 +28,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
-import static de.jpx3.intave.share.Direction.Axis.*;
+import static de.jpx3.intave.share.Axis.*;
 
 final class CubeShape extends MemoryTraced implements BlockShape {
   private final int x, y, z;
@@ -48,7 +49,7 @@ final class CubeShape extends MemoryTraced implements BlockShape {
   }
 
   @Override
-  public double allowedOffset(Direction.Axis axis, BoundingBox other, double offset) {
+  public double allowedOffset(Axis axis, BoundingBox other, double offset) {
     // always collide if axis is selected
     boolean collidesInXAxis = axis == X_AXIS || other.max(X_AXIS) > this.min(X_AXIS) && other.min(X_AXIS) < this.max(X_AXIS);
     boolean collidesInYAxis = axis == Y_AXIS || other.max(Y_AXIS) > this.min(Y_AXIS) && other.min(Y_AXIS) < this.max(Y_AXIS);
@@ -71,7 +72,7 @@ final class CubeShape extends MemoryTraced implements BlockShape {
   }
 
   @Override
-  public double min(Direction.Axis axis) {
+  public double min(Axis axis) {
     switch (axis) {
       case X_AXIS:
         return x;
@@ -85,7 +86,7 @@ final class CubeShape extends MemoryTraced implements BlockShape {
   }
 
   @Override
-  public double max(Direction.Axis axis) {
+  public double max(Axis axis) {
     switch (axis) {
       case X_AXIS:
         return x + 1;
@@ -99,17 +100,17 @@ final class CubeShape extends MemoryTraced implements BlockShape {
   }
 
   @Override
-  public BlockShape contextualized(int posX, int posY, int posZ) {
+  public BlockShape toWorldSpace(int posX, int posY, int posZ) {
     return new CubeShape(x + posX, y + posY, z + posZ);
   }
 
   @Override
-  public BlockShape normalized(int posX, int posY, int posZ) {
+  public BlockShape toLocalSpace(int posX, int posY, int posZ) {
     return new CubeShape(x - posX, y - posY, z - posZ);
   }
 
   @Override
-  public void appendUnsortedCoordsTo(Direction.Axis axis, DoubleSet appendTo) {
+  public void appendUnsortedCoordsTo(Axis axis, DoubleSet appendTo) {
     appendTo.add(this.min(axis));
     appendTo.add(this.max(axis));
   }
@@ -304,7 +305,7 @@ final class CubeShape extends MemoryTraced implements BlockShape {
   }
 
   private static final Reference<List<BoundingBox>> NULL_REFERENCE = new WeakReference<>(null);
-  private Reference<List<BoundingBox>> boundingBoxCache = NULL_REFERENCE;
+  private volatile Reference<List<BoundingBox>> boundingBoxCache = NULL_REFERENCE;
 
   @Override
   public List<BoundingBox> elementaryBoxes() {

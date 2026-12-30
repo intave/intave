@@ -17,32 +17,21 @@ import ac.intave.access.InvalidDependencyException;
 import de.jpx3.intave.accessbackend.IntaveAccessService;
 import de.jpx3.intave.adapter.ViaVersionAdapter;
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.block.access.BlockInteractionAccess;
-import de.jpx3.intave.block.access.VolatileBlockAccess;
-import de.jpx3.intave.block.collision.modifier.CollisionModifiers;
-import de.jpx3.intave.block.fluid.Fluids;
-import de.jpx3.intave.block.interact.BlockInteractionPatches;
-import de.jpx3.intave.block.physics.BlockPhysics;
-import de.jpx3.intave.block.shape.resolve.DrillResolver;
-import de.jpx3.intave.block.shape.resolve.patch.BlockShapePatcher;
-import de.jpx3.intave.block.type.BlockTypeAccess;
-import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
-import de.jpx3.intave.block.variant.BlockVariantRegister;
 import de.jpx3.intave.check.CheckService;
-import de.jpx3.intave.config.ConfigSection;
-import de.jpx3.intave.gc.GarbageCollector;
-import de.jpx3.intave.executor.ShutdownTasks;
-import de.jpx3.intave.executor.StartupTasks;
 import de.jpx3.intave.cloud.Cloud;
 import de.jpx3.intave.command.CommandForwarder;
 import de.jpx3.intave.command.IntaveCommand;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.connect.IntaveDomains;
 import de.jpx3.intave.diagnostic.ConsoleOutput;
 import de.jpx3.intave.entity.type.EntityTypeDataAccessor;
 import de.jpx3.intave.executor.BackgroundExecutors;
+import de.jpx3.intave.executor.ShutdownTasks;
+import de.jpx3.intave.executor.StartupTasks;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Tasks;
+import de.jpx3.intave.gc.GarbageCollector;
 import de.jpx3.intave.klass.locate.Locate;
 import de.jpx3.intave.library.Libraries;
 import de.jpx3.intave.math.SinusCache;
@@ -60,14 +49,12 @@ import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.security.Base64RuntimeCheck;
 import de.jpx3.intave.security.HashAccess;
 import de.jpx3.intave.share.FriendlyByteBuf;
-import de.jpx3.intave.share.link.WrapperConverter;
 import de.jpx3.intave.user.UserRepository;
-import de.jpx3.intave.user.storage.LongTermViolationStorage;
 import de.jpx3.intave.user.i18n.DurationTranslator;
+import de.jpx3.intave.user.storage.LongTermViolationStorage;
 import de.jpx3.intave.version.IntaveVersion;
 import de.jpx3.intave.version.IntaveVersionList;
 import de.jpx3.intave.version.JavaVersion;
-import de.jpx3.intave.world.chunk.ChunkProviderServerAccess;
 import de.jpx3.intave.world.permission.WorldPermission;
 import org.bukkit.ChatColor;
 import org.bukkit.command.PluginCommand;
@@ -162,7 +149,6 @@ public final class IntavePlugin extends JavaPlugin {
     Modules.proceedBoot(BootSegment.STAGE_4);
 
     PacketTypeRegistries.setup();
-    DrillResolver.serverInit();
 
     IntaveDomains.setup();
 
@@ -196,7 +182,6 @@ public final class IntavePlugin extends JavaPlugin {
 
       EntityTypeDataAccessor.setup();
 
-      ChunkProviderServerAccess.setup();
 
       cloud.init();
 
@@ -213,26 +198,14 @@ public final class IntavePlugin extends JavaPlugin {
       VERSION_DETAILS |= 0x100;
       VERSION_DETAILS |= 0x200;
 
-      BlockVariantRegister.index();
-
       // stage 7
       Modules.proceedBoot(BootSegment.STAGE_7);
 
       UserRepository.setup();
-      WrapperConverter.setup();
-      Fluids.setup();
 
-      VolatileBlockAccess.setup();
-      BlockVariantNativeAccess.setup();
-      BlockInteractionAccess.setup();
-      BlockTypeAccess.setup();
-      CollisionModifiers.setup();
       ViaVersionAdapter.setup();
       WorldPermission.setup();
-      BlockPhysics.setup();
       ItemProperties.setup();
-      BlockShapePatcher.setup();
-      BlockInteractionPatches.setup();
 
       versions = new IntaveVersionList();
       try {
@@ -254,14 +227,6 @@ public final class IntavePlugin extends JavaPlugin {
       checkService = new CheckService(this);
 
       getCommand(command.label()).setExecutor(new CommandForwarder());
-
-      if (IntaveControl.DISABLE_BLOCK_CACHING_ENTIRELY) {
-        logger().info("This version does not cache block-accesses");
-      }
-
-      if (IntaveControl.DEBUG_VARIANT_COMPILATION) {
-        logger().info("This version outputs debug information for block-variant compilation");
-      }
 
       checkService.setup();
 

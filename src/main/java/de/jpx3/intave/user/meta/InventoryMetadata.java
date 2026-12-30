@@ -14,6 +14,7 @@ package de.jpx3.intave.user.meta;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.environment.RiptideSpin;
 import de.jpx3.intave.item.EquipmentSlot;
 import de.jpx3.intave.item.ItemStack.AttackRange;
@@ -27,7 +28,6 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.ChatColor;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
@@ -141,7 +141,7 @@ public final class InventoryMetadata {
   public boolean matchesActiveItem(@Nullable de.jpx3.intave.item.ItemStack stack) {
     if (stack == null) return false;
     return activeWireItem != null ? activeWireItem.equals(stack.type())
-      : stack.bukkitMaterial().orElse(Material.AIR) == activeItemType && activeItemType != Material.AIR;
+      : stack.material() == activeItemType && activeItemType != Material.AIR;
   }
 
   public boolean activeItemAllowsSprinting() {
@@ -241,7 +241,7 @@ public final class InventoryMetadata {
       } else if (spinChanged || clientConfirmedItemUseSequence == expectedSequence
         || serverCompletedItemUseSequence == expectedSequence
         || serverRefusedItemUseSequence == expectedSequence
-        || SHIELD.equals(activeWireItem) || activeItemType.name().equals("SHIELD")) {
+        || SHIELD.equals(activeWireItem) || activeItemType == Material.SHIELD) {
         // LocalPlayer.onSyncedDataUpdated reads the use bit even when only the spin bit
         // changed. A local charge or a raised shield may never have been confirmed.
         deactivateHandFromServer();
@@ -306,10 +306,8 @@ public final class InventoryMetadata {
     return new ArrayList<>(profiles);
   }
 
-  @Nullable
   public Material offhandItemType() {
-    ItemStack item = offhandItem();
-    return item == null || item.getAmount() == 0 ? Material.AIR : item.getType();
+    return equippedType(EquipmentSlot.OFF_HAND);
   }
 
   public boolean offhandItemPrimary() {
@@ -343,8 +341,12 @@ public final class InventoryMetadata {
   }
 
   public Material heldItemType() {
-    ItemStack heldItem = heldItem();
-    return heldItem == null || heldItem.getAmount() == 0 ? Material.AIR : heldItem.getType();
+    return equippedType(EquipmentSlot.MAIN_HAND);
+  }
+
+  private Material equippedType(EquipmentSlot slot) {
+    de.jpx3.intave.item.ItemStack stack = playerInventory.equipped(slot);
+    return stack == null || stack.amount() <= 0 ? Material.AIR : stack.material();
   }
 
   public boolean inventoryOpen() {
@@ -394,7 +396,7 @@ public final class InventoryMetadata {
       return true;
     }
     clearItemUseSearchTransitions(movement);
-    activateHand(requestedHand, stack.bukkitMaterial().orElse(Material.AIR), stack.type(),
+    activateHand(requestedHand, stack.material(), stack.type(),
       ItemProperties.clientFoodConsumable(user, stack), profile);
     playerInventory.predictHornCooldown(stack, user.meta().protocol().sendsClientTickEnd());
     return true;

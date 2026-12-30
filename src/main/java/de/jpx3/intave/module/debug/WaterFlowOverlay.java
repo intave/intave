@@ -12,16 +12,13 @@
 package de.jpx3.intave.module.debug;
 
 import de.jpx3.intave.block.Blocks;
-import de.jpx3.intave.block.type.Material;
-import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.fluid.FluidFlow;
 import de.jpx3.intave.block.fluid.Fluids;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.world.WorldHeight;
-import org.bukkit.World;
 
 import java.util.*;
 import java.util.concurrent.TimeUnit;
@@ -65,7 +62,6 @@ final class WaterFlowOverlay implements DebugOverlay.Ticking {
     long now = System.nanoTime();
     if (now - lastRefresh < REFRESH_INTERVAL) return;
     lastRefresh = now;
-    World world = user.player().getWorld();
     BlockPosition center = user.meta().movement().position().toBlockPosition();
     FluidFlow flow = Fluids.suitableFluidflowFor(user);
     boolean displays = user.protocolVersion() >= VER_1_19_4;
@@ -76,8 +72,7 @@ final class WaterFlowOverlay implements DebugOverlay.Ticking {
     for (BlockPosition offset : OFFSETS) {
       BlockPosition pos = center.add(offset);
       int x = pos.getX(), y = pos.getY(), z = pos.getZ();
-      if (!WorldHeight.contains(world, y) || !VolatileBlockAccess.isInLoadedChunk(world, x, z)) continue;
-      Fluid fluid = VolatileBlockAccess.fluidAccess(user, world, x, y, z);
+      Fluid fluid = user.blocks().fluidAt(x, y, z);
       if (!fluid.isOfWater()) continue;
       stale.remove(pos);
       WaterFlowMarker marker = markers.computeIfAbsent(pos, key -> new WaterFlowMarker(key, displays ? allocateIds.applyAsInt(WaterFlowMarker.MAX_PARTS) : 0));

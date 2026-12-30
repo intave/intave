@@ -11,18 +11,19 @@
 
 package de.jpx3.intave.module.test.record;
 
-import de.jpx3.intave.check.movement.update.SetOrAddMotion;
+import com.google.common.collect.Maps;
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.fluid.Fluid;
-import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.shape.BlockShape;
-import de.jpx3.intave.block.variant.BlockVariant;
-import de.jpx3.intave.block.variant.BlockVariantRegister;
+import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.environment.Pose;
+import de.jpx3.intave.check.movement.update.MotionUpdateMode;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.codec.smart.SmartCodecDecodeResult;
 import de.jpx3.intave.module.test.record.action.Action;
 import de.jpx3.intave.module.test.record.action.AttackReduction;
 import de.jpx3.intave.module.test.record.action.MotionChange;
@@ -41,7 +42,6 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import org.bukkit.Material;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -54,29 +54,29 @@ import static de.jpx3.intave.share.ClientMath.floor;
 public final class MovementRecording {
 	private static final double BLOCK_CAPTURE_RADIUS = 6.0D;
 	private static final int GEYSER_CAPTURE_DEPTH = 24;
-	private static final MaterialVariantStore AIR = MaterialVariantStore.air();
-	private static final StreamCodec<ByteBuf, ByteBuf, Map<Material, Map<Integer, BlockShape>>> COLLISION_SHAPES_CODEC = ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.MATERIAL, ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.INTEGER, BlockShape.STREAM_CODEC));
+	private static final StreamCodec<ByteBuf, ByteBuf, Map<Material, Map<Integer, BlockShape>>> COLLISION_SHAPES_CODEC = ByteBufStreamCodecs.mapCodec(Material.STREAM_CODEC, ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.INTEGER, BlockShape.STREAM_CODEC));
 
-	private static final StreamCodec<ByteBuf, ByteBuf, Map<Material, Map<Integer, Fluid>>> FLUIDS_CODEC = ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.MATERIAL, ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.INTEGER, Fluid.STREAM_CODEC));
-	private static final StreamCodec<ByteBuf, ByteBuf, Map<Material, Map<Integer, BlockVariant>>> BLOCK_VARIANTS_CODEC = ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.MATERIAL, ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.INTEGER, BlockVariant.STREAM_CODEC));
+	private static final StreamCodec<ByteBuf, ByteBuf, Map<Material, Map<Integer, Fluid>>> FLUIDS_CODEC = ByteBufStreamCodecs.mapCodec(Material.STREAM_CODEC, ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.INTEGER, Fluid.STREAM_CODEC));
+	private static final StreamCodec<ByteBuf, ByteBuf, Map<Material, Map<Integer, Map<String, Comparable<?>>>>> BLOCK_STATES_CODEC =
+		ByteBufStreamCodecs.mapCodec(Material.STREAM_CODEC, ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.INTEGER, BlockState.NAMED_PROPERTIES_CODEC));
 	private static final StreamCodec<ByteBuf, ByteBuf, Map<String, Attribute>> ATTRIBUTES_CODEC = ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.STRING, Attribute.STREAM_CODEC);
 	private static final StreamCodec<ByteBuf, ByteBuf, List<Map<String, Attribute>>> FRAME_ATTRIBUTES_CODEC = ByteBufStreamCodecs.listCodecOf(ATTRIBUTES_CODEC);
 
 	public static final StreamCodec<ByteBuf, ByteBuf, MovementRecording> STREAM_CODEC =
-		ByteBufStreamCodecs.smartReflectionCodecBuilder(MovementRecording.class)
-			.field("internalId", ByteBufStreamCodecs.UUID)
-			.field("clientProtocolVersion", ByteBufStreamCodecs.INTEGER, () -> 47)
-			.field("serverVersion", MinecraftVersion.STREAM_CODEC, () -> MinecraftVersions.VER1_21_4)
-			.field("frames", MoveFrame.LIST_STREAM_CODEC)
-			.field("frameAttributes", FRAME_ATTRIBUTES_CODEC, LinkedList::new)
-			.field("actions", Action.LIST_STREAM_CODEC, LinkedList::new)
-			.field("collisionShapes", COLLISION_SHAPES_CODEC, HashMap::new)
-			.field("fluids", FLUIDS_CODEC, HashMap::new)
-			.field("blockVariants", BLOCK_VARIANTS_CODEC, HashMap::new)
-			.field("packetDrivenItemUse", ByteBufStreamCodecs.BOOLEAN, () -> false)
-			.field("clientWireMovement", ByteBufStreamCodecs.BOOLEAN, () -> false)
-			.field("tracksAttackCooldownResets", ByteBufStreamCodecs.BOOLEAN, () -> false)
-			.build();
+		ByteBufStreamCodecs.<MovementRecording>smartCodec()
+			.field("internalId", ByteBufStreamCodecs.UUID, MovementRecording::internalId)
+			.field("clientProtocolVersion", ByteBufStreamCodecs.INTEGER, MovementRecording::clientProtocolVersion, 47)
+			.field("serverVersion", MinecraftVersion.STREAM_CODEC, MovementRecording::serverVersion, MinecraftVersions.VER1_21_4)
+			.field("frames", MoveFrame.LIST_STREAM_CODEC, MovementRecording::frames)
+			.field("frameAttributes", FRAME_ATTRIBUTES_CODEC, recording -> recording.frameAttributes, Collections.emptyList())
+			.field("actions", Action.LIST_STREAM_CODEC, MovementRecording::actions, Collections.emptyList())
+			.field("collisionShapes", COLLISION_SHAPES_CODEC, MovementRecording::collisionShapes, Collections.emptyMap())
+			.field("fluids", FLUIDS_CODEC, MovementRecording::fluids, Collections.emptyMap())
+			.field("blockStates", BLOCK_STATES_CODEC, MovementRecording::stateProperties, Collections.emptyMap())
+			.field("packetDrivenItemUse", ByteBufStreamCodecs.BOOLEAN, MovementRecording::packetDrivenItemUse, false)
+			.field("clientWireMovement", ByteBufStreamCodecs.BOOLEAN, MovementRecording::clientWireMovement, false)
+			.field("tracksAttackCooldownResets", ByteBufStreamCodecs.BOOLEAN, recording -> recording.tracksAttackCooldownResets, false)
+			.build(MovementRecording::decode);
 
 	private final UUID internalId;
 	private final int clientProtocolVersion;
@@ -84,32 +84,90 @@ public final class MovementRecording {
 	private final List<Action> actions = new LinkedList<>();
 	private final List<MoveFrame> frames = new LinkedList<>();
 	private final List<Map<String, Attribute>> frameAttributes = new LinkedList<>();
-	private final Long2ObjectMap<MaterialVariantStore> blocks = new Long2ObjectOpenHashMap<>();
+	private final Long2ObjectMap<BlockState> lastRecordedStates = new Long2ObjectOpenHashMap<>();
 	private final Map<VelocityToken, VelocityInterval> velocities = new LinkedHashMap<>();
-	private final Map<Material, Map<Integer, BlockShape>> collisionShapes;
-	private final Map<Material, Map<Integer, Fluid>> fluids;
-	private final Map<Material, Map<Integer, BlockVariant>> blockVariants;
+	private final Map<Material, Map<Integer, BlockShape>> collisionShapes = new HashMap<>();
+	private final Map<Material, Map<Integer, Fluid>> fluids = new HashMap<>();
+	private final Map<Material, Map<Integer, BlockState>> blockStates = new HashMap<>();
 	private final boolean packetDrivenItemUse;
 	private final boolean clientWireMovement;
 	private final boolean tracksAttackCooldownResets;
-	private final Set<MaterialVariantStore> recordedMetadata = Collections.newSetFromMap(new IdentityHashMap<>());
+	private final Set<BlockState> recordedMetadata = Collections.newSetFromMap(new IdentityHashMap<>());
 	private @Nullable Entity pendingRiderLook;
 	private @Nullable Entity jumpingVehicle;
 	private @Nullable Integer jumpCharge;
 
-	MovementRecording(UUID internalId, int clientProtocolVersion, MinecraftVersion serverVersion, List<MoveFrame> frames, List<Map<String, Attribute>> frameAttributes, List<Action> actions, Map<Material, Map<Integer, BlockShape>> collisionShapes, Map<Material, Map<Integer, Fluid>> fluids, Map<Material, Map<Integer, BlockVariant>> blockVariants, boolean packetDrivenItemUse, boolean clientWireMovement, boolean tracksAttackCooldownResets) {
+	private MovementRecording(
+		UUID internalId, int clientProtocolVersion, MinecraftVersion serverVersion,
+		boolean packetDrivenItemUse, boolean clientWireMovement, boolean tracksAttackCooldownResets
+	) {
 		this.internalId = Objects.requireNonNull(internalId, "internalId cannot be null");
 		this.clientProtocolVersion = clientProtocolVersion;
 		this.serverVersion = Objects.requireNonNull(serverVersion, "serverVersion cannot be null");
-		this.frames.addAll(Objects.requireNonNull(frames, "frames cannot be null"));
-		this.frameAttributes.addAll(Objects.requireNonNull(frameAttributes, "frameAttributes cannot be null"));
-		this.actions.addAll(Objects.requireNonNull(actions, "actions cannot be null"));
-		this.collisionShapes = Objects.requireNonNull(collisionShapes, "collisionShapes cannot be null");
-		this.fluids = Objects.requireNonNull(fluids, "fluids cannot be null");
-		this.blockVariants = Objects.requireNonNull(blockVariants, "blockVariants cannot be null");
 		this.packetDrivenItemUse = packetDrivenItemUse;
 		this.clientWireMovement = clientWireMovement;
 		this.tracksAttackCooldownResets = tracksAttackCooldownResets;
+	}
+
+	private static MovementRecording decode(SmartCodecDecodeResult fields) {
+		MovementRecording recording = new MovementRecording(
+			fields.getOrDefault("internalId", null), fields.integerValue("clientProtocolVersion"), fields.getOrDefault("serverVersion", null),
+			fields.booleanValue("packetDrivenItemUse"), fields.booleanValue("clientWireMovement"), fields.booleanValue("tracksAttackCooldownResets")
+		);
+		recording.frames.addAll(fields.getOrDefault("frames", Collections.emptyList()));
+		recording.frameAttributes.addAll(fields.getOrDefault("frameAttributes", Collections.emptyList()));
+		recording.actions.addAll(fields.getOrDefault("actions", Collections.emptyList()));
+		recording.collisionShapes.putAll(fields.getOrDefault("collisionShapes", Collections.emptyMap()));
+		recording.fluids.putAll(fields.getOrDefault("fluids", Collections.emptyMap()));
+		Map<Material, Map<Integer, Map<String, Comparable<?>>>> states = fields.getOrDefault("blockStates", Collections.emptyMap());
+		byte[] legacy = fields.unknownFields().get("blockVariants");
+		if (legacy != null && states.isEmpty()) {
+			recording.readLegacyBlockStates(legacy);
+		} else {
+			states.forEach((type, entries) -> entries.forEach((index, properties) -> recording.restoreBlockState(type, index, properties)));
+		}
+		return recording;
+	}
+
+	private Map<Material, Map<Integer, Map<String, Comparable<?>>>> stateProperties() {
+		return Maps.transformValues(blockStates, states -> Maps.transformValues(states, BlockState::namedProperties));
+	}
+
+	// Old PTR files nested a tagged value and a redundant server index inside each material/index entry.
+	private void readLegacyBlockStates(byte[] data) {
+		ByteBuf input = Unpooled.wrappedBuffer(data);
+		try {
+			int materials = legacyMapSize(input);
+			for (int i = 0; i < materials; i++) {
+				Material type = Material.STREAM_CODEC.decode(input);
+				int states = legacyMapSize(input);
+				for (int j = 0; j < states; j++) {
+					int index = input.readInt();
+					int tag = input.readUnsignedByte();
+					if (tag == 0) {
+						restoreBlockState(type, index, Collections.emptyMap());
+					} else if (tag == 1) {
+						input.skipBytes(Integer.BYTES);
+						restoreBlockState(type, index, BlockState.NAMED_PROPERTIES_CODEC.decode(input));
+					} else {
+						throw new IllegalArgumentException("Unknown legacy block state tag " + tag);
+					}
+				}
+			}
+			if (input.isReadable()) {
+				throw new IllegalArgumentException("Trailing legacy block state data");
+			}
+		} finally {
+			input.release();
+		}
+	}
+
+	private static int legacyMapSize(ByteBuf input) {
+		int size = input.readInt();
+		if (size < 0 || size > 8192) {
+			throw new IllegalArgumentException("Invalid legacy block state map size " + size);
+		}
+		return size;
 	}
 
 	private void appendFrame(MoveFrame frame) {
@@ -150,7 +208,7 @@ public final class MovementRecording {
 			input = input.withKeysSetTo(movement.legacyVehicleForwardKey, movement.legacyVehicleStrafeKey,
 				movement.clientPressedJump, input.sneakKey(), input.sprintKey());
 		}
-		Map<BlockPosition, MaterialVariantStore> delta = nearbyBlockDelta(user.blockCache(), movement.boundingBox(), position);
+		Map<BlockPosition, BlockStateKey> delta = nearbyBlockDelta(user.blocks(), movement.boundingBox(), position);
 		appendFrame(new MoveFrame(position, view.copy(), delta, input, movement.gliding, movement.pose(),
 			MovementFrameState.capture(user), driving ? packet.onGround() : null, ride));
 		frameAttributes.add(new HashMap<>(user.meta().abilities().attributeSnapshot()));
@@ -172,12 +230,12 @@ public final class MovementRecording {
 		jumpCharge = null;
 	}
 
-	public void insertFrame(BoundingBox boundingBox, Input input, @Nullable Position position, @Nullable Rotation rotation, BlockCache blockCache, boolean gliding) {
-		insertFrame(boundingBox, input, position, rotation, blockCache, Collections.emptyMap(), gliding, null);
+	public void insertFrame(BoundingBox boundingBox, Input input, @Nullable Position position, @Nullable Rotation rotation, BlockView blockView, boolean gliding) {
+		insertFrame(boundingBox, input, position, rotation, blockView, Collections.emptyMap(), gliding, null);
 	}
 
-	public void insertFrame(BoundingBox boundingBox, Input input, @Nullable Position position, @Nullable Rotation rotation, BlockCache blockCache, Map<String, Attribute> attributes, boolean gliding, @Nullable Pose physicalPose) {
-		Map<BlockPosition, MaterialVariantStore> dirtyBlocks = nearbyBlockDelta(blockCache, boundingBox, position);
+	public void insertFrame(BoundingBox boundingBox, Input input, @Nullable Position position, @Nullable Rotation rotation, BlockView blockView, Map<String, Attribute> attributes, boolean gliding, @Nullable Pose physicalPose) {
+		Map<BlockPosition, BlockStateKey> dirtyBlocks = nearbyBlockDelta(blockView, boundingBox, position);
 		appendFrame(new MoveFrame(position, rotation, dirtyBlocks, input, gliding, physicalPose));
 		frameAttributes.add(new HashMap<>(attributes));
 	}
@@ -187,14 +245,14 @@ public final class MovementRecording {
 		Input input,
 		@Nullable Position position,
 		@Nullable Rotation rotation,
-		BlockCache blockCache,
+		BlockView blockView,
 		Map<String, Attribute> attributes,
 		boolean gliding,
 		@Nullable Pose physicalPose,
 		MovementFrameState frameState
 	) {
 		insertFrame(
-			boundingBox, input, position, rotation, blockCache, attributes,
+			boundingBox, input, position, rotation, blockView, attributes,
 			gliding, physicalPose, frameState, null
 		);
 	}
@@ -204,14 +262,14 @@ public final class MovementRecording {
 		Input input,
 		@Nullable Position position,
 		@Nullable Rotation rotation,
-		BlockCache blockCache,
+		BlockView blockView,
 		Map<String, Attribute> attributes,
 		boolean gliding,
 		@Nullable Pose physicalPose,
 		MovementFrameState frameState,
 		@Nullable Boolean clientOnGround
 	) {
-		Map<BlockPosition, MaterialVariantStore> dirtyBlocks = nearbyBlockDelta(blockCache, boundingBox, position);
+		Map<BlockPosition, BlockStateKey> dirtyBlocks = nearbyBlockDelta(blockView, boundingBox, position);
 		appendFrame(new MoveFrame(
 			position, rotation, dirtyBlocks, input, gliding, physicalPose,
 			Objects.requireNonNull(frameState, "frameState"), clientOnGround
@@ -244,7 +302,7 @@ public final class MovementRecording {
 		return beginVelocity(motion, null);
 	}
 
-	public synchronized VelocityToken beginVelocity(Motion motion, @Nullable SetOrAddMotion.Mode vehicleMode) {
+	public synchronized VelocityToken beginVelocity(Motion motion, @Nullable MotionUpdateMode vehicleMode) {
 		VelocityToken token = new VelocityToken();
 		velocities.put(token, new VelocityInterval(motion.copy(), ticks(), vehicleMode));
 		return token;
@@ -315,27 +373,27 @@ public final class MovementRecording {
 		frames.clear();
 		frameAttributes.clear();
 		actions.clear();
-		blocks.clear();
+		lastRecordedStates.clear();
 		velocities.clear();
 		collisionShapes.clear();
 		fluids.clear();
-		blockVariants.clear();
+		blockStates.clear();
 		recordedMetadata.clear();
 	}
 
-	private Map<BlockPosition, MaterialVariantStore> nearbyBlockDelta(BlockCache blockCache, BoundingBox boundingBox, @Nullable Position position) {
+	private Map<BlockPosition, BlockStateKey> nearbyBlockDelta(BlockView blockView, BoundingBox boundingBox, @Nullable Position position) {
 		if (position == null) {
 			return Collections.emptyMap();
 		}
 
-		Map<BlockPosition, MaterialVariantStore> delta = new HashMap<>();
+		Map<BlockPosition, BlockStateKey> delta = new HashMap<>();
 		int minX = floor(boundingBox.minX - BLOCK_CAPTURE_RADIUS);
 		int minY = floor(boundingBox.minY - BLOCK_CAPTURE_RADIUS);
 		int minZ = floor(boundingBox.minZ - BLOCK_CAPTURE_RADIUS);
 		int maxX = floor(boundingBox.maxX + BLOCK_CAPTURE_RADIUS);
 		int maxY = floor(boundingBox.maxY + BLOCK_CAPTURE_RADIUS);
 		int maxZ = floor(boundingBox.maxZ + BLOCK_CAPTURE_RADIUS);
-		captureBlocks(blockCache, delta, minX, minY, minZ, maxX, maxY, maxZ);
+		captureBlocks(blockView, delta, minX, minY, minZ, maxX, maxY, maxZ);
 
 		int geyserMinX = floor(boundingBox.minX);
 		int geyserMinY = floor(boundingBox.minY) - GEYSER_CAPTURE_DEPTH;
@@ -343,7 +401,7 @@ public final class MovementRecording {
 		int geyserMaxX = (int) Math.ceil(boundingBox.maxX) - 1;
 		int geyserMaxZ = (int) Math.ceil(boundingBox.maxZ) - 1;
 		captureBlocks(
-			blockCache, delta,
+			blockView, delta,
 			geyserMinX, geyserMinY, geyserMinZ,
 			geyserMaxX, minY - 1, geyserMaxZ
 		);
@@ -351,8 +409,8 @@ public final class MovementRecording {
 	}
 
 	private void captureBlocks(
-		BlockCache blockCache,
-		Map<BlockPosition, MaterialVariantStore> delta,
+		BlockView blockView,
+		Map<BlockPosition, BlockStateKey> delta,
 		int minX,
 		int minY,
 		int minZ,
@@ -363,60 +421,32 @@ public final class MovementRecording {
 		for (int x = minX; x <= maxX; x++) {
 			for (int y = minY; y <= maxY; y++) {
 				for (int z = minZ; z <= maxZ; z++) {
-					captureBlock(blockCache, delta, x, y, z);
+					captureBlock(blockView, delta, x, y, z);
 				}
 			}
 		}
 	}
 
-	private void captureBlock(BlockCache blockCache, Map<BlockPosition, MaterialVariantStore> delta, int x, int y, int z) {
-		BlockCacheEntry state = blockCache.peekStateAt(x, y, z);
-		Material type;
-		if (state == null) {
-			type = blockCache.typeAt(x, y, z);
-			state = blockCache.peekStateAt(x, y, z);
-		} else {
-			type = state.type();
-		}
-		int index = state == null ? blockCache.variantIndexAt(x, y, z) : state.variantIndex();
-		MaterialVariantStore newStore = type == Material.AIR ? AIR : MaterialVariantStore.of(type, index);
+	private void captureBlock(BlockView blockView, Map<BlockPosition, BlockStateKey> delta, int x, int y, int z) {
+		BlockState state = blockView.stateAt(x, y, z);
+		Material type = state.material();
+		int index = state.indexInBlock();
 		long blockKey = MutableBlockPosition.asLong(x, y, z);
-		MaterialVariantStore oldStore = type == Material.AIR
-			? blocks.remove(blockKey)
-			: blocks.put(blockKey, newStore);
-		if (newStore != oldStore && (oldStore != null || type != Material.AIR)) {
-			delta.put(new BlockPosition(x, y, z), newStore);
+		BlockState previous = type == Material.AIR ? lastRecordedStates.remove(blockKey) : lastRecordedStates.put(blockKey, state);
+		if (state != previous && (previous != null || type != Material.AIR)) {
+			delta.put(new BlockPosition(x, y, z), BlockStateKey.of(type, index));
 		}
-		if (recordedMetadata.contains(newStore)) {
+		if (!recordedMetadata.add(state)) {
 			return;
 		}
 
-		Map<Integer, BlockShape> shapes = collisionShapes.get(type);
-		if (shapes == null) {
-			shapes = new HashMap<>();
-			collisionShapes.put(type, shapes);
+		collisionShapes.computeIfAbsent(type, ignored -> new HashMap<>())
+			.computeIfAbsent(index, ignored -> blockView.collisionShapeAt(state, x, y, z).toLocalSpace(x, y, z));
+		fluids.computeIfAbsent(type, ignored -> new HashMap<>())
+			.computeIfAbsent(index, ignored -> blockView.fluidAt(x, y, z));
+		if (type != Material.AIR) {
+			recordBlockState(state);
 		}
-		if (!shapes.containsKey(index)) {
-			BlockShape shape = state == null
-				? blockCache.collisionShapeAt(x, y, z)
-				: state.collisionShape();
-			shapes.put(index, shape.normalized(x, y, z));
-		}
-
-		Map<Integer, Fluid> typeFluids = fluids.get(type);
-		if (typeFluids == null) {
-			typeFluids = new HashMap<>();
-			fluids.put(type, typeFluids);
-		}
-		if (!typeFluids.containsKey(index)) {
-			typeFluids.put(index, Fluids.fluidStateOf(type, index));
-		}
-
-		if (BlockVariantRegister.isIndexed(type)) {
-			Map<Integer, BlockVariant> variants = blockVariants.computeIfAbsent(type, key -> new HashMap<>());
-			variants.computeIfAbsent(index, key -> BlockVariantRegister.variantOf(type, key).copy());
-		}
-		recordedMetadata.add(newStore);
 	}
 
 	public UUID internalId() {
@@ -477,16 +507,19 @@ public final class MovementRecording {
 		return fluids;
 	}
 
-	public void recordBlockVariant(Material type, int variantIndex, BlockVariant variant) {
-		blockVariants.computeIfAbsent(type, key -> new HashMap<>()).computeIfAbsent(variantIndex, key -> variant.copy());
+	public void recordBlockState(BlockState state) {
+		blockStates.computeIfAbsent(state.material(), ignored -> new HashMap<>()).putIfAbsent(state.indexInBlock(), state);
 	}
 
-	public @Nullable BlockVariant blockVariant(Material type, int variantIndex) {
-		return blockVariants.getOrDefault(type, Collections.emptyMap()).get(variantIndex);
+	// A frame's index belongs to the recording. Only the named properties identify the state across registries.
+	private void restoreBlockState(Material type, int index, Map<String, Comparable<?>> properties) {
+		BlockState state = BlockState.fromProperties(type, clientProtocolVersion, properties);
+		blockStates.computeIfAbsent(type, ignored -> new HashMap<>()).put(index, state);
 	}
 
-	public Map<Material, Map<Integer, BlockVariant>> blockVariants() {
-		return blockVariants;
+	public BlockState blockState(BlockStateKey key) {
+		BlockState state = blockStates.getOrDefault(key.type(), Collections.emptyMap()).get(key.stateIndex());
+		return state == null ? BlockState.fromProperties(key.type(), clientProtocolVersion, Collections.emptyMap()) : state;
 	}
 
 	public boolean clientWireMovement() {
@@ -499,7 +532,7 @@ public final class MovementRecording {
 
 	@Override
 	public String toString() {
-		return "MovementRecording{" + "internalId=" + internalId + ", clientProtocolVersion=" + clientProtocolVersion + ", serverVersion='" + serverVersion + '\'' + ", frames=" + frames + ", actions=" + actions + ", collisionShapes=" + collisionShapes + ", fluids=" + fluids + ", blockVariants=" + blockVariants + ", packetDrivenItemUse=" + packetDrivenItemUse + '}';
+		return "MovementRecording{" + "internalId=" + internalId + ", clientProtocolVersion=" + clientProtocolVersion + ", serverVersion='" + serverVersion + '\'' + ", frames=" + frames + ", actions=" + actions + ", collisionShapes=" + collisionShapes + ", fluids=" + fluids + ", blockStates=" + blockStates + ", packetDrivenItemUse=" + packetDrivenItemUse + '}';
 	}
 
 	@Override
@@ -507,7 +540,7 @@ public final class MovementRecording {
 		if (this == obj) return true;
 		if (obj == null || getClass() != obj.getClass()) return false;
 		MovementRecording that = (MovementRecording) obj;
-		return Objects.equals(internalId, that.internalId) && clientProtocolVersion == that.clientProtocolVersion && clientWireMovement == that.clientWireMovement && tracksAttackCooldownResets == that.tracksAttackCooldownResets && packetDrivenItemUse == that.packetDrivenItemUse && Objects.equals(serverVersion, that.serverVersion) && Objects.equals(frames, that.frames) && frameAttributesEqual(frameAttributes, that.frameAttributes) && Objects.equals(collisionShapes, that.collisionShapes) && Objects.equals(actions, that.actions) && Objects.equals(fluids, that.fluids) && Objects.equals(blockVariants, that.blockVariants);
+		return Objects.equals(internalId, that.internalId) && clientProtocolVersion == that.clientProtocolVersion && clientWireMovement == that.clientWireMovement && tracksAttackCooldownResets == that.tracksAttackCooldownResets && packetDrivenItemUse == that.packetDrivenItemUse && Objects.equals(serverVersion, that.serverVersion) && Objects.equals(frames, that.frames) && frameAttributesEqual(frameAttributes, that.frameAttributes) && Objects.equals(collisionShapes, that.collisionShapes) && Objects.equals(actions, that.actions) && Objects.equals(fluids, that.fluids) && Objects.equals(blockStates, that.blockStates);
 	}
 
 	@Override
@@ -540,15 +573,14 @@ public final class MovementRecording {
 	}
 
 	public static MovementRecording create(int clientProtocolVersion, MinecraftVersion serverVersion) {
-		return new MovementRecording(UUID.randomUUID(), clientProtocolVersion, serverVersion, new LinkedList<>(), new LinkedList<>(), new ArrayList<>(), new HashMap<>(), new HashMap<>(), new HashMap<>(), true, true, true);
+		return new MovementRecording(UUID.randomUUID(), clientProtocolVersion, serverVersion, true, true, true);
 	}
 
 	public static MovementRecording loadFrom(Resource resource) throws RuntimeException {
-		InputStream read = new InflaterInputStream(resource.read());
 		ByteArrayOutputStream baos = new ByteArrayOutputStream();
 		byte[] buffer = new byte[8192];
-		int readBytes;
-		try {
+		try (InputStream read = new InflaterInputStream(resource.read())) {
+			int readBytes;
 			while ((readBytes = read.read(buffer)) != -1) {
 				baos.write(buffer, 0, readBytes);
 			}
@@ -568,9 +600,9 @@ public final class MovementRecording {
 
 	public static MovementRecording random() {
 		MovementRecording movementRecording = MovementRecording.create();
-		MockFullBlockStaticPlane blockCache = new MockFullBlockStaticPlane();
+		MockFullBlockStaticPlane blockView = new MockFullBlockStaticPlane();
 		for (int i = 0; i < 400; i++) {
-			movementRecording.insertFrame(BoundingBox.empty(), Input.random(), ThreadLocalRandom.current().nextBoolean() ? Position.immutableRandom() : null, ThreadLocalRandom.current().nextBoolean() ? Rotation.zero() : null, blockCache, ThreadLocalRandom.current().nextBoolean());
+			movementRecording.insertFrame(BoundingBox.empty(), Input.random(), ThreadLocalRandom.current().nextBoolean() ? Position.immutableRandom() : null, ThreadLocalRandom.current().nextBoolean() ? Rotation.zero() : null, blockView, ThreadLocalRandom.current().nextBoolean());
 		}
 		return movementRecording;
 	}
@@ -583,10 +615,10 @@ public final class MovementRecording {
 	private static final class VelocityInterval {
 		private final Motion motion;
 		private final long startInclusive;
-		private final @Nullable SetOrAddMotion.Mode vehicleMode;
+		private final @Nullable MotionUpdateMode vehicleMode;
 		private Long endExclusive;
 
-		private VelocityInterval(Motion motion, long startInclusive, @Nullable SetOrAddMotion.Mode vehicleMode) {
+		private VelocityInterval(Motion motion, long startInclusive, @Nullable MotionUpdateMode vehicleMode) {
 			this.vehicleMode = vehicleMode;
 			this.motion = motion;
 			this.startInclusive = startInclusive;

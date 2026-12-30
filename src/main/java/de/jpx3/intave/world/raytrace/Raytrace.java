@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.world.raytrace;
 
 import de.jpx3.intave.share.Position;
@@ -11,10 +22,6 @@ public final class Raytrace {
   private final Position to;
   private final double reach;
   private final RangeResult rangeResult;
-
-  enum RangeResult {
-    BY_DISTANCE, IN_RANGE, OUT_OF_RANGE
-  }
 
   public Raytrace(Position from, Position to, double distance) {
     this(from, to, distance, RangeResult.BY_DISTANCE);

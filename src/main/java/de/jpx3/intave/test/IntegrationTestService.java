@@ -14,19 +14,10 @@ package de.jpx3.intave.test;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
-import de.jpx3.intave.block.access.BlockAccessTests;
-import de.jpx3.intave.block.fluid.FluidTests;
-import de.jpx3.intave.block.interact.DoorInteractionTests;
-import de.jpx3.intave.block.interact.FenceGateInteractionTests;
-import de.jpx3.intave.block.interact.TrapdoorInteractionTests;
-import de.jpx3.intave.block.shape.resolve.BlockShapeDrillTests;
-import de.jpx3.intave.block.shape.resolve.BlockShapePipelineTests;
-import de.jpx3.intave.block.state.BlockStateMaterialTests;
-import de.jpx3.intave.block.variant.BlockVariantTests;
 import de.jpx3.intave.config.ConfigSection;
-import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.entity.size.EntitySizeTests;
 import de.jpx3.intave.executor.BackgroundExecutors;
+import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.klass.locate.ReferenceExistenceTests;
 import de.jpx3.intave.math.MathHelper;
@@ -176,20 +167,11 @@ public final class IntegrationTestService extends Module {
       }
       long start = System.currentTimeMillis();
       List<IntegrationTestRunner.TestCase> tests = new ArrayList<>();
-      addTests(tests, BlockAccessTests.class);
-      addTests(tests, BlockVariantTests.class);
-      addTests(tests, BlockStateMaterialTests.class);
-      addTests(tests, DoorInteractionTests.class);
-      addTests(tests, TrapdoorInteractionTests.class);
-      addTests(tests, FenceGateInteractionTests.class);
-      addTests(tests, BlockShapeDrillTests.class);
-      addTests(tests, BlockShapePipelineTests.class);
       addTests(tests, EntitySizeTests.class);
       if (IS_INTEGRATION_TEST_RUN) {
         addTests(tests, LiveEntityHitboxTests.class);
       }
       addTests(tests, NativePacketTests.class);
-      addTests(tests, FluidTests.class);
       addTests(tests, ReferenceExistenceTests.class);
 
       new IntegrationTestRunner(tests,

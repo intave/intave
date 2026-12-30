@@ -11,26 +11,23 @@
 
 package de.jpx3.intave.check.movement.environment;
 
-import de.jpx3.intave.module.tracker.entity.Mountable;
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.fluid.Fluid;
-import de.jpx3.intave.block.physics.BlockProperties;
-import de.jpx3.intave.block.physics.MaterialMagic;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.tick.piston.PistonSlimeMovement;
 import de.jpx3.intave.block.tick.piston.PistonTick;
-import de.jpx3.intave.block.type.BlockTypeAccess;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
-import de.jpx3.intave.check.movement.simulator.BoatSimulator.Status;
+import de.jpx3.intave.check.movement.simulator.BoatStatus;
 import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.check.movement.update.TickAmbiguousUpdate;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.MountInterpolation;
+import de.jpx3.intave.module.tracker.entity.Mountable;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.*;
@@ -40,7 +37,6 @@ import de.jpx3.intave.user.meta.LivingAttributes;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import de.jpx3.intave.world.border.WorldBorder;
-import org.bukkit.Material;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
@@ -303,16 +299,16 @@ public interface SimulationEnvironment {
     ProtocolMetadata protocol = user.meta().protocol();
     float speedFactor;
     if (protocol.trailsAndTailsUpdate()) {
-      Material material = VolatileBlockAccess.typeAccess(user, blockPosition());
-      float f = BlockProperties.speedFactorOf(material);
+      Material material = user.blocks().typeAt(blockPosition());
+      float f = material.properties(user.protocolVersion()).speedFactor();
 
-      if (!MaterialMagic.isWater(material) && material != BlockTypeAccess.BUBBLE_COLUMN) {
-        speedFactor = f == 1.0 ? BlockProperties.speedFactorOf(frictionMaterial()) : f;
+      if (material != Material.WATER && material != Material.BUBBLE_COLUMN) {
+        speedFactor = f == 1.0 ? frictionMaterial().properties(user.protocolVersion()).speedFactor() : f;
       } else {
         speedFactor = f;
       }
     } else {
-      speedFactor = BlockProperties.speedFactorOf(frictionMaterial());
+      speedFactor = frictionMaterial().properties(user.protocolVersion()).speedFactor();
     }
 
     if (protocol.supportsMovementEfficiencyAttribute()
@@ -434,50 +430,27 @@ public interface SimulationEnvironment {
     return compileBlockBelow(frictionPosSubtraction());
   }
 
-  // formally Entity#getOnPos
-  // do not override
   default Material compileBlockBelow(double reduction) {
-    User user = user();
-    int blockCollisionPosX = floor(positionX());
-    int blockCollisionPosY = floor(positionY() - reduction);
-    int blockCollisionPosZ = floor(positionZ());
-    BlockPosition mainSupportingBlockPos = mainSupportingBlockPos();
-    if (mainSupportingBlockPos != null) {
-      // 1.20
-      Material blockType = VolatileBlockAccess.typeAccess(
-        user, mainSupportingBlockPos
-      );
-      if (reduction > 0.00001f) {
-        String typeName = blockType.name();
-        if (reduction <= 0.5D && typeName.contains("FENCE")) {
-          return blockType;
-        }
-        if (typeName.contains("FENCE") || typeName.contains("WALL")) {
-          return blockType;
-        }
-        return VolatileBlockAccess.typeAccess(
-          user,
-          mainSupportingBlockPos.getBlockX(),
-          blockCollisionPosY,
-          mainSupportingBlockPos.getBlockZ()
-        );
-      } else {
-        return blockType;
+    return user().blocks().typeAt(blockBelowPosition(reduction));
+  }
+
+  default BlockPosition blockBelowPosition(double reduction) {
+    int y = floor(positionY() - reduction);
+    BlockPosition supporting = mainSupportingBlockPos();
+    if (supporting != null) {
+      if (reduction <= 0.00001F || user().blocks().stateAt(supporting).block().isFenceWallOrGate()) {
+        return supporting;
       }
-    } else {
-      // 1.8 - 1.19
-      Material blockType = VolatileBlockAccess.typeAccess(
-        user, positionX(), positionY() - reduction, positionZ()
-      );
-      ProtocolMetadata clientData = user.meta().protocol();
-      if (blockType == Material.AIR && !clientData.trailsAndTailsUpdate()) {
-        Material blockBelow = VolatileBlockAccess.typeAccess(user, blockCollisionPosX, blockCollisionPosY, blockCollisionPosZ);
-        if (blockBelow.name().contains("FENCE") || blockBelow.name().contains("WALL")) {
-          blockType = blockBelow;
-        }
-      }
-      return blockType;
+      return new BlockPosition(supporting.getX(), y, supporting.getZ());
     }
+    BlockPosition below = new BlockPosition(floor(positionX()), y, floor(positionZ()));
+    if (!user().meta().protocol().trailsAndTailsUpdate() && user().blocks().typeAt(below).isAir()) {
+      BlockPosition lower = below.offset(Direction.DOWN);
+      if (user().blocks().stateAt(lower).block().isFenceWallOrGate()) {
+        return lower;
+      }
+    }
+    return below;
   }
 
   boolean collidedWithEntity();
@@ -603,13 +576,13 @@ public interface SimulationEnvironment {
     this.setInteractingFluid(null);
 
     int fluidBlockY = floor(yPos);
-    Fluid fluid = VolatileBlockAccess.fluidAccess(user(), positionX, fluidBlockY, positionZ);
+    Fluid fluid = user().blocks().fluidAt(positionX, fluidBlockY, positionZ);
     if (protocol.usesCombinedFluidInteraction()) {
       int x = floor(positionX), z = floor(positionZ);
       if (fluid.isOfWater() && yPos <= fluidBlockY + (double) fluid.heightForCamera(user(), x, fluidBlockY, z)) {
         setInteractingFluid(fluid);
       } else if (yPos == fluidBlockY && yPos > boundingBox().minY + 0.001D) {
-        Fluid below = VolatileBlockAccess.fluidAccess(user(), x, fluidBlockY - 1, z);
+        Fluid below = user().blocks().fluidAt(x, fluidBlockY - 1, z);
         if (below.isOfWater() && below.heightForCamera(user(), x, fluidBlockY - 1, z) == 1.0F) {
           setInteractingFluid(below);
         }
@@ -617,7 +590,7 @@ public interface SimulationEnvironment {
       return;
     }
     if (fluid.isOfWater()) {
-      Fluid fluidAbove = VolatileBlockAccess.fluidAccess(user(), positionX, fluidBlockY + 1, positionZ);
+      Fluid fluidAbove = user().blocks().fluidAt(positionX, fluidBlockY + 1, positionZ);
       float fluidHeight = fluid.similarTo(fluidAbove) ? 1.0F : fluid.height();
       boolean surfaceIncludesEyes = protocol.fluidSurfaceIncludesEyes();
       double fluidSurfaceY = surfaceIncludesEyes
@@ -719,11 +692,11 @@ public interface SimulationEnvironment {
     throw new UnsupportedOperationException("setEnforceBoatStep is not supported for this SimulationEnvironment");
   }
 
-  Status boatStatus();
-  void setBoatStatus(Status boatStatus);
+  BoatStatus boatStatus();
+  void setBoatStatus(BoatStatus boatStatus);
 
-  Status previousBoatStatus();
-  void setPreviousBoatStatus(Status previousBoatStatus);
+  BoatStatus previousBoatStatus();
+  void setPreviousBoatStatus(BoatStatus previousBoatStatus);
 
   float boatGlide();
   void setBoatGlide(float boatGlide);
@@ -865,8 +838,7 @@ public interface SimulationEnvironment {
     }
 
     boolean waterAtBlockPosition = !protocol.cavesAndCliffsUpdate()
-      || VolatileBlockAccess.fluidAccess(
-        user(),
+      || user().blocks().fluidAt(
         verifiedLastPositionX(),
         travelStartY(),
         verifiedLastPositionZ()
@@ -929,7 +901,7 @@ public interface SimulationEnvironment {
         // Even a full moving cube can be outside the cell that owns its block entity.
         if (!moving.intersectsWith(box)) continue;
       } else {
-        BlockShape shape = user.blockCache().collisionShapeAt(x, y, z);
+        BlockShape shape = user.blocks().collisionShapeAt(x, y, z);
         if (shape.isEmpty()) {
           continue;
         } else if (shape.isCubic() && !box.intersectsWith(BoundingBox.fromBounds(x, y, z, x + 1, y + 1, z + 1))) {

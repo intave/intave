@@ -22,6 +22,7 @@ public class TimingData implements Cloneable {
   private static final int DURATION_BUCKETS_PER_POWER_OF_TWO = 1 << DURATION_BUCKET_PRECISION_BITS;
   private static final int DURATION_BUCKET_COUNT =
     (Long.SIZE - DURATION_BUCKET_PRECISION_BITS) * DURATION_BUCKETS_PER_POWER_OF_TWO;
+  public static final int HISTOGRAM_BYTES = DURATION_BUCKET_COUNT * Long.BYTES;
 
   private LongAdder totalDuration = new LongAdder();
   private LongAdder calls = new LongAdder();

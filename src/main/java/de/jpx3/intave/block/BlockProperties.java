@@ -12,7 +12,6 @@
 package de.jpx3.intave.block;
 
 import de.jpx3.intave.share.BlockPosition;
-import de.jpx3.intave.share.ClientMath;
 import de.jpx3.intave.share.RawVector3d;
 
 import java.util.Objects;
@@ -30,35 +29,13 @@ public final class BlockProperties {
 		.maxHorizontalOffset(0.125F)
 		.build();
 
-	public enum OffsetType {
-		NONE(0), XZ(256), XYZ(4096);
-
-		private final int count;
-
-		OffsetType(int count) {
-			this.count = count;
-		}
-
-		public int count() {
-			return count;
-		}
-
-		private int indexAt(int blockX, int blockZ) {
-			// Each axis uses four bits. Ignore height so stacked blocks stay aligned.
-			int seed = (int) ClientMath.coordinateRandom(blockX, 0, blockZ);
-			int x = seed & 15;
-			int z = (seed >> 8) & 15;
-			int y = this == XYZ ? (seed >> 4) & 15 : 0;
-			return (y * 16 + z) * 16 + x;
-		}
-	}
-
 	private final float hardness;
 	private final boolean requiresCorrectTool;
 	private final float friction;
 	private final float speedFactor;
 	private final float jumpFactor;
 	private final float bounceRestitution;
+	private final boolean suppressesBounce;
 	private final boolean climbable;
 	private final boolean climbableSneakLimit;
 	private final boolean soulSpeedAffected;
@@ -75,6 +52,7 @@ public final class BlockProperties {
 		speedFactor = builder.speedFactor;
 		jumpFactor = builder.jumpFactor;
 		bounceRestitution = builder.bounceRestitution;
+		suppressesBounce = builder.suppressesBounce;
 		climbable = builder.climbable;
 		climbableSneakLimit = builder.climbableSneakLimit;
 		soulSpeedAffected = builder.soulSpeedAffected;
@@ -107,6 +85,10 @@ public final class BlockProperties {
 
 	public float bounceRestitution() {
 		return bounceRestitution;
+	}
+
+	public boolean suppressesBounce() {
+		return suppressesBounce;
 	}
 
 	public boolean climbable() {
@@ -178,6 +160,7 @@ public final class BlockProperties {
 		private float speedFactor = 1.0F;
 		private float jumpFactor = 1.0F;
 		private float bounceRestitution;
+		private boolean suppressesBounce;
 		private boolean climbable;
 		private boolean climbableSneakLimit = true;
 		private boolean soulSpeedAffected;
@@ -216,6 +199,11 @@ public final class BlockProperties {
 
 		public Builder bounceRestitution(float bounceRestitution) {
 			this.bounceRestitution = bounceRestitution;
+			return this;
+		}
+
+		public Builder suppressesBounce() {
+			suppressesBounce = true;
 			return this;
 		}
 

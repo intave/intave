@@ -12,13 +12,14 @@
 package de.jpx3.intave.module.debug;
 
 import de.jpx3.intave.block.Blocks;
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.cache.BlockCaches;
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
-import de.jpx3.intave.block.fluid.Fluid;
-import de.jpx3.intave.block.fluid.FluidResolver;
 import de.jpx3.intave.block.fluid.Fluids;
+import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.PacketBlockView;
 import de.jpx3.intave.check.movement.environment.MoveMetric;
 import de.jpx3.intave.command.TypeTranslators;
 import de.jpx3.intave.command.stages.BaseStage;
@@ -34,6 +35,7 @@ import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityTracker;
+import de.jpx3.intave.module.tracker.entity.HitboxChangeCause;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Server;
 import de.jpx3.intave.packet.contract.immutable.CameraPacket;
@@ -80,6 +82,8 @@ import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.meta.MetadataBundle;
+import de.jpx3.intave.world.DimensionTypes;
+import de.jpx3.intave.world.PacketTerrain;
 import de.jpx3.intave.world.raytrace.Raytracing;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelInboundHandlerAdapter;
@@ -89,7 +93,6 @@ import net.md_5.bungee.api.ChatColor;
 import net.md_5.bungee.chat.ComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
@@ -97,9 +100,9 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.*;
-import java.util.function.Consumer;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
@@ -379,12 +382,12 @@ class DebugBoxRendererTest {
         default -> null;
       });
       var walls = new HashSet<BlockPosition>();
-      var cache = (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(), new Class<?>[]{BlockCache.class},
-        (proxy, method, args) -> {
-          assertEquals("outlineShapeAt", method.getName());
-          int x = (int) args[0], y = (int) args[1], z = (int) args[2];
+      var cache = new BlockView() {
+        @Override
+        public BlockShape outlineShapeAt(int x, int y, int z) {
           return walls.contains(new BlockPosition(x, y, z)) ? BlockShapes.cubeAt(x, y, z) : BlockShapes.emptyShape();
-        });
+        }
+      };
       for (int protocol : new int[]{5, 47, 107, 761, 762, 764, 776, 777, 778}) {
         try (var viewer = new Viewer(protocol, true)) {
           var session = UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
@@ -786,14 +789,13 @@ class DebugBoxRendererTest {
   }
 
   @Test
-  void blockCacheCommandAddsTemporaryLabelsToNearbyCacheMessages() throws Exception {
+  void blockCacheCommandAddsTemporaryLabelsToNearbyPredictions() throws Exception {
     try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
       var renderer = new DebugBoxRenderer();
       modules.register(renderer);
       renderer.enable();
-      var world = FakeWorldFactory.createWorld(-64, 320);
       var player = FakePlayerFactory.createPlayer((name, args) -> null);
-      var cache = BlockCaches.cacheForPlayer(player);
+      var cache = new PacketBlockView(viewer.user);
       var chat = new ArrayList<String>();
       var user = debugUser(viewer.user, player, cache, chat::add);
       var command = BaseStage.singletonInstance();
@@ -804,13 +806,15 @@ class DebugBoxRendererTest {
       try {
         command.debug(user, type);
         chat.clear();
-        cache.override(world, 80, 64, 0, Material.AIR, 0, "UPDATE");
-        cache.override(world, -3, 64, 0, Material.AIR, 0, "BREAK");
-        cache.lockOverride(-3, 64, 0);
-        assertEquals(3, chat.size());
-        assertTrue(chat.get(0).contains("UPDATE"));
-        assertTrue(chat.get(1).contains("BREAK"));
-        assertTrue(chat.get(2).contains("LOCK"));
+        var near = new BlockPosition(-3, 64, 0);
+        var far = new BlockPosition(80, 64, 0);
+        PacketTerrain.put(user, near, Material.STONE);
+        PacketTerrain.put(user, far, Material.STONE);
+        user.predictBlock(far, Blocks.AIR.defaultBlockState(), -1);
+        user.predictBlock(near, Blocks.AIR.defaultBlockState(), -1);
+        assertEquals(2, chat.size());
+        assertTrue(chat.get(0).contains("Predict AIR"));
+        assertTrue(chat.get(1).contains("Predict AIR"));
         tick.run();
         var label = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
         assertEquals("text_display", label.entityType().path());
@@ -819,26 +823,27 @@ class DebugBoxRendererTest {
         assertEquals(label.entityId(), metadata.entityId());
         assertNull(viewer.wire.readOutbound());
 
-        cache.unlockOverride(-3, 64, 0);
+        user.discardBlockPrediction(near);
         tick.run();
         String text = readInspectionTextUpdate(viewer.wire, label.entityId());
-        assertTrue(text.contains("Unlock") && text.indexOf("Unlock") < text.indexOf("Lock"));
-        assertTrue(text.indexOf("Lock") < text.indexOf("Override AIR (BREAK)"));
-        for (int i = 0; i < 40; i++) tick.run();
+        assertTrue(text.contains("Restore STONE") && text.indexOf("Restore STONE") < text.indexOf("Predict AIR"));
+        for (int i = 0; i < 40; i++) {
+          tick.run();
+        }
         assertRemoved(viewer.wire, Set.of(label.entityId()));
 
-        cache.setClientSpeculationValue(world, -3, 64, 0, Material.AIR, 0, 5);
+        user.predictBlock(near, Blocks.AIR.defaultBlockState(), 5);
         tick.run();
         var next = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
         assertInstanceOf(EntityMetadataPacket.class, read(viewer.wire));
-        cache.moveClientSpeculationsToOverride(world, 4);
+        user.predictBlock(near, Blocks.AIR.defaultBlockState(), 6);
         tick.run();
         text = readInspectionTextUpdate(viewer.wire, next.entityId());
-        assertTrue(text.contains("Skipped AIR #5 > #4"));
-        assertTrue(text.contains("Speculating AIR #5"));
+        assertTrue(text.contains("Predict AIR #6"));
+        assertTrue(text.contains("Predict AIR #5"));
         command.debug(user, type);
         assertRemoved(viewer.wire, Set.of(next.entityId()));
-        cache.lockOverride(-3, 64, 0);
+        user.discardBlockPrediction(near);
         tick.run();
         assertNull(viewer.wire.readOutbound());
       } finally {
@@ -855,17 +860,18 @@ class DebugBoxRendererTest {
       modules.register(renderer);
       renderer.enable();
       var player = FakePlayerFactory.createPlayer((name, args) -> null);
-      var cache = BlockCaches.cacheForPlayer(player);
+      var cache = new PacketBlockView(viewer.user);
       var chat = new ArrayList<String>();
       var user = debugUser(viewer.user, player, cache, chat::add);
       UserRepository.manuallyRegisterUser(player, user);
       try {
         BaseStage.singletonInstance().debug(user, BaseStage.DebugType.BLOCK_CACHE);
         chat.clear();
-        cache.lockOverride(0, 0, 0);
+        PacketTerrain.put(user, BlockPosition.ORIGIN, Material.STONE);
+        user.predictBlock(BlockPosition.ORIGIN, Blocks.AIR.defaultBlockState(), 3);
         renderer.onOverlayTick(user, WirePackets.createPlayPacket(FLYING, 761));
         assertEquals(1, chat.size());
-        assertTrue(chat.get(0).contains("LOCK"));
+        assertTrue(chat.get(0).contains("Predict AIR #3"));
         assertNull(viewer.wire.readOutbound());
       } finally {
         UserRepository.unregisterUser(player);
@@ -1454,6 +1460,7 @@ class DebugBoxRendererTest {
       });
       var player = FakePlayerFactory.createPlayer((name, args) -> name.equals("getWorld") ? world : null);
       var user = debugUser(viewer, player, null);
+      user.world().enterDimension("test", DimensionTypes.OVERWORLD, true);
       viewer.meta.protocol().setProtocolVersion(777);
       var movement = viewer.meta.movement();
       movement.setPosition(-0.25, -0.25, -16.25);
@@ -1486,8 +1493,8 @@ class DebugBoxRendererTest {
         }
         assertNull(viewer.wire.readOutbound());
 
-        var north = connection.pendingClientChunkLoad(-1, -3);
-        connection.pendingClientChunkLoad(0, -2).run();
+        var north = PacketTerrain.pendingChunk(user, -1, -3);
+        PacketTerrain.pendingChunk(user, 0, -2).run();
         tick.run();
         String[] rows = chunkMapRows(viewer.wire, map.entityId());
         assertEquals('▄', rows[16].charAt(16));
@@ -1496,7 +1503,7 @@ class DebugBoxRendererTest {
         north.run();
         tick.run();
         assertEquals('█', chunkMapRows(viewer.wire, map.entityId())[16].charAt(16));
-        connection.unloadClientChunk(-1, -3);
+        user.world().unloadChunk(-1, -3);
         tick.run();
         assertEquals('▐', chunkMapRows(viewer.wire, map.entityId())[16].charAt(16));
 
@@ -1717,13 +1724,18 @@ class DebugBoxRendererTest {
         default -> null;
       });
       var walls = new HashSet<BlockPosition>();
-      var cache = (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(), new Class<?>[]{BlockCache.class},
-        (proxy, method, args) -> {
-          assertEquals("outlineShapeAt", method.getName());
-          int x = (int) args[0], y = (int) args[1], z = (int) args[2];
+      var cache = new BlockView() {
+        @Override
+        public boolean isChunkLoaded(int x, int z) {
+          return !unloaded.contains(z);
+        }
+
+        @Override
+        public BlockShape outlineShapeAt(int x, int y, int z) {
           assertFalse(unloaded.contains(z >> 4));
           return walls.contains(new BlockPosition(x, y, z)) ? BlockShapes.cubeAt(x, y, z) : BlockShapes.emptyShape();
-        });
+        }
+      };
       var user = debugUser(viewer, player, cache);
       viewer.meta.protocol().setProtocolVersion(777);
       viewer.meta.movement().setPosition(0.5, 64, 14.5);
@@ -1828,13 +1840,12 @@ class DebugBoxRendererTest {
         case "playEffect" -> corners.add(args[0]);
         default -> null;
       });
-      var cache = (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(), new Class<?>[]{BlockCache.class},
-        (proxy, method, args) -> BlockShapes.emptyShape());
+      var cache = BlockView.EMPTY;
       var messages = new ArrayList<String>();
       var user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
         (proxy, method, args) -> switch (method.getName()) {
           case "player" -> player;
-          case "blockCache" -> cache;
+          case "blocks" -> cache;
           case "protocolVersion" -> 761;
           case "entityId", "sendTranslatedMessage", "translation", "language" -> InvocationHandler.invokeDefault(proxy, method, args);
           case "sendMessage" -> messages.add((String) args[0]);
@@ -2110,7 +2121,7 @@ class DebugBoxRendererTest {
   }
 
   @Test
-  void olderClientShowsCornersAndReportsTheCachedStateOnce() throws Exception {
+  void olderClientShowsCornersAndReportsTheBlockStateOnce() throws Exception {
     try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
       var world = FakeWorldFactory.createWorld((name, args) -> switch (name) {
         case "getMinHeight" -> 0;
@@ -2125,27 +2136,40 @@ class DebugBoxRendererTest {
         case "playEffect" -> corners.add(args[0]);
         default -> null;
       });
-      var box = BlockShapes.cubeAt(1, 65, 15);
-      var ice = new BlockCacheEntry(box, box, Material.ICE, 0);
-      var cells = new HashMap<BlockPosition, BlockCacheEntry>();
-      cells.put(new BlockPosition(1, 65, 15), ice);
-      var cache = (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(), new Class<?>[]{BlockCache.class},
-        (proxy, method, args) -> {
-          int z = (int) args[2];
+      var cells = new HashMap<BlockPosition, BlockState>();
+      cells.put(new BlockPosition(1, 65, 15), Blocks.get(Material.ICE).defaultBlockState());
+      var cache = new BlockView() {
+        @Override
+        public boolean isChunkLoaded(int x, int z) {
+          return z == 0;
+        }
+
+        @Override
+        public BlockState stateAt(int x, int y, int z) {
           assertTrue(z < 16, "Inspector crossed into an unloaded chunk");
-          var entry = cells.getOrDefault(new BlockPosition((int) args[0], (int) args[1], z), BlockCacheEntry.empty());
-          return switch (method.getName()) {
-            case "stateAt" -> entry;
-            case "outlineShapeAt" -> entry.outlineShape();
-            case "isClientSpeculatingAt", "currentlyInOverride" -> true;
-            default -> throw new AssertionError(method);
-          };
-        });
+          return cells.getOrDefault(new BlockPosition(x, y, z), Blocks.AIR.defaultBlockState());
+        }
+
+        @Override
+        public BlockShape collisionShapeAt(int x, int y, int z) {
+          return stateAt(x, y, z).isAir() ? BlockShapes.emptyShape() : BlockShapes.cubeAt(x, y, z);
+        }
+
+        @Override
+        public boolean hasSequencedPrediction(int x, int y, int z) {
+          return true;
+        }
+
+        @Override
+        public boolean hasPrediction(int x, int y, int z) {
+          return true;
+        }
+      };
       var messages = new ArrayList<String>();
       var user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
         (proxy, method, args) -> switch (method.getName()) {
           case "player" -> player;
-          case "blockCache" -> cache;
+          case "blocks" -> cache;
           case "protocolVersion" -> 761;
           case "entityId", "sendTranslatedMessage", "translation", "language" -> InvocationHandler.invokeDefault(proxy, method, args);
           case "sendMessage" -> messages.add((String) args[0]);
@@ -2161,8 +2185,10 @@ class DebugBoxRendererTest {
       assertEquals(1, messages.size());
       String info = messages.get(0);
       assertFalse(info.contains("·"), info);
-      for (String value : List.of("Ice", "variant 0", "1, 65, 15", "north face", "Collision + selection   1 box",
-        "Dry", "Slip 0.98", "client prediction + override")) assertTrue(info.contains(value), info);
+      for (String value : List.of("Ice", "State index 0", "1, 65, 15", "north face", "Collision + selection   1 box",
+        "Dry", "Slip 0.98", "client prediction + override")) {
+        assertTrue(info.contains(value), info);
+      }
       cells.clear();
       for (int i = 0; i < 4; i++) sample.run();
       assertEquals(1, messages.size());
@@ -2173,13 +2199,13 @@ class DebugBoxRendererTest {
   @Test
   void blockLegendUsesTheViewersSpriteAtlasAndIdentifiesSharedBoxes() {
     var hit = new MovingObjectPosition(new RawVector3d(0.5, 1, 0.5), Direction.UP, BlockPosition.ORIGIN);
-    FluidResolver resolver = Fluids::fluidStateOf;
-    var water = resolver.select(true, false, false, true, false, 8f / 9, 0);
+    var water = Fluids.WATER_SOURCE;
     for (int protocol : List.of(762, 772, 773, 774)) {
-      var text = new BlockInspectionText(protocol, BlockCacheEntry.stone(), hit, Position.of(0.5, 2, 0.5));
+      var stone = Blocks.forProtocol(protocol).get(Material.STONE).defaultBlockState();
+      var text = new BlockInspectionText(protocol, stone, hit, Position.of(0.5, 2, 0.5));
       text.shapes(2, 3, 1);
       text.fluid(water, true);
-      text.details(BlockCacheEntry.stone(), hit);
+      text.details(stone, hit);
       String json = text.component().json();
       assertFalse(json.contains("·"), json);
       assertTrue(json.contains("Selection   3 boxes (2 shared)"));
@@ -2463,8 +2489,13 @@ class DebugBoxRendererTest {
         tick.run();
         assertBlockChange(viewer.wire, 777, anchor, 2);
         assertTrue(readInspectionTextUpdate(viewer.wire, label.entityId()).contains("#2  GRANITE"));
+        PacketTerrain.put(user, anchor, Material.OAK_STAIRS);
+        int originalId = user.world().confirmedBlockStateIdAt(0, 65, 3);
+        assertTrue(originalId > 0);
+        user.predictBlock(anchor, Blocks.AIR.defaultBlockState(), 7);
         renderer.toggleBlockCheck(user, null, 2);
-        assertBlockChange(viewer.wire, 777, anchor, 0);
+        assertBlockChange(viewer.wire, 777, anchor, originalId);
+        assertEquals(1, user.world().pendingPredictionCount());
         assertRemoved(viewer.wire, ids);
         tick.run();
         tick.run();
@@ -2647,20 +2678,30 @@ class DebugBoxRendererTest {
       var player = FakePlayerFactory.createPlayer((name, args) -> name.equals("getWorld") ? world : null);
       var slab = new BoundingBox(0, 65, 1, 1, 65.5, 2);
       var cube = BlockShapes.cubeAt(0, 65, 2);
-      var cells = new HashMap<BlockPosition, BlockCacheEntry>();
-      cells.put(new BlockPosition(0, 65, 1), new BlockCacheEntry(slab, slab, Material.STONE, 0));
+      var cells = new HashMap<BlockPosition, BlockState>();
+      cells.put(new BlockPosition(0, 65, 1), Blocks.get(Material.STONE_SLAB).defaultBlockState());
       var pos = new BlockPosition(0, 65, 2);
-      cells.put(pos, new BlockCacheEntry(cube, cube, Material.STONE, 0));
-      var cache = (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(), new Class<?>[]{BlockCache.class},
-        (proxy, method, args) -> {
-          var entry = cells.getOrDefault(new BlockPosition((int) args[0], (int) args[1], (int) args[2]), BlockCacheEntry.empty());
-          return switch (method.getName()) {
-            case "stateAt" -> entry;
-            case "outlineShapeAt" -> entry.outlineShape();
-            case "isClientSpeculatingAt", "currentlyInOverride" -> false;
-            default -> throw new AssertionError(method);
-          };
-        });
+      cells.put(pos, Blocks.get(Material.STONE).defaultBlockState());
+      var cache = new BlockView() {
+        @Override
+        public BlockState stateAt(int x, int y, int z) {
+          return cells.getOrDefault(new BlockPosition(x, y, z), Blocks.AIR.defaultBlockState());
+        }
+
+        @Override
+        public BlockShape outlineShapeAt(int x, int y, int z) {
+          BlockState state = stateAt(x, y, z);
+          if (state.isAir()) {
+            return BlockShapes.emptyShape();
+          }
+          return state.material() == Material.STONE_SLAB ? slab : cube;
+        }
+
+        @Override
+        public BlockShape collisionShapeAt(int x, int y, int z) {
+          return stateAt(x, y, z).material() == Material.VINE ? BlockShapes.emptyShape() : outlineShapeAt(x, y, z);
+        }
+      };
       var user = debugUser(viewer, player, cache);
       viewer.meta.protocol().setProtocolVersion(777);
       viewer.meta.movement().setPosition(0.5, 64, 0.5);
@@ -2685,7 +2726,7 @@ class DebugBoxRendererTest {
         assertNull(viewer.wire.readOutbound());
 
         // The target stays selectable after losing its collision geometry.
-        cells.put(pos, new BlockCacheEntry(cube, BlockShapes.emptyShape(), Material.VINE, 0));
+        cells.put(pos, Blocks.get(Material.VINE).defaultBlockState());
         tick.run();
         tick.run();
         var selection = readDisplayIds(viewer.wire);
@@ -2754,25 +2795,27 @@ class DebugBoxRendererTest {
     }
   }
 
-  private static User debugUser(Viewer viewer, Player player, BlockCache cache) {
+  private static User debugUser(Viewer viewer, Player player, BlockView cache) {
     return debugUser(viewer.user, player, cache);
   }
 
-  private static User debugUser(User delegate, Player player, BlockCache cache) {
+  private static User debugUser(User delegate, Player player, BlockView cache) {
     return debugUser(delegate, player, cache, unused -> {});
   }
 
-  private static User debugUser(User delegate, Player player, BlockCache cache, Consumer<String> chat) {
+  private static User debugUser(User delegate, Player player, BlockView cache, Consumer<String> chat) {
     var enabled = EnumSet.noneOf(MessageChannel.class);
     return (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class}, (proxy, method, args) -> switch (method.getName()) {
       case "player" -> player;
-      case "blockCache" -> cache;
+      case "blocks" -> cache == null ? delegate.blocks() : cache;
       case "receives" -> enabled.contains(args[0]);
       case "toggleReceive" -> {
-        if (!enabled.remove(args[0])) enabled.add((MessageChannel) args[0]);
+        if (!enabled.remove(args[0])) {
+          enabled.add((MessageChannel) args[0]);
+        }
         yield null;
       }
-      case "entityId", "sendTranslatedMessage", "translation", "language" -> InvocationHandler.invokeDefault(proxy, method, args);
+      case "entityId", "sendTranslatedMessage", "translation", "language", "debugBlock", "predictBlock", "discardBlockPrediction" -> InvocationHandler.invokeDefault(proxy, method, args);
       case "sendMessage" -> {
         chat.accept((String) args[0]);
         yield null;
@@ -2783,8 +2826,7 @@ class DebugBoxRendererTest {
   }
 
   @Test
-  @SuppressWarnings("unchecked")
-  void waterCommandShowsTheCachedWaterCellOnAnIdleTickAndClearsItImmediately() throws Exception {
+  void waterCommandShowsThePacketWaterCellOnAnIdleTickAndClearsItImmediately() throws Exception {
     try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
       var renderer = new DebugBoxRenderer();
       modules.register(renderer);
@@ -2797,16 +2839,9 @@ class DebugBoxRendererTest {
         default -> null;
       });
       var player = FakePlayerFactory.createPlayer((name, args) -> name.equals("getWorld") ? world : null);
-      var source = new BlockCacheEntry(null, null, Material.WATER, 0);
-      var cache = (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(), new Class<?>[]{BlockCache.class},
-        (proxy, method, args) -> Arrays.equals(args, new Object[]{0, 0, 0}) ? source : BlockCacheEntry.empty());
-      var user = debugUser(viewer, player, cache);
       viewer.meta.protocol().setProtocolVersion(777);
-      var paletteField = Fluids.class.getDeclaredField("liquidData");
-      paletteField.setAccessible(true);
-      var palette = (Map<Material, Map<Integer, Fluid>>) paletteField.get(null);
-      FluidResolver resolver = Fluids::fluidStateOf;
-      var priorWater = palette.put(Material.WATER, Map.of(0, resolver.select(true, false, false, true, false, 8f / 9, 0)));
+      var user = debugUser(viewer, player, new PacketBlockView(viewer.user));
+      PacketTerrain.put(user, BlockPosition.ORIGIN, Material.WATER);
       try {
         var type = (BaseStage.DebugType) TypeTranslators.tryTranslate(player, BaseStage.DebugType.class, "water", "");
         var command = BaseStage.singletonInstance();
@@ -2821,8 +2856,6 @@ class DebugBoxRendererTest {
         assertFalse(user.receives(DEBUG_WATER));
         assertRemoved(viewer.wire, Set.of(dot.entityId()));
       } finally {
-        if (priorWater == null) palette.remove(Material.WATER);
-        else palette.put(Material.WATER, priorWater);
         renderer.disable();
       }
     }
@@ -3053,6 +3086,8 @@ class DebugBoxRendererTest {
           case "protocolVersion" -> binding.protocolVersion();
           case "hasPlayer" -> true;
           case "meta" -> meta;
+          case "world" -> meta.connection().world;
+          case "blocks" -> new PacketBlockView((User) proxy);
           case "receives" -> args[0] == DEBUG_HITBOXES;
           default -> throw new AssertionError(method);
         });
@@ -3280,11 +3315,11 @@ class DebugBoxRendererTest {
       var user = debugUser(viewer, player, null);
       var target = trackedEntity(viewer, 11, 2.5);
       var overlays = new ViewerDisplays();
-      Runnable tick = () -> overlays.tick(user, DebugOverlay.Kind.HITBOX_CHANGES);
+      Runnable tick = () -> overlays.tick(user, OverlayKind.HITBOX_CHANGES);
       var initial = target.boundingBox();
       var moved = initial.offset(0, -0.5, 1.0 / 4096);
-      overlays.recordHitboxChange(user, target, new Entity.HitboxChange(null, initial, Entity.HitboxChange.Cause.SPAWN, null));
-      overlays.recordHitboxChange(user, target, new Entity.HitboxChange(initial, moved, Entity.HitboxChange.Cause.RELATIVE_MOVE, null));
+      overlays.recordHitboxChange(user, target, new Entity.HitboxChange(null, initial, HitboxChangeCause.SPAWN, null));
+      overlays.recordHitboxChange(user, target, new Entity.HitboxChange(initial, moved, HitboxChangeCause.RELATIVE_MOVE, null));
       tick.run();
       var displays = new HitboxDisplays();
       String text = displays.readChange(viewer.wire, moved);
@@ -3294,7 +3329,7 @@ class DebugBoxRendererTest {
       displays.assertEdges(de.jpx3.intave.block.type.Material.LIME_CONCRETE, 12);
       assertEquals(25, displays.ids().size());
 
-      overlays.recordHitboxChange(user, target, new Entity.HitboxChange(initial, moved, Entity.HitboxChange.Cause.POSITION_SYNC, "snap"));
+      overlays.recordHitboxChange(user, target, new Entity.HitboxChange(initial, moved, HitboxChangeCause.POSITION_SYNC, "snap"));
       tick.run();
       String sync = displays.readChange(viewer.wire, moved);
       assertTrue(sync.contains("Position sync   snap"), sync);

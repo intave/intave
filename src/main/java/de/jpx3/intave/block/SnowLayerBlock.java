@@ -11,15 +11,17 @@
 
 package de.jpx3.intave.block;
 
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.World;
 
-import static de.jpx3.intave.block.state.property.BlockStateProperties.LAYERS;
 import static de.jpx3.intave.block.shape.BlockShapes.*;
+import static de.jpx3.intave.block.state.property.BlockStateProperties.LAYERS;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_13;
 
 public final class SnowLayerBlock extends Block {
@@ -39,6 +41,18 @@ public final class SnowLayerBlock extends Block {
 
 	SnowLayerBlock(Material material, StateDefinition definition) {
 		super(material, PROPERTIES, definition);
+	}
+
+	@Override
+	public boolean canReplace(BlockState state, Block placed, @Nullable Direction face, float hitY) {
+		int layers = state.property(LAYERS);
+		return placed == this ? layers < 8 && (face == null || face == Direction.UP) : layers == 1;
+	}
+
+	@Override
+	public BlockState stateForPlacement(BlockPlaceContext context) {
+		int layers = context.present.block() == this ? Math.min(8, context.present.property(LAYERS) + 1) : 1;
+		return defaultBlockState().withProperty(LAYERS, layers);
 	}
 
 	@Override

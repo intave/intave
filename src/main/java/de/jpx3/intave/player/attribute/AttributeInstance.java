@@ -86,18 +86,18 @@ public final class AttributeInstance {
     }
     AttributeModifier[] snapshot = modifiers.toArray(new AttributeModifier[0]);
     for (AttributeModifier modifier : snapshot) {
-      if (filter.test(modifier) && modifier.operation() == AttributeModifier.Operation.ADD_NUMBER) {
+      if (filter.test(modifier) && modifier.operation() == AttributeOperation.ADD_NUMBER) {
         base += modifier.amount();
       }
     }
     double value = additionalBaseMultiplier == 0.0D ? base : base + base * additionalBaseMultiplier;
     for (AttributeModifier modifier : snapshot) {
-      if (filter.test(modifier) && modifier.operation() == AttributeModifier.Operation.MULTIPLY_PERCENTAGE) {
+      if (filter.test(modifier) && modifier.operation() == AttributeOperation.MULTIPLY_PERCENTAGE) {
         value += base * modifier.amount();
       }
     }
     for (AttributeModifier modifier : snapshot) {
-      if (filter.test(modifier) && modifier.operation() == AttributeModifier.Operation.ADD_PERCENTAGE) {
+      if (filter.test(modifier) && modifier.operation() == AttributeOperation.ADD_PERCENTAGE) {
         value *= 1.0D + modifier.amount();
       }
     }

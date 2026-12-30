@@ -15,8 +15,8 @@ import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.entity.type.EntityMetadataRegistry;
-import de.jpx3.intave.entity.type.EntityMetadataRegistry.ValueType;
 import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.entity.type.MetadataValueType;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Server;
@@ -48,7 +48,7 @@ public final class EntityMetadataWirePacket {
 		Base packet = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
 		packet.setEntityId(entityId);
 		int index = packet.layout.fields().indexOf("player", "player_mode_customisation");
-		packet.set(index, ValueType.BYTE, out -> out.writeByte(parts));
+		packet.set(index, MetadataValueType.BYTE, out -> out.writeByte(parts));
 		return packet;
 	}
 
@@ -312,11 +312,11 @@ public final class EntityMetadataWirePacket {
 
 		@Override
 		public Byte shulkerPeek() {
-			return (Byte) value(layout.shulkerPeekIndex(), ValueType.BYTE);
+			return (Byte) value(layout.shulkerPeekIndex(), MetadataValueType.BYTE);
 		}
 
 		private Byte horseFlags() {
-			return (Byte) value(layout.fields().indexOf("horse", "flags"), ValueType.BYTE);
+			return (Byte) value(layout.fields().indexOf("horse", "flags"), MetadataValueType.BYTE);
 		}
 
 		public Boolean horseSaddled() {
@@ -328,17 +328,17 @@ public final class EntityMetadataWirePacket {
 		public Boolean horseRearing() {
 			int flagsIndex = layout.fields().indexOf("horse", "flags");
 			int index = flagsIndex < 0 ? layout.fields().indexOf("horse", "status") : flagsIndex;
-			Byte flags = (Byte) value(index, ValueType.BYTE);
+			Byte flags = (Byte) value(index, MetadataValueType.BYTE);
 			// Until 1.11 the 0x20 bit describes eating.
 			return flags == null ? null : (flags & (layout.protocol() < 315 ? 0x40 : 0x20)) != 0;
 		}
 
 		@Override
 		public Byte mobFlags() {
-			return (Byte) value(layout.fields().indexOf("base_mob", "mob_flags"), ValueType.BYTE);
+			return (Byte) value(layout.fields().indexOf("base_mob", "mob_flags"), MetadataValueType.BYTE);
 		}
 
-		private Object value(int index, ValueType type) {
+		private Object value(int index, MetadataValueType type) {
 			int last = lastEntryIndex(index);
 			if (last < 0) return null;
 			Entry entry = entries.get(last);
@@ -354,22 +354,22 @@ public final class EntityMetadataWirePacket {
 
 		@Override
 		public Byte entityFlags() {
-			return (Byte) value(layout.entityFlagsIndex(), ValueType.BYTE);
+			return (Byte) value(layout.entityFlagsIndex(), MetadataValueType.BYTE);
 		}
 
 		@Override
 		public Byte livingFlags() {
-			return (Byte) value(layout.livingFlagsIndex(), ValueType.BYTE);
+			return (Byte) value(layout.livingFlagsIndex(), MetadataValueType.BYTE);
 		}
 
 		@Override
 		public Float health() {
-			return (Float) value(layout.healthIndex(), ValueType.FLOAT);
+			return (Float) value(layout.healthIndex(), MetadataValueType.FLOAT);
 		}
 
 		@Override
 		public Pose pose() {
-			Integer id = (Integer) value(layout.poseIndex(), ValueType.POSE);
+			Integer id = (Integer) value(layout.poseIndex(), MetadataValueType.POSE);
 			if (id == null) return null;
 			// Pose's simulation enum order differs from Minecraft's wire order.
 			switch (id) {
@@ -386,7 +386,7 @@ public final class EntityMetadataWirePacket {
 		@Override
 		@SuppressWarnings("unchecked")
 		public Optional<BlockPosition> bedPosition() {
-			Optional<BlockPosition> position = (Optional<BlockPosition>) value(layout.bedIndex(), ValueType.OPTIONAL_POSITION);
+			Optional<BlockPosition> position = (Optional<BlockPosition>) value(layout.bedIndex(), MetadataValueType.OPTIONAL_POSITION);
 			return position == null ? null : position.map(p -> new BlockPosition(p.x(), p.y(), p.z()));
 		}
 
@@ -402,32 +402,32 @@ public final class EntityMetadataWirePacket {
 		public Boolean baby(EntityTypeData entityType) {
 			int index = layout.babyIndex(entityType);
 			if (index < 0) return null;
-			if (layout.babyType(entityType) == ValueType.INT) {
-				Integer age = (Integer) value(index, ValueType.INT);
+			if (layout.babyType(entityType) == MetadataValueType.INT) {
+				Integer age = (Integer) value(index, MetadataValueType.INT);
 				return age == null ? null : age < 0;
 			}
-			if (layout.babyType(entityType) == ValueType.BYTE) {
-				Byte flags = (Byte) value(index, ValueType.BYTE);
+			if (layout.babyType(entityType) == MetadataValueType.BYTE) {
+				Byte flags = (Byte) value(index, MetadataValueType.BYTE);
 				if (flags == null) return null;
 				if (entityType.isArmorStand()) return (flags & 1) != 0;
 				return isZombie(entityType) ? flags == 1 : flags < 0;
 			}
-			return (Boolean) value(index, ValueType.BOOLEAN);
+			return (Boolean) value(index, MetadataValueType.BOOLEAN);
 		}
 
 		@Override
 		public void setEntityFlags(byte flags) {
-			set(layout.entityFlagsIndex(), ValueType.BYTE, out -> out.writeByte(flags));
+			set(layout.entityFlagsIndex(), MetadataValueType.BYTE, out -> out.writeByte(flags));
 		}
 
 		@Override
 		public void setLivingFlags(byte flags) {
-			set(layout.livingFlagsIndex(), ValueType.BYTE, out -> out.writeByte(flags));
+			set(layout.livingFlagsIndex(), MetadataValueType.BYTE, out -> out.writeByte(flags));
 		}
 
 		@Override
 		public void setHealth(float health) {
-			set(layout.healthIndex(), ValueType.FLOAT, out -> out.writeFloat(health));
+			set(layout.healthIndex(), MetadataValueType.FLOAT, out -> out.writeFloat(health));
 		}
 
 		@Override
@@ -455,13 +455,13 @@ public final class EntityMetadataWirePacket {
 				case CROUCHING: id = 5; break;
 				default: throw new IllegalArgumentException("Unsupported pose " + pose);
 			}
-			set(layout.poseIndex(), ValueType.POSE, out -> VARINT.encode(out, id));
+			set(layout.poseIndex(), MetadataValueType.POSE, out -> VARINT.encode(out, id));
 		}
 
 		@Override
 		public void setBedPosition(Optional<BlockPosition> position) {
 			Objects.requireNonNull(position);
-			set(layout.bedIndex(), ValueType.OPTIONAL_POSITION, out -> {
+			set(layout.bedIndex(), MetadataValueType.OPTIONAL_POSITION, out -> {
 				out.writeBoolean(position.isPresent());
 				position.ifPresent(p -> BlockPosition.WIRE_STREAM_CODEC.encode(out, p));
 			});
@@ -478,16 +478,16 @@ public final class EntityMetadataWirePacket {
 		public void setBaby(EntityTypeData entityType, boolean baby) {
 			int index = layout.babyIndex(entityType);
 			if (entityType.isArmorStand()) {
-				Byte previous = (Byte) value(index, ValueType.BYTE);
+				Byte previous = (Byte) value(index, MetadataValueType.BYTE);
 				int flags = previous == null ? 0 : previous;
-				set(index, ValueType.BYTE, out -> out.writeByte(baby ? flags | 1 : flags & ~1));
-			} else if (layout.babyType(entityType) == ValueType.INT) {
-				set(index, ValueType.INT, out -> out.writeInt(baby ? -1 : 0));
-			} else if (layout.babyType(entityType) == ValueType.BYTE) {
+				set(index, MetadataValueType.BYTE, out -> out.writeByte(baby ? flags | 1 : flags & ~1));
+			} else if (layout.babyType(entityType) == MetadataValueType.INT) {
+				set(index, MetadataValueType.INT, out -> out.writeInt(baby ? -1 : 0));
+			} else if (layout.babyType(entityType) == MetadataValueType.BYTE) {
 				int age = baby ? (isZombie(entityType) ? 1 : -1) : 0;
-				set(index, ValueType.BYTE, out -> out.writeByte(age));
+				set(index, MetadataValueType.BYTE, out -> out.writeByte(age));
 			} else {
-				set(index, ValueType.BOOLEAN, out -> out.writeBoolean(baby));
+				set(index, MetadataValueType.BOOLEAN, out -> out.writeBoolean(baby));
 			}
 		}
 
@@ -503,7 +503,7 @@ public final class EntityMetadataWirePacket {
 			set(index, serializer, write);
 		}
 
-		private void set(int index, ValueType type, Consumer<ByteBuf> write) {
+		private void set(int index, MetadataValueType type, Consumer<ByteBuf> write) {
 			set(index, layout.serializerId(type), write);
 		}
 

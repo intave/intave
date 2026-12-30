@@ -11,16 +11,12 @@
 
 package de.jpx3.intave.check.interaction.interaction;
 
+import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
-import ac.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.block.access.VolatileBlockAccess;
-import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.fluid.Fluid;
-import de.jpx3.intave.block.fluid.Fluids;
-import de.jpx3.intave.block.type.BlockTypeAccess;
-import de.jpx3.intave.block.variant.BlockVariant;
-import de.jpx3.intave.block.variant.BlockVariantRegister;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.interaction.Interaction;
@@ -38,12 +34,9 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.user.meta.ViolationMetadata;
 import de.jpx3.intave.world.raytrace.Raytracing;
 import org.bukkit.ChatColor;
-import org.bukkit.Material;
-import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 
 import static de.jpx3.intave.check.interaction.interaction.InteractionType.*;
 import static de.jpx3.intave.share.GameMode.CREATIVE;
@@ -68,14 +61,6 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
     this.decrementer = new CheckViolationLevelDecrementer(interaction, 1);
   }
 
-  public enum PreprocessResult {
-    OK, FAILED_MINOR, FAILED_CRITICAL, ENFORCE_ROUTING
-  }
-
-  public enum Decision {
-    ALLOW, CORRECT, CANCEL, OUT_OF_RANGE, DISCARD
-  }
-
   public static final class RaytraceMeta extends CheckCustomMetadata {
     private boolean estimateMouseDelayFix;
     private double speculativePositionsUsed;
@@ -83,15 +68,15 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
     private long lastInteractionFlag;
   }
 
-  public PreprocessResult preprocess(User user, BlockInteraction interaction) {
+  public RaytracePreprocessResult preprocess(User user, BlockInteraction interaction) {
     if (interaction.type() == START_BREAK && interaction.digType() == ABORT_DESTROY_BLOCK) {
-      return PreprocessResult.OK;
+      return RaytracePreprocessResult.OK;
     }
     if (!interaction.hasTargetBlock()) {
       if (IntaveControl.DEBUG_INTERACTION) {
         user.sendMessage(ChatColor.GREEN + "No target block, preprocess succeeded");
       }
-      return PreprocessResult.OK;
+      return RaytracePreprocessResult.OK;
     }
 
     MovementMetadata movement = user.meta().movement();
@@ -103,22 +88,27 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
       PositionAndRotation current = new PositionAndRotation(position, facing);
       PositionAndRotation previousYaw = current.withYaw(movement.lastRotationYaw);
       if (!search.trace(current, previousYaw, movement.pose(), INITIAL_OFFSETS, false)) {
-        return PreprocessResult.OK;
+        return RaytracePreprocessResult.OK;
       }
     }
-    if (search.best.isValid()) return PreprocessResult.OK;
+    if (search.best.isValid()) {
+      return RaytracePreprocessResult.OK;
+    }
     if (IntaveControl.DEBUG_INTERACTION) {
       Position eyes = movement.interactionPosition().add(0, movement.eyeHeight(), 0);
       boolean visible = search.targetSeen || reverseRaytrace(user, eyes, interaction)
         || placement.placedBehindTarget(user, interaction);
       if (visible && System.currentTimeMillis() - search.meta.lastInteractionFlag >= 10_000) {
-        return PreprocessResult.FAILED_MINOR;
+        return RaytracePreprocessResult.FAILED_MINOR;
       }
     }
-    return PreprocessResult.FAILED_CRITICAL;
+    return RaytracePreprocessResult.FAILED_CRITICAL;
   }
 
-  public Decision check(User user, BlockInteraction interaction, PositionAndRotation current, PositionAndRotation previousYaw) {
+  public BlockRaytraceDecision check(User user, BlockInteraction interaction, PositionAndRotation current, PositionAndRotation previousYaw) {
+    if (!interaction.belongsToCurrentWorld()) {
+      return BlockRaytraceDecision.DISCARD;
+    }
     Pose pose = user.meta().movement().pose();
     boolean delayedSneak = user.meta().protocol().delayedSneak() && (pose == Pose.STANDING || pose == Pose.CROUCHING);
     Search search = new Search(user, interaction);
@@ -126,12 +116,8 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
       Pose candidate = delayedSneak ? (i == 0 ? Pose.STANDING : Pose.CROUCHING) : pose;
       if (!search.trace(current, previousYaw, candidate, FINAL_OFFSETS, true)) {
         // Preserve the short-range fallback when a block cannot be raytraced.
-        Player player = user.player();
-        if (player.getWorld() != interaction.world()) {
-          return Decision.DISCARD;
-        }
-        Position position = Position.of(player.getLocation());
-        return position.distance(interaction.targetBlock()) < 6 ? Decision.ALLOW : Decision.OUT_OF_RANGE;
+        Position position = user.meta().movement().interactionPosition();
+        return position.distance(interaction.targetBlock()) < 6 ? BlockRaytraceDecision.ALLOW : BlockRaytraceDecision.OUT_OF_RANGE;
       }
     }
     search.recordDisplacements();
@@ -147,21 +133,21 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
       violations.facingFailedCounter = 0;
     }
 
-    Decision decision;
+    BlockRaytraceDecision decision;
     if (best.isValid()) {
       if (IntaveControl.DEBUG_INTERACTION_DISCREET && IntaveControl.INTERACTION_DEBUG_NAMES.contains(user.name())) {
         System.out.println("[Intave/DID] PROC/" + interaction.type() + "/RAYTRACE_SUCCESS " + interaction.itemTypeInHand() + " " + interaction.digType());
       }
       decrementer.decrement(user, 0.25);
-      decision = parentCheck().emulator().emulate(interaction).denyForward() ? Decision.CANCEL : Decision.ALLOW;
+      decision = parentCheck().emulator().emulate(interaction).denyForward() ? BlockRaytraceDecision.CANCEL : BlockRaytraceDecision.ALLOW;
     } else {
       PositionAndRotation origin = search.previousYawFirst ? previousYaw : current;
       decision = handleMiss(user, best, origin, search.index);
     }
-    return interaction.shouldSendPacket() ? decision : Decision.DISCARD;
+    return interaction.shouldSendPacket() ? decision : BlockRaytraceDecision.DISCARD;
   }
 
-  private Decision handleMiss(User user, RaytraceEvaluation evaluation, PositionAndRotation origin, int searches) {
+  private BlockRaytraceDecision handleMiss(User user, RaytraceEvaluation evaluation, PositionAndRotation origin, int searches) {
     BlockInteraction interaction = evaluation.origin();
     boolean checkable = interaction.digType() != ABORT_DESTROY_BLOCK && interaction.type() != EMPTY_INTERACT;
     boolean flag = enabled() && parentCheck().raytraceEnabled() && checkable && performFlag(user, evaluation, origin, searches);
@@ -179,17 +165,14 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
     if (IntaveControl.DEBUG_INTERACTION_DISCREET && IntaveControl.INTERACTION_DEBUG_NAMES.contains(user.name())) {
       System.out.println("[Intave/DID] PROC/" + interaction.type() + "/RAYTRACE_FAILED " + interaction.itemTypeInHand() + " " + interaction.digType() + " flag:" + flag);
     }
-    return flag ? Decision.CORRECT : Decision.ALLOW;
+    return flag ? BlockRaytraceDecision.CORRECT : BlockRaytraceDecision.ALLOW;
   }
 
   private void dumpHitbox(User user, BlockPosition block) {
-    BlockCache blockStateAccess = user.blockCache();
-    Material type = blockStateAccess.typeAt(block);
-    int variant = blockStateAccess.variantIndexAt(block);
-    BlockVariant properties = BlockVariantRegister.variantOf(type, variant);
-    String propertyString = "{" + properties.propertyNames().stream().map(s -> s + ": " + properties.propertyOf(s)).collect(Collectors.joining(", ")) + "}";
-    Fluid fluid = Fluids.fluidAt(user, block);
-    user.sendMessage(ChatColor.GOLD + "" + type + "/" + variant + "." + propertyString + " f" + fluid + " -> " + blockStateAccess.collisionShapeAt(block) + "/" + blockStateAccess.outlineShapeAt(block));
+    BlockView blockStateAccess = user.blocks();
+    Fluid fluid = user.blocks().fluidAt(block);
+    user.sendMessage(ChatColor.GOLD + "" + blockStateAccess.stateAt(block) + " fluid " + fluid
+      + " collision " + blockStateAccess.collisionShapeAt(block) + " outline " + blockStateAccess.outlineShapeAt(block));
   }
 
   // Retain the first valid hit across positions or poses, or the first miss for diagnostics.
@@ -326,9 +309,11 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
   private boolean performFlag(User user, RaytraceEvaluation trace, PositionAndRotation origin, int searches) {
     BlockInteraction interaction = trace.origin();
     MovingObjectPosition hit = trace.raycastResult();
-    Material target = BlockTypeAccess.typeAccess(VolatileBlockAccess.blockAccess(interaction.world(), trace.targetBlock()));
-    Material actual = BlockTypeAccess.typeAccess(VolatileBlockAccess.blockAccess(interaction.world(), trace.raycastBlock()));
-    if (target == Material.AIR || actual == Material.AIR) return true;
+    Material target = user.blocks().typeAt(trace.targetBlock());
+    Material actual = user.blocks().typeAt(trace.raycastBlock());
+    if (target.isAir() || actual.isAir()) {
+      return true;
+    }
 
     boolean lookingAtTarget = hit != null && atLeastLookingAtBlock(user, origin, trace.targetBlock(), hit);
     String targetName = shortenTypeName(target);

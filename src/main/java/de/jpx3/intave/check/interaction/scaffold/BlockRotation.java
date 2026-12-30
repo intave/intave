@@ -11,8 +11,7 @@
 
 package de.jpx3.intave.check.interaction.scaffold;
 
-import de.jpx3.intave.block.access.BlockInteractionAccess;
-import de.jpx3.intave.block.access.VolatileBlockAccess;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.interaction.Scaffold;
 import de.jpx3.intave.gc.GarbageCollector;
@@ -26,7 +25,6 @@ import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AbilityMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.Material;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -60,8 +58,8 @@ public final class BlockRotation extends PlayerCheckPart<Scaffold> {
 			return;
 		}
 
-		Material clickedType = VolatileBlockAccess.typeAccess(user, blockPosition);
-		boolean clickableInteraction = BlockInteractionAccess.isClickable(clickedType);
+		Material clickedType = user.blocks().typeAt(blockPosition);
+		boolean clickableInteraction = clickedType.isInteractable();
 		Material heldItemType = user.meta().inventory().heldItemType();
 		boolean interactionIsPlacement = heldItemType != Material.AIR && heldItemType.isBlock() && !clickableInteraction && !abilities.inGameMode(GameMode.ADVENTURE);
 

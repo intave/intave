@@ -12,22 +12,23 @@
 package de.jpx3.intave.block.collision;
 
 import de.jpx3.intave.IntaveLogger;
-import de.jpx3.intave.block.access.VolatileBlockAccess;
-import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.block.Block;
+import de.jpx3.intave.block.DoorBlock;
+import de.jpx3.intave.block.MovingPistonBlock;
+import de.jpx3.intave.block.PistonBaseBlock;
+import de.jpx3.intave.block.PistonHeadBlock;
+import de.jpx3.intave.block.ShulkerBoxBlock;
+import de.jpx3.intave.block.TrapDoorBlock;
 import de.jpx3.intave.block.collision.entity.StaticEntityCollisions;
-import de.jpx3.intave.block.collision.modifier.CollisionModifiers;
 import de.jpx3.intave.block.fluid.Fluid;
-import de.jpx3.intave.block.fluid.Fluids;
-import de.jpx3.intave.block.physics.MaterialMagic;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
-import de.jpx3.intave.block.shape.ShapeResolverPipeline;
-import de.jpx3.intave.block.shape.resolve.ShapeResolver;
+import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.tick.piston.PistonTick;
-import de.jpx3.intave.block.type.BlockTypeAccess;
-import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
-import de.jpx3.intave.share.BlockCacheEntry;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.MutableBlockPosition;
@@ -35,9 +36,7 @@ import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.world.WorldHeight;
-import org.bukkit.Material;
-import org.bukkit.World;
-import org.bukkit.block.Block;
+import de.jpx3.intave.world.section.SectionView;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -53,181 +52,151 @@ public final class Collision {
   private static final int COLLISION_CHECK_LIMIT = 256;
   private static int OVER_COLLISION_WARNINGS_LEFT = 10;
 
-  private static final Collector<BlockShape, ?, BlockShape> SHAPE_COMPILATION =
-    Collectors.collectingAndThen(Collectors.toList(), BlockShapes::merge);
-
-  private static final Collector<BlockShape, ?, Boolean> EXISTS_ANY_SHAPE = shapeCountMatch(s -> s > 0);
-  private static final Collector<BlockShape, ?, Boolean> EXISTS_NO_SHAPE = shapeCountMatch(s -> s == 0);
-
-  private static Collector<BlockShape, ?, Boolean> shapeCountMatch(LongPredicate predicate) {
-    return Collectors.collectingAndThen(Collectors.counting(), predicate::test);
-  }
-
-  public static BlockShape shape(
-    User user, SimulationEnvironment environment, BoundingBox box
-  ) {
+  public static BlockShape shape(User user, SimulationEnvironment environment, BoundingBox box) {
     return shape(user, environment, box, null);
   }
 
-  public static BlockShape shape(
-    User user, SimulationEnvironment environment, BoundingBox box, Direction noClipPiston
-  ) {
-    int collisionLimit = scaleAdjustedCollisionLimitOf(user);
-    return collectCollisionShapes(
-      user, environment.immutableView(), box, collisionLimit,
-      SHAPE_COMPILATION, BlockShapes::emptyShape, noClipPiston
-    );
+  public static BlockShape shape(User user, SimulationEnvironment environment, BoundingBox box, Direction noClipPiston) {
+    List<BlockShape> shapes = scan(user, environment.immutableView(), box, noClipPiston, Integer.MAX_VALUE, true,
+      (list, shape) -> {
+        if (list == null) {
+          list = new ArrayList<>();
+        }
+        list.add(shape);
+        return list;
+      });
+    return shapes == null ? BlockShapes.emptyShape() : BlockShapes.merge(shapes);
   }
 
   public static boolean present(User user, SimulationEnvironment environment, BoundingBox box) {
-    return collectCollisionShapes(user, environment.immutableView(), box, 1, EXISTS_ANY_SHAPE, () -> false);
+    return scan(user, environment.immutableView(), box, null, 1, true, (ignored, shape) -> shape) != null;
   }
 
-  public static boolean nonePresent(User user, SimulationEnvironment environment, BoundingBox playerBox) {
-    return collectCollisionShapes(user, environment.immutableView(), playerBox, 1, EXISTS_NO_SHAPE, () -> true);
+  public static boolean nonePresent(User user, SimulationEnvironment environment, BoundingBox box) {
+    return !present(user, environment, box);
   }
 
   public static <C, R> R collectCollisionShapes(
-    User user,
-    SimulationEnvironment environment,
-    BoundingBox playerBox,
-    int collisionLimit,
-    Collector<BlockShape, C, R> primaryCollector,
-    Supplier<? extends R> escapeReturn
+    User user, SimulationEnvironment environment, BoundingBox box, int limit,
+    Collector<BlockShape, C, R> collector, Supplier<? extends R> ifEmpty
   ) {
-    return collectCollisionShapes(user, environment, playerBox, collisionLimit, primaryCollector, escapeReturn, null);
+    // A caller-supplied accumulator can change terrain between hits.
+    BiConsumer<C, BlockShape> accumulator = collector.accumulator();
+    C result = scan(user, environment, box, null, limit, false, (container, shape) -> {
+      if (container == null) {
+        container = collector.supplier().get();
+      }
+      accumulator.accept(container, shape);
+      return container;
+    });
+    return result == null ? ifEmpty.get() : collector.finisher().apply(result);
   }
 
-  private static <C, R> R collectCollisionShapes(
-    User user, SimulationEnvironment environment, BoundingBox playerBox, int collisionLimit,
-    Collector<BlockShape, C, R> primaryCollector, Supplier<? extends R> escapeReturn, Direction noClipPiston
+  private static <C> C scan(
+    User user, SimulationEnvironment environment, BoundingBox box, Direction noClipPiston,
+    int limit, boolean stableScan, BiFunction<C, BlockShape, C> add
   ) {
-    Supplier<C> containerSupplier = primaryCollector.supplier();
-    C container = null;
-    BiConsumer<C, BlockShape> accumulator = primaryCollector.accumulator();
-    Function<C, R> finisher = primaryCollector.finisher();
-    int minX = floor(playerBox.minX);
-    int maxX = floor(playerBox.maxX);
-    int minY = floor(playerBox.minY);
-    int maxY = floor(playerBox.maxY);
-    int minZ = floor(playerBox.minZ);
-    int maxZ = floor(playerBox.maxZ);
-    BlockCache stateAccess = user.blockCache();
-    int ystart = Math.max(minY - 1, stateAccess.heightBounds().minimum);
-    int collisionLimitAdjusted = scaleAdjustedCollisionLimitOf(user);
-    int collisionChecksRemaining = collisionLimitAdjusted;
-    int collisionsRemaining = Math.min(collisionLimit, collisionLimitAdjusted);
-
+    int checkLimit = scaleAdjustedCollisionLimitOf(user);
+    int remaining = checkLimit;
+    int hitsRemaining = Math.min(limit, checkLimit);
+    C result = null;
     PistonTick pistons = environment.pistonTick();
     List<BlockShape> pistonShapes = pistons == PistonTick.EMPTY
-      ? environment.pistonSlimeCollisionShapes(playerBox) : pistons.collisionShapes(playerBox, noClipPiston);
-    for (BlockShape pistonShape : pistonShapes) {
-      if (container == null) {
-        container = containerSupplier.get();
-      }
-      accumulator.accept(container, pistonShape);
-      if (--collisionsRemaining <= 0) {
-        if (collisionLimit > 64 && --OVER_COLLISION_WARNINGS_LEFT > 0) {
-          IntaveLogger.logger().warn(
-            String.format(
-              "User %s has exceeded the collision limit of %d.",
-              user.name(), collisionLimitAdjusted
-            )
-          );
-        }
-        return finisher.apply(container);
+      ? environment.pistonSlimeCollisionShapes(box) : pistons.collisionShapes(box, noClipPiston);
+    for (BlockShape shape : pistonShapes) {
+      result = add.apply(result, shape);
+      if (--hitsRemaining <= 0) {
+        warnCollisionLimit(user, limit, checkLimit);
+        return result;
       }
     }
 
-    exit:
-    for (int x = minX; x <= maxX; ++x) {
-      for (int z = minZ; z <= maxZ; ++z) {
-        for (int y = ystart; y <= maxY; ++y) {
-          if (collisionChecksRemaining-- <= 0) {
-            break exit;
-          }
-          boolean blockOutsideBorder = !blockInsideBorder(environment, x, z);
-          if (blockOutsideBorder && !playerOutsideBorder(environment)) {
-            BlockShape borderShape = BlockShapes.cubeAt(x, y, z);
-            if (borderShape.intersectsWith(playerBox)) {
-              if (container == null) {
-                container = containerSupplier.get();
-              }
-              accumulator.accept(container, borderShape);
-              if (--collisionsRemaining <= 0) {
-                if (collisionLimit > 64 && --OVER_COLLISION_WARNINGS_LEFT > 0) {
-                  IntaveLogger.logger().warn(
-                    String.format(
-                      "User %s has exceeded the collision limit of %d.",
-                      user.name(), collisionLimitAdjusted
-                    )
-                  );
-                }
-                return finisher.apply(container);
-              }
-            }
-          }
+    BlockView blocks = user.blocks();
+    WorldHeight.Bounds bounds = blocks.heightBounds();
+    int minX = floor(box.minX);
+    int maxX = floor(box.maxX);
+    int minY = Math.max(floor(box.minY) - 1, bounds.minimum);
+    int maxY = floor(box.maxY);
+    int minZ = floor(box.minZ);
+    int maxZ = floor(box.maxZ);
+    if (minY > maxY) {
+      return result;
+    }
 
-          if (pistons != PistonTick.EMPTY && pistons.replaces(x, y, z)) continue;
-          BlockCacheEntry blockCacheEntry = stateAccess.stateAt(x, y, z);
-          Material material = blockCacheEntry.type();
-          // can only happen when the underlying block is air
-          if (material == Material.AIR) {
-            BlockShape entityInducedShape = StaticEntityCollisions.inducedEntityShape(user, x, y, z);
-            if (!entityInducedShape.isEmpty() && entityInducedShape.intersectsWith(playerBox)) {
-              if (container == null) {
-                container = containerSupplier.get();
-              }
-              accumulator.accept(container, entityInducedShape);
-              if (--collisionsRemaining <= 0) {
-                if (collisionLimit > 64 && --OVER_COLLISION_WARNINGS_LEFT > 0) {
-                  IntaveLogger.logger().warn(
-                    String.format(
-                      "User %s has exceeded the collision limit of %d.",
-                      user.name(), collisionLimitAdjusted
-                    )
-                  );
-                }
-                return finisher.apply(container);
-              }
-            }
+    boolean checkEntities = !stableScan || StaticEntityCollisions.hasCollidingEntities(user);
+    boolean checkBorder = !stableScan || !blockInsideBorder(environment, minX, minZ)
+      || !blockInsideBorder(environment, maxX, maxZ);
 
-            // skip air blocks
+    for (int sectionX = minX >> 4; sectionX <= maxX >> 4; ++sectionX) {
+      int startX = Math.max(minX, sectionX << 4);
+      int endX = Math.min(maxX, (sectionX << 4) + 15);
+      for (int sectionZ = minZ >> 4; sectionZ <= maxZ >> 4; ++sectionZ) {
+        int startZ = Math.max(minZ, sectionZ << 4);
+        int endZ = Math.min(maxZ, (sectionZ << 4) + 15);
+        for (int sectionY = minY >> 4; sectionY <= maxY >> 4; ++sectionY) {
+          int startY = Math.max(minY, sectionY << 4);
+          int endY = Math.min(maxY, (sectionY << 4) + 15);
+          SectionView section = blocks.sectionViewAt(sectionX, sectionY, sectionZ);
+
+          if (section == SectionView.AIR && !checkEntities && !checkBorder) {
+            remaining -= (endX - startX + 1) * (endZ - startZ + 1) * (endY - startY + 1);
+            if (remaining <= 0) {
+              return result;
+            }
             continue;
           }
 
-          // resolve non-air block-shapes
-          BlockShape resolve = blockCacheEntry.collisionShape();
+          for (int x = startX; x <= endX; ++x) {
+            for (int z = startZ; z <= endZ; ++z) {
+              boolean border = checkBorder && !blockInsideBorder(environment, x, z) && !playerOutsideBorder(environment);
+              int count = Math.min(endY - startY + 1, remaining);
+              remaining -= count;
+              for (int offset = 0; offset < count; ++offset) {
+                int y = startY + offset;
+                if (border) {
+                  BlockShape cube = BlockShapes.cubeAt(x, y, z);
+                  if (cube.intersectsWith(box)) {
+                    result = add.apply(result, cube);
+                    if (--hitsRemaining <= 0) {
+                      warnCollisionLimit(user, limit, checkLimit);
+                      return result;
+                    }
+                    if (!stableScan) {
+                      section = blocks.sectionViewAt(sectionX, sectionY, sectionZ);
+                    }
+                  }
+                }
+                if (pistons != PistonTick.EMPTY && pistons.replaces(x, y, z)) {
+                  continue;
+                }
 
-          if (CollisionModifiers.isModified(material)) {
-            // this should not happen too often
-            resolve = CollisionModifiers.modified(
-              user, environment, playerBox, material, x, y, z,
-              resolve, CollisionOrigin.MOTION_CALCULATION
-            );
-          }
-
-          if (resolve.intersectsWith(playerBox)) {
-            if (container == null) {
-              container = containerSupplier.get();
-            }
-            accumulator.accept(container, resolve);
-            if (--collisionsRemaining <= 0) {
-              if (collisionLimit > 64 && --OVER_COLLISION_WARNINGS_LEFT > 0 ) {
-                IntaveLogger.logger().warn(
-                  String.format(
-                    "User %s has exceeded the collision limit of %d.",
-                    user.name(), collisionLimitAdjusted
-                  )
-                );
+                BlockState state = section.stateAt(x & 15, y & 15, z & 15);
+                boolean air = state.material().isAir();
+                if (air && !checkEntities) {
+                  continue;
+                }
+                BlockShape shape = air ? StaticEntityCollisions.inducedEntityShape(user, x, y, z)
+                  : blocks.collisionShapeAt(environment, state, x, y, z);
+                if (shape.intersectsWith(box)) {
+                  result = add.apply(result, shape);
+                  if (--hitsRemaining <= 0) {
+                    warnCollisionLimit(user, limit, checkLimit);
+                    return result;
+                  }
+                  if (!stableScan) {
+                    section = blocks.sectionViewAt(sectionX, sectionY, sectionZ);
+                  }
+                }
               }
-              return finisher.apply(container);
+              if (remaining == 0) {
+                return result;
+              }
             }
           }
         }
       }
     }
-    return container == null ? escapeReturn.get() : finisher.apply(container);
+    return result;
   }
 
   public static <C, R> R collectCollidingPositions(
@@ -245,7 +214,7 @@ public final class Collision {
     int maxY = floor(playerBox.maxY);
     int minZ = floor(playerBox.minZ);
     int maxZ = floor(playerBox.maxZ);
-    BlockCache stateAccess = user.blockCache();
+    BlockView stateAccess = user.blocks();
     WorldHeight.Bounds bounds = stateAccess.heightBounds();
     int ystart = Math.max(minY - 1, bounds.minimum);
     maxY = Math.min(maxY, bounds.maximumExclusive - 1);
@@ -272,50 +241,18 @@ public final class Collision {
     return finisher.apply(container);
   }
 
+  private static void warnCollisionLimit(User user, int requested, int adjusted) {
+    if (requested > 64 && --OVER_COLLISION_WARNINGS_LEFT > 0) {
+      IntaveLogger.logger().warn(String.format("User %s has exceeded the collision limit of %d.", user.name(), adjusted));
+    }
+  }
+
   private static int scaleAdjustedCollisionLimitOf(User user) {
     double scale = user.meta().abilities().scale();
     if (Double.isNaN(scale) || Double.isInfinite(scale)) {
       return COLLISION_CHECK_LIMIT;
     }
     return scale <= 1 ? COLLISION_CHECK_LIMIT : (int) Math.ceil(COLLISION_CHECK_LIMIT * scale);
-  }
-
-  @Deprecated
-  public static boolean unsafePresent(World world, User user, BoundingBox playerBox) {
-    return !unsafeNonePresent(world, user, playerBox);
-  }
-
-  @Deprecated
-  public static boolean unsafeNonePresent(World world, User user, BoundingBox playerBox) {
-    int minX = floor(playerBox.minX);
-    int maxX = floor(playerBox.maxX);
-    int minY = floor(playerBox.minY);
-    int maxY = floor(playerBox.maxY);
-    int minZ = floor(playerBox.minZ);
-    int maxZ = floor(playerBox.maxZ);
-    WorldHeight.Bounds bounds = WorldHeight.bounds(world);
-    int ystart = Math.max(minY - 1, bounds.minimum);
-    maxY = Math.min(maxY, bounds.maximumExclusive - 1);
-    int blockRemaining = scaleAdjustedCollisionLimitOf(user);
-    exit:
-    for (int x = minX; x <= maxX; ++x) {
-      for (int z = minZ; z <= maxZ; ++z) {
-        for (int y = ystart; y <= maxY; ++y) {
-          if (blockRemaining-- <= 0) {
-            break exit;
-          }
-          Block block = VolatileBlockAccess.blockAccess(world, x, y, z);
-          Material source = BlockTypeAccess.typeAccess(block);
-          Material type = BlockTypeAccess.translate(user, source);
-          int variant = BlockVariantNativeAccess.variantAccess(block, source, type);
-          BlockShape shape = SHAPE_RESOLVER.collisionShapeOf(world, user, type, variant, x, y, z);
-          if (shape.intersectsWith(playerBox)) {
-            return false;
-          }
-        }
-      }
-    }
-    return true;
   }
 
   private static boolean intersects(
@@ -327,8 +264,6 @@ public final class Collision {
       && boundingBox.maxZ > minZ
       && boundingBox.minZ < maxZ);
   }
-
-  private static final ShapeResolverPipeline SHAPE_RESOLVER = ShapeResolver.pipelineHead();
 
   @Deprecated
   // I suck, please remove
@@ -350,35 +285,35 @@ public final class Collision {
     } else if (!outsideBorderLast && !outsideBorderCurrent) {
       movementData.outsideBorder = true;
     }
-    BlockCache stateAccess = user.blockCache();
-    World world = user.player().getWorld();
-    int ystart = Math.max(minY - 1, WorldHeight.minimum(world));
+    BlockView stateAccess = user.blocks();
+    int ystart = Math.max(minY - 1, stateAccess.heightBounds().minimum);
+    maxY = Math.min(maxY, stateAccess.heightBounds().maximumExclusive);
     int blockRemaining = scaleAdjustedCollisionLimitOf(user);
     exit:
-    // this looks 1000x slower than it actually is
     for (int chunkx = minX >> 4; chunkx <= maxX - 1 >> 4; ++chunkx) {
       int chunkXPos = chunkx << 4;
       for (int chunkz = minZ >> 4; chunkz <= maxZ - 1 >> 4; ++chunkz) {
-        if (world.isChunkLoaded(chunkx, chunkz)) {
-          int chunkZPos = chunkz << 4;
-          int xstart = Math.max(minX, chunkXPos);
-          int zstart = Math.max(minZ, chunkZPos);
-          int xend = Math.min(maxX, chunkXPos + 16);
-          int zend = Math.min(maxZ, chunkZPos + 16);
-          for (int x = xstart; x < xend; ++x) {
-            for (int z = zstart; z < zend; ++z) {
-              for (int y = ystart; y < maxY; ++y) {
+        if (!stateAccess.isChunkLoaded(chunkx, chunkz)) {
+          continue;
+        }
+        int chunkZPos = chunkz << 4;
+        int xstart = Math.max(minX, chunkXPos);
+        int zstart = Math.max(minZ, chunkZPos);
+        int xend = Math.min(maxX, chunkXPos + 16);
+        int zend = Math.min(maxZ, chunkZPos + 16);
+        // Movement validation reports the first intersection in X, Z, Y order.
+        for (int x = xstart; x < xend; ++x) {
+          for (int z = zstart; z < zend; ++z) {
+            for (int y = ystart; y < maxY;) {
+              SectionView section = stateAccess.sectionViewAt(chunkx, y >> 4, chunkz);
+              int endY = Math.min(maxY - 1, y | 15);
+              for (; y <= endY; ++y) {
                 if (blockRemaining-- <= 0) {
                   break exit;
                 }
-                BlockShape blockShape = stateAccess.collisionShapeAt(x, y, z);
-                Material material = stateAccess.typeAt(x, y, z);
-                if (CollisionModifiers.isModified(material)) {
-                  blockShape = CollisionModifiers.modified(
-                    user, movementData, playerBoundingBox, material, x, y, z,
-                    blockShape, CollisionOrigin.INTERSECTION_CHECK
-                  );
-                }
+                BlockState state = section.stateAt(x & 15, y & 15, z & 15);
+                BlockShape blockShape = ignoreIntersection(state, movementData)
+                  ? BlockShapes.emptyShape() : stateAccess.collisionShapeAt(movementData, state, x, y, z);
                 boolean blockOutsideBorder = !blockInsideBorder(user.meta().movement(), x, z);
                 if (blockOutsideBorder && !movementData.outsideBorder) {
                   if (resolvedBoundingBoxes == null) {
@@ -412,6 +347,15 @@ public final class Collision {
     return resolvedBoundingBoxes;
   }
 
+  private static boolean ignoreIntersection(BlockState state, MovementMetadata movement) {
+    Block block = state.block();
+    if (state.material().isAir() || block instanceof DoorBlock || block instanceof TrapDoorBlock || block instanceof ShulkerBoxBlock) {
+      return true;
+    }
+    return movement.pistonMotionToleranceRemaining() > 0
+      && (block instanceof PistonBaseBlock || block instanceof MovingPistonBlock || block instanceof PistonHeadBlock);
+  }
+
   public static boolean blockInsideBorder(SimulationEnvironment environment, double positionX, double positionZ) {
     return environment.border().shape().strictlyInside(positionX, 0, positionZ);
   }
@@ -425,29 +369,15 @@ public final class Collision {
   }
 
   public static boolean playerInImaginaryBlock(
-    User user, SimulationEnvironment environment, World world,
-    int posX, int posY, int posZ, Material type, int variant
+    User user, SimulationEnvironment environment, BlockPosition position, BlockState state
   ) {
-    BlockShape boundingBoxes = SHAPE_RESOLVER.collisionShapeOf(world, user, type, variant, posX, posY, posZ);
-    if (CollisionModifiers.isModified(type)) {
-      BlockShape customShape = CollisionModifiers.imaginaryBlockShape(
-        type, user, environment, posX, posY, posZ, variant
-      );
-      if (customShape != null) {
-        boundingBoxes = customShape;
-      }
-    }
-    if (boundingBoxes == null || boundingBoxes.isEmpty()) {
-      return false;
-    }
-    BoundingBox playerBox = environment.boundingBox();
-    playerBox = playerBox.shrink(0.05); // hmm
-    return boundingBoxes.intersectsWith(playerBox);
+    BlockShape shape = state.collisionShape(user, user.world(), position, environment);
+    return !shape.isEmpty() && shape.toWorldSpace(position).intersectsWith(environment.boundingBox().shrink(0.05));
   }
 
   public static boolean nearSolidBlock(User user, BoundingBox boundingBox) {
     return rasterizedTypeSearch(user, boundingBox, material -> {
-      return !MaterialMagic.isLavaOrWater(material) && material != Material.AIR;
+      return !material.isLiquid() && !material.isAir();
     });
   }
 
@@ -461,7 +391,7 @@ public final class Collision {
     User user, BoundingBox boundingBox, Predicate<? super Material> typePredicate
   ) {
     return rasterizedSearch(
-      boundingBox, blockPosition -> typePredicate.test(VolatileBlockAccess.typeAccess(user, blockPosition))
+      boundingBox, blockPosition -> typePredicate.test(user.blocks().typeAt(blockPosition))
     );
   }
 
@@ -469,7 +399,7 @@ public final class Collision {
     User user, BoundingBox boundingBox, Predicate<? super Material> typePredicate
   ) {
     return rasterizedEnforcement(
-      boundingBox, blockPosition -> typePredicate.test(VolatileBlockAccess.typeAccess(user, blockPosition))
+      boundingBox, blockPosition -> typePredicate.test(user.blocks().typeAt(blockPosition))
     );
   }
 
@@ -477,7 +407,7 @@ public final class Collision {
     User user, BoundingBox boundingBox, Predicate<? super Fluid> liquidPredicate
   ) {
     return rasterizedSearch(
-      boundingBox, blockPosition -> liquidPredicate.test(VolatileBlockAccess.fluidAccess(user, blockPosition))
+      boundingBox, blockPosition -> liquidPredicate.test(user.blocks().fluidAt(blockPosition))
     );
   }
 
@@ -485,7 +415,7 @@ public final class Collision {
     User user, BoundingBox boundingBox, Predicate<? super Fluid> liquidPredicate
   ) {
     return rasterizedEnforcement(
-      boundingBox, blockPosition -> liquidPredicate.test(VolatileBlockAccess.fluidAccess(user, blockPosition))
+      boundingBox, blockPosition -> liquidPredicate.test(user.blocks().fluidAt(blockPosition))
     );
   }
 
@@ -493,7 +423,7 @@ public final class Collision {
     User user, BoundingBox boundingBox
   ) {
     return rasterizedSearch(
-      boundingBox, blockPosition -> Fluids.fluidPresentAt(user, blockPosition)
+      boundingBox, blockPosition -> !user.blocks().fluidAt(blockPosition).isDry()
     );
   }
 
@@ -501,7 +431,7 @@ public final class Collision {
     User user, BoundingBox boundingBox
   ) {
     return rasterizedEnforcement(
-      boundingBox, blockPosition -> Fluids.fluidPresentAt(user, blockPosition)
+      boundingBox, blockPosition -> !user.blocks().fluidAt(blockPosition).isDry()
     );
   }
 

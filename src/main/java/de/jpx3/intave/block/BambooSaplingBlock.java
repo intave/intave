@@ -25,7 +25,7 @@ public final class BambooSaplingBlock extends Block {
 	private static final BlockProperties PROPERTIES = BlockProperties.builder()
 		.hardness(1.0F)
 		.noCollision()
-		.offsetType(BlockProperties.OffsetType.XZ)
+		.offsetType(OffsetType.XZ)
 		.build();
 
 	private static final BlockShape SHOOT = new ShiftedBlockShape(column(8, 0, 12), PROPERTIES);

@@ -126,6 +126,10 @@ public final class Blocks {
 		return registry.get();
 	}
 
+	public static int globalStateCount() {
+		return globalStateCount;
+	}
+
 	public static BlockState stateByGlobalId(int globalId) {
 		if (globalId < 0 || globalId >= globalStateCount) {
 			throw new IllegalArgumentException("Unknown global state ID " + globalId);
@@ -141,6 +145,8 @@ public final class Blocks {
 		return material == null ? null : forProtocol(LATEST_PROTOCOL).get(material);
 	}
 
+	/** @deprecated Use {@link #get(Material)} with the client material. */
+	@Deprecated
 	public static @Nullable Block get(@Nullable org.bukkit.Material material) {
 		return material == null ? null : get(material.name());
 	}

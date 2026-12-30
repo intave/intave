@@ -48,7 +48,7 @@ public final class PistonTick {
     return collisionAt(x, y, z) != null;
   }
 
-  /** Null leaves the cached cell intact. An empty shape means a vacated cell. */
+  /** Null leaves the packet block intact. An empty shape means a vacated cell. */
   public @Nullable BlockShape collisionAt(int x, int y, int z) {
     for (int i = movements.size() - 1; i >= 0; i--) {
       BlockShape shape = movements.get(i).collisionAt(x, y, z);

@@ -11,14 +11,10 @@
 
 package de.jpx3.intave.block.fluid;
 
-import de.jpx3.intave.block.access.VolatileBlockAccess;
-import de.jpx3.intave.block.physics.MaterialMagic;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
-import org.bukkit.Material;
-import org.bukkit.World;
-import org.bukkit.entity.Player;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.WATERFLOW_PUSH;
 
@@ -37,8 +33,6 @@ final class v8Fluidflow implements FluidFlow {
     Motion baseMotion, BoundingBox boundingBox,
     boolean applyFlow
   ) {
-    Player player = user.player();
-    World world = player.getWorld();
 	  int minX = ClientMath.floor(boundingBox.minX);
     int minY = ClientMath.floor(boundingBox.minY);
     int minZ = ClientMath.floor(boundingBox.minZ);
@@ -51,9 +45,7 @@ final class v8Fluidflow implements FluidFlow {
     for (int x = minX; x < maxX; ++x) {
       for (int y = minY; y < maxY; ++y) {
         for (int z = minZ; z < maxZ; ++z) {
-          Material type = VolatileBlockAccess.typeAccess(user, world, x, y, z);
-          int variantIndex = VolatileBlockAccess.variantIndexAccess(user, world, x, y, z);
-          Fluid fluid = Fluids.fluidStateOf(type, variantIndex);
+          Fluid fluid = user.blocks().fluidAt(x, y, z);
           if (fluid.isOfWater()) {
             double d0 = (float) (y + 1) - resolveLiquidHeightPercentage(fluid.level());
             if ((double) maxY >= d0) {
@@ -109,7 +101,7 @@ final class v8Fluidflow implements FluidFlow {
     Motion flowVector = new Motion(0.0D, 0.0D, 0.0D);
     BlockPosition pos = new BlockPosition(blockX, blockY, blockZ);
     int i = resolveEffectiveFlowDecay(user, pos);
-    for (Direction direction : Direction.Plane.HORIZONTAL) {
+    for (Direction direction : Plane.HORIZONTAL) {
       BlockPosition position = pos.offset(direction);
       int j = resolveEffectiveFlowDecay(user, position);
       if (j < 0) {
@@ -125,8 +117,8 @@ final class v8Fluidflow implements FluidFlow {
         flowVector.add((position.x() - pos.x()) * l, (position.y() - pos.y()) * l, (position.z() - pos.z()) * l);
       }
     }
-    if (VolatileBlockAccess.fluidAccess(user, pos).falling()) {
-      for (Direction facing : Direction.Plane.HORIZONTAL) {
+    if (user.blocks().fluidAt(pos).falling()) {
+      for (Direction facing : Plane.HORIZONTAL) {
         BlockPosition blockpos = pos.offset(facing);
         if (isBlockSolid(user, blockpos, facing) || isBlockSolid(user, blockpos.up(), facing)) {
           flowVector.normalize().add(0.0D, -6.0D, 0.0D);
@@ -143,23 +135,18 @@ final class v8Fluidflow implements FluidFlow {
   }
 
   private static int resolveLevel(User user, BlockPosition pos) {
-    World world = user.player().getWorld();
-    Material clientSideBlock = VolatileBlockAccess.typeAccess(user, world, pos.x(), pos.y(), pos.z());
-    int variantIndex = VolatileBlockAccess.variantIndexAccess(user, world, pos.x(), pos.y(), pos.z());
-    Fluid fluid = Fluids.fluidStateOf(clientSideBlock, variantIndex);
+    Fluid fluid = user.blocks().fluidAt(pos);
     return fluid.isOfWater() ? fluid.level() : -1;
   }
 
   private static boolean blocksMovement(User user, BlockPosition position) {
-    Material type = VolatileBlockAccess.typeAccess(user, user.player().getWorld(), position.x(), position.y(), position.z());
-    return MaterialMagic.blocksMovement(type);
+    Material type = user.blocks().typeAt(position);
+    return type.blocksFluidFlow(user.protocolVersion());
   }
 
   private static boolean isBlockSolid(User user, BlockPosition pos, Direction side) {
-    World world = user.player().getWorld();
-    Material type = VolatileBlockAccess.typeAccess(user, world, pos.x(), pos.y(), pos.z());
-    int variantIndex = VolatileBlockAccess.variantIndexAccess(user, world, pos.x(), pos.y(), pos.z());
-    return !MaterialMagic.couldContainLiquid(type, variantIndex) && (side == Direction.UP || (type != Material.ICE && MaterialMagic.blockSolid(type)));
+    Material type = user.blocks().typeAt(pos);
+    return user.blocks().fluidAt(pos).isDry() && (side == Direction.UP || (type != Material.ICE && type.blocksFluidFlow(user.protocolVersion())));
   }
 
   public static float resolveLiquidHeightPercentage(int level) {

@@ -23,12 +23,10 @@ import de.jpx3.intave.library.asm.tree.FieldInsnNode;
 import de.jpx3.intave.library.asm.tree.LdcInsnNode;
 import de.jpx3.intave.library.asm.tree.MethodInsnNode;
 import de.jpx3.intave.library.asm.tree.MethodNode;
-import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.List;
@@ -37,6 +35,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class PatchyTranslatorTest {
   private static final String CRAFT_WORLD = "org/bukkit/craftbukkit/v1_8_R3/CraftWorld";
+  private static final String TELEPORT_FLAGS = "net/minecraft/server/v1_8_R3/PacketPlayOutPosition$EnumPlayerTeleportFlags";
+  private static final String LIVING_ENTITY = "net/minecraft/server/v1_8_R3/EntityLiving";
+  private static final String UNPACK_DESCRIPTOR = "(I)Ljava/util/Set;";
   private static final String DESCRIPTOR = "([[L" + CRAFT_WORLD + ";)Ljava/lang/Class;";
 
   @Test
@@ -79,7 +80,7 @@ class PatchyTranslatorTest {
   }
 
   @Test
-  void mapsCallsAndFieldsInTheBlockPositionAndBoundingBoxResolvers() throws Exception {
+  void mapsTeleportFlagCallsAndDamageCooldownFields() throws Exception {
     Field currentVersion = MinecraftVersion.class.getDeclaredField("currentVersion");
     currentVersion.setAccessible(true);
     Object previousVersion = currentVersion.get(null);
@@ -87,28 +88,51 @@ class PatchyTranslatorTest {
       MinecraftVersion.setCurrent(MinecraftVersions.VER1_20_3);
       PatchyTranslator translator = new PatchyTranslator("org.bukkit.craftbukkit.v1_20_R3");
       assertEquals("org/bukkit/craftbukkit/v1_20_R3/CraftWorld", translator.map(CRAFT_WORLD));
-      var calls = instructions(translator, "BlockPositionLinkage$BlockPositionResolver", MethodInsnNode.class);
-      assertEquals(List.of("u", "v", "w"), calls.stream()
-        .filter(call -> call.owner.equals("net/minecraft/core/BlockPosition"))
-        .map(call -> call.name).toList());
-      var fields = instructions(translator, "BoundingBoxLinkage$BoundingBoxAquaticResolver", FieldInsnNode.class);
-      assertEquals(List.of("a", "b", "c", "d", "e", "f"), fields.stream()
-        .filter(field -> field.owner.equals("net/minecraft/world/phys/AxisAlignedBB"))
-        .map(field -> field.name).toList());
+      MethodNode method = translate(translator, nativeAccess()).methods.getFirst();
+      assertEquals("(Lnet/minecraft/world/entity/EntityLiving;I)V", method.desc);
+      var calls = instructions(method, MethodInsnNode.class);
+      assertEquals(1, calls.size());
+      assertEquals("net/minecraft/world/entity/RelativeMovement", calls.getFirst().owner);
+      assertEquals("a", calls.getFirst().name);
+      var fields = instructions(method, FieldInsnNode.class);
+      assertEquals(1, fields.size());
+      assertEquals("net/minecraft/world/entity/EntityLiving", fields.getFirst().owner);
+      assertEquals("aR", fields.getFirst().name);
 
-      Handle getX = new Handle(Opcodes.H_INVOKEVIRTUAL, "net/minecraft/server/v1_8_R3/BlockPosition", "getX", "()I", false);
-      Handle minX = new Handle(Opcodes.H_GETFIELD, "net/minecraft/server/v1_13_R2/AxisAlignedBB", "minX", "D", false);
-      assertEquals(new Handle(Opcodes.H_INVOKEVIRTUAL, "net/minecraft/core/BlockPosition", "u", "()I", false), translator.mapValue(getX));
-      assertEquals(new Handle(Opcodes.H_GETFIELD, "net/minecraft/world/phys/AxisAlignedBB", "a", "D", false), translator.mapValue(minX));
+      Handle unpack = new Handle(Opcodes.H_INVOKESTATIC, TELEPORT_FLAGS, "unpack", UNPACK_DESCRIPTOR, false);
+      Handle cooldown = new Handle(Opcodes.H_GETFIELD, LIVING_ENTITY, "maxNoDamageTicks", "I", false);
+      assertEquals(new Handle(Opcodes.H_INVOKESTATIC, "net/minecraft/world/entity/RelativeMovement", "a", UNPACK_DESCRIPTOR, false),
+        translator.mapValue(unpack));
+      assertEquals(new Handle(Opcodes.H_GETFIELD, "net/minecraft/world/entity/EntityLiving", "aR", "I", false),
+        translator.mapValue(cooldown));
     } finally {
       currentVersion.set(null, previousVersion);
     }
   }
 
-  private static <T> List<T> instructions(PatchyTranslator translator, String resolver, Class<T> type) throws IOException {
-    byte[] bytes = Resources.resourceFromJar("de/jpx3/intave/share/link/" + resolver + ".class").readAll();
-    return translate(translator, bytes).methods.stream()
-      .flatMap(method -> Arrays.stream(method.instructions.toArray()))
+  private static byte[] nativeAccess() {
+    ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+    writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, "NativeAccess", null, "java/lang/Object", null);
+    String descriptor = "(L" + LIVING_ENTITY + ";I)V";
+    MethodVisitor method = writer.visitMethod(Opcodes.ACC_STATIC, "read", descriptor, null, null);
+    method.visitAnnotation(Type.getDescriptor(PatchyAutoTranslation.class), true).visitEnd();
+    method.visitAnnotation(Type.getDescriptor(PatchyTranslateParameters.class), true).visitEnd();
+    method.visitCode();
+    method.visitVarInsn(Opcodes.ILOAD, 1);
+    method.visitMethodInsn(Opcodes.INVOKESTATIC, TELEPORT_FLAGS, "unpack", UNPACK_DESCRIPTOR, false);
+    method.visitInsn(Opcodes.POP);
+    method.visitVarInsn(Opcodes.ALOAD, 0);
+    method.visitFieldInsn(Opcodes.GETFIELD, LIVING_ENTITY, "maxNoDamageTicks", "I");
+    method.visitInsn(Opcodes.POP);
+    method.visitInsn(Opcodes.RETURN);
+    method.visitMaxs(0, 0);
+    method.visitEnd();
+    writer.visitEnd();
+    return writer.toByteArray();
+  }
+
+  private static <T> List<T> instructions(MethodNode method, Class<T> type) {
+    return Arrays.stream(method.instructions.toArray())
       .filter(type::isInstance)
       .map(type::cast)
       .toList();

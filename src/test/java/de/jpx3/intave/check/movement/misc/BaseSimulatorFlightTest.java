@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.check.movement.misc;
 
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.BlockView;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
@@ -346,7 +346,7 @@ final class BaseSimulatorFlightTest {
     int protocolVersion,
     boolean flying,
     boolean lastOnGround,
-    BlockCache blockCache
+    BlockView blockView
   ) {
     World world = FakeWorldFactory.createWorld(
       (methodName, _) -> switch (methodName) {
@@ -365,7 +365,7 @@ final class BaseSimulatorFlightTest {
       }
     );
     User user = UserFactory.createTestUserFor(player, (usr, key) -> switch (key) {
-      case "blockCache" -> blockCache;
+      case "blocks" -> blockView;
       case "protocolVersion" -> protocolVersion;
       default -> null;
     });

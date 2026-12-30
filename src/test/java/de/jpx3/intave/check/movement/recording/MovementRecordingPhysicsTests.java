@@ -12,16 +12,11 @@
 package de.jpx3.intave.check.movement.recording;
 
 import ac.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
-import de.jpx3.intave.block.cache.PlaybackBlockCacheView;
-import de.jpx3.intave.block.collision.modifier.CollisionModifiers;
-import de.jpx3.intave.block.fluid.Fluids;
-import de.jpx3.intave.block.physics.BlockPhysics;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.tick.piston.PistonTick;
-import de.jpx3.intave.block.shape.resolve.DenyShapeResolverPipeline;
-import de.jpx3.intave.block.shape.resolve.DrillResolver;
-import de.jpx3.intave.block.variant.BlockVariantRegister;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.PlaybackBlockView;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.environment.PostTickSimulation;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
@@ -31,24 +26,24 @@ import de.jpx3.intave.check.movement.search.ThreeTickSimulationSearch;
 import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.simulator.Simulators;
-import de.jpx3.intave.check.movement.update.SetOrAddMotion;
 import de.jpx3.intave.check.movement.update.PistonActionUpdate;
 import de.jpx3.intave.check.movement.update.Reduce;
+import de.jpx3.intave.check.movement.update.SetOrAddMotion;
 import de.jpx3.intave.check.movement.update.ShulkerBoxActionUpdate;
 import de.jpx3.intave.item.ItemEnchantments;
 import de.jpx3.intave.item.ItemStack;
-import de.jpx3.intave.module.test.record.MaterialVariantStore;
+import de.jpx3.intave.module.test.record.BlockStateKey;
 import de.jpx3.intave.module.test.record.MoveFrame;
 import de.jpx3.intave.module.test.record.MovementFrameState;
 import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.module.test.record.TickRange;
 import de.jpx3.intave.module.test.record.VehicleFrame;
 import de.jpx3.intave.module.test.record.action.*;
-import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.collider.Colliders;
+import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.test.FakePlayerFactory;
@@ -64,7 +59,6 @@ import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import io.netty.buffer.Unpooled;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.BeforeAll;
@@ -125,6 +119,23 @@ final class MovementRecordingPhysicsTests {
 		processRecordingResource(
 			"physics_test_runs/pose/elytra/elytra_fireworks_water.ptr"
 		);
+	}
+
+	@Test
+	void stationarySlimeJumpRetainsTheVerticalPathAfterUnreportedTicks() throws IOException {
+		List<Integer> checked = new ArrayList<>();
+		processRecordingResource("physics_test_runs/blocks/slime/slime_jumping_2.ptr", (tick, simulation, actual) -> {
+			if (tick == 23 || tick == 24) {
+				double jump = 0.42F;
+				double displacement = tick == 23 ? jump : (jump - 0.08D) * 0.98F;
+				assertEquals(0.0D, actual.horizontalLength());
+				assertEquals(0.0D, simulation.offsetMotion().horizontalLength());
+				assertEquals(displacement, actual.motionY(), 1.0E-9);
+				assertEquals(displacement, simulation.offsetMotion().motionY(), 1.0E-9);
+				checked.add(tick);
+			}
+		});
+		assertEquals(List.of(23, 24), checked);
 	}
 
 	@Test
@@ -252,13 +263,13 @@ final class MovementRecordingPhysicsTests {
 		MoveFrame frame = recording.frames().get(0);
 		preparePhysicsTestRuntime(recording);
 
-		PlaybackBlockCacheView blockCache = new PlaybackBlockCacheView(recording);
-		blockCache.updateBlocks(frame.blocks());
+		PlaybackBlockView blockView = new PlaybackBlockView(recording);
+		blockView.updateBlocks(frame.blocks());
 		World world = createReplayWorld();
 		AtomicReference<Location> currentLocation = new AtomicReference<>(
 			locationOf(world, position, rotation)
 		);
-		User user = createReplayUser(recording, blockCache, world, currentLocation);
+		User user = createReplayUser(recording, blockView, world, currentLocation);
 		MovementMetadata metadata = user.meta().movement();
 
 		metadata.gliding = frame.gliding();
@@ -308,7 +319,7 @@ final class MovementRecordingPhysicsTests {
 	private static void assertReplayInputs(MovementRecording recording, boolean fullInputs) {
 		MinecraftVersion.setCurrent(recording.serverVersion());
 		World world = createReplayWorld();
-		User user = createReplayUser(recording, new PlaybackBlockCacheView(recording), world,
+		User user = createReplayUser(recording, new PlaybackBlockView(recording), world,
 			new AtomicReference<>(new Location(world, 0, 64, 0)));
 		try {
 			Input input = new Input(true, false, true, false, true, true, true);
@@ -335,20 +346,20 @@ final class MovementRecordingPhysicsTests {
 		AtomicReference<Location> currentLocation = new AtomicReference<>();
 		World world = createReplayWorld();
 		currentLocation.set(locationOf(world, position, rotation));
-		PlaybackBlockCacheView blockCache = new PlaybackBlockCacheView(recording);
+		PlaybackBlockView blockView = new PlaybackBlockView(recording);
 
 		MovementFrameState.ItemState elytra = new MovementFrameState.ItemState(
-			org.bukkit.Material.ELYTRA, 1, 17, Map.of()
+			Material.ELYTRA, 1, 17, Map.of()
 		);
 		MovementFrameState state = new MovementFrameState(
 			new MovementFrameState.AbilityState(true, true, false, false, 0.08F, "CREATIVE"),
 			new MovementFrameState.EffectState(2, 40, 1, 20, 3, 10,
 				List.of(new MovementFrameState.EffectInstance("LEVITATION", 30, 0, true))),
 			new MovementFrameState.InventoryState(
-				List.of(new MovementFrameState.ItemState(org.bukkit.Material.BOW, 1, 0, Map.of())),
+				List.of(new MovementFrameState.ItemState(Material.BOW, 1, 0, Map.of())),
 				Arrays.asList(null, null, elytra, null),
-				null, 0, true, 5, 0, 2, false, org.bukkit.Material.BOW,
-				false, false, org.bukkit.Material.AIR, true, false,
+				null, 0, true, 5, 0, 2, false, Material.BOW,
+				false, false, Material.AIR, true, false,
 				PlayerHand.MAIN_HAND, false, 0.2F
 			),
 			3, 2,
@@ -364,7 +375,7 @@ final class MovementRecordingPhysicsTests {
 			2, 0, 4, true
 		);
 		ReplayPlayerState replayState = new ReplayPlayerState(state);
-		User user = createReplayUser(recording, blockCache, world, currentLocation, replayState);
+		User user = createReplayUser(recording, blockView, world, currentLocation, replayState);
 
 		replayState.apply(user, state);
 
@@ -386,7 +397,7 @@ final class MovementRecordingPhysicsTests {
 		assertEquals(PlayerHand.MAIN_HAND, user.meta().inventory().activeHand());
 		assertFalse(user.meta().inventory().activeItemAllowsSprinting());
 		assertEquals(0.2F, user.meta().inventory().activeItemUseSpeedMultiplier());
-		assertEquals(org.bukkit.Material.BOW, user.meta().inventory().heldItemType());
+		assertEquals(Material.BOW, user.meta().inventory().heldItemType());
 		assertEquals(2, user.meta().movement().reduceTicks());
 		assertEquals(0, user.meta().movement().ticksPast(ATTACK_REDUCE));
 		assertEquals(4, user.meta().movement().ticksPast(ENTITY_USE));
@@ -397,7 +408,7 @@ final class MovementRecordingPhysicsTests {
 		MovementRecording recording = MovementRecording.create(VER_1_21_2, MinecraftVersions.VER1_21_4);
 		preparePhysicsTestRuntime(recording);
 		World world = createReplayWorld();
-		User user = createReplayUser(recording, new PlaybackBlockCacheView(recording), world,
+		User user = createReplayUser(recording, new PlaybackBlockView(recording), world,
 			new AtomicReference<>(new Location(world, 0, 64, 0)));
 		var effects = user.meta().abilities().potions();
 		effects.put(Effect.LEVITATION, new Effect(2, 30, true, 0));
@@ -435,7 +446,7 @@ final class MovementRecordingPhysicsTests {
 		);
 		User user = createReplayUser(
 			recording,
-			new PlaybackBlockCacheView(recording),
+			new PlaybackBlockView(recording),
 			world,
 			currentLocation
 		);
@@ -465,7 +476,7 @@ final class MovementRecordingPhysicsTests {
 		var recording = MovementRecording.create(VER_26_3, MinecraftVersions.VER26_3);
 		preparePhysicsTestRuntime(recording);
 		recording.collisionShapes().put(Material.STONE, Map.of(0, BlockShapes.originCube()));
-		var floor = Map.of(new BlockPosition(0, 63, 0), MaterialVariantStore.of(Material.STONE, 0));
+		var floor = Map.of(new BlockPosition(0, 63, 0), BlockStateKey.of(Material.STONE, 0));
 		Position position = Position.of(0.5, 64, 0.5);
 		recording.frames().add(new MoveFrame(
 			position, Rotation.zero(), floor, Input.none(), false, Pose.STANDING, null, true
@@ -506,7 +517,7 @@ final class MovementRecordingPhysicsTests {
 		MovementRecording recording = MovementRecording.create(769, MinecraftVersions.VER1_21_4);
 		preparePhysicsTestRuntime(recording);
 		World world = createReplayWorld();
-		User user = createReplayUser(recording, new PlaybackBlockCacheView(recording), world,
+		User user = createReplayUser(recording, new PlaybackBlockView(recording), world,
 			new AtomicReference<>(new Location(world, 0, 64, 0)));
 		var movement = user.meta().movement();
 		long start = movement.currentTick();
@@ -525,7 +536,7 @@ final class MovementRecordingPhysicsTests {
 		MovementRecording recording = MovementRecording.create(VER_1_20_5, MinecraftVersions.VER1_8_0);
 		preparePhysicsTestRuntime(recording);
 		World world = createReplayWorld();
-		User user = createReplayUser(recording, new PlaybackBlockCacheView(recording), world,
+		User user = createReplayUser(recording, new PlaybackBlockView(recording), world,
 			new AtomicReference<>(new Location(world, 0, 64, 0)));
 		setHotbarItem(user, 0, "golden_apple");
 		InventoryMetadata inventory = user.meta().inventory();
@@ -566,7 +577,7 @@ final class MovementRecordingPhysicsTests {
 		);
 		User user = createReplayUser(
 			recording,
-			new PlaybackBlockCacheView(recording),
+			new PlaybackBlockView(recording),
 			world,
 			currentLocation
 		);
@@ -607,7 +618,7 @@ final class MovementRecordingPhysicsTests {
 		World world = createReplayWorld();
 		User user = createReplayUser(
 			recording,
-			new PlaybackBlockCacheView(recording),
+			new PlaybackBlockView(recording),
 			world,
 			new AtomicReference<>(new Location(world, 0.0D, 64.0D, 0.0D))
 		);
@@ -637,7 +648,7 @@ final class MovementRecordingPhysicsTests {
 		World world = createReplayWorld();
 		User user = createReplayUser(
 			recording,
-			new PlaybackBlockCacheView(recording),
+			new PlaybackBlockView(recording),
 			world,
 			new AtomicReference<>(new Location(world, 0.0D, 64.0D, 0.0D))
 		);
@@ -670,7 +681,7 @@ final class MovementRecordingPhysicsTests {
 		World world = createReplayWorld();
 		User user = createReplayUser(
 			recording,
-			new PlaybackBlockCacheView(recording),
+			new PlaybackBlockView(recording),
 			world,
 			new AtomicReference<>(new Location(world, 0.0D, 64.0D, 0.0D))
 		);
@@ -699,7 +710,7 @@ final class MovementRecordingPhysicsTests {
 		MovementRecording recording = MovementRecording.create(VER_1_21_2, MinecraftVersions.VER1_21_4);
 		preparePhysicsTestRuntime(recording);
 		World world = createReplayWorld();
-		User user = createReplayUser(recording, new PlaybackBlockCacheView(recording), world,
+		User user = createReplayUser(recording, new PlaybackBlockView(recording), world,
 			new AtomicReference<>(new Location(world, 0, 64, 0)));
 		var inventory = user.meta().inventory();
 		var trident = new ItemStack(MinecraftKey.withDefaultNamespace("trident"), 1, user.protocolVersion());
@@ -725,7 +736,7 @@ final class MovementRecordingPhysicsTests {
 		MovementRecording recording = MovementRecording.create(VER_1_21_2, MinecraftVersions.VER1_21_4);
 		preparePhysicsTestRuntime(recording);
 		World world = createReplayWorld();
-		User user = createReplayUser(recording, new PlaybackBlockCacheView(recording), world,
+		User user = createReplayUser(recording, new PlaybackBlockView(recording), world,
 			new AtomicReference<>(new Location(world, 0, 64, 0)));
 		setOffhandItem(user, "shield");
 		MinecraftKey shield = MinecraftKey.withDefaultNamespace("shield");
@@ -756,7 +767,7 @@ final class MovementRecordingPhysicsTests {
 		MovementRecording recording = MovementRecording.create(VER_1_21_2, MinecraftVersions.VER1_21_4);
 		preparePhysicsTestRuntime(recording);
 		World world = createReplayWorld();
-		User user = createReplayUser(recording, new PlaybackBlockCacheView(recording), world,
+		User user = createReplayUser(recording, new PlaybackBlockView(recording), world,
 			new AtomicReference<>(new Location(world, 0, 64, 0)));
 		var inventory = user.meta().inventory();
 		var shield = MinecraftKey.withDefaultNamespace("shield");
@@ -780,7 +791,7 @@ final class MovementRecordingPhysicsTests {
 	@Test
 	void unresolvedLookPreservesMotionWhenReplayCannotSkipThePacket() {
 		var recording = MovementRecording.create(47, MinecraftVersions.VER1_8_0);
-		var user = createReplayUser(recording, new PlaybackBlockCacheView(recording), Position.of(0, 64, 0));
+		var user = createReplayUser(recording, new PlaybackBlockView(recording), Position.of(0, 64, 0));
 		try {
 			var metadata = user.meta().movement();
 			var previous = new Motion(0, -0.1, 0);
@@ -819,8 +830,8 @@ final class MovementRecordingPhysicsTests {
 		AtomicReference<Location> currentLocation = new AtomicReference<>();
 		World world = createReplayWorld();
 		currentLocation.set(locationOf(world, position, rotation));
-		PlaybackBlockCacheView blockCache = new PlaybackBlockCacheView(recording);
-		User user = createReplayUser(recording, blockCache, world, currentLocation);
+		PlaybackBlockView blockView = new PlaybackBlockView(recording);
+		User user = createReplayUser(recording, blockView, world, currentLocation);
 		MovementMetadata metadata = user.meta().movement();
 
 		metadata.onGround = true;
@@ -898,9 +909,9 @@ final class MovementRecordingPhysicsTests {
 			fail(resourcePath + " does not contain a position frame");
 		}
 
-		PlaybackBlockCacheView blockCache = new PlaybackBlockCacheView(recording);
+		PlaybackBlockView blockView = new PlaybackBlockView(recording);
 		for (int tick = 0; tick <= firstPositionFrame; tick++) {
-			blockCache.updateBlocks(frames.get(tick).blocks());
+			blockView.updateBlocks(frames.get(tick).blocks());
 		}
 
 		MoveFrame firstFrame = frames.get(firstPositionFrame);
@@ -927,7 +938,7 @@ final class MovementRecordingPhysicsTests {
 			recording.clientProtocolVersion() >= VER_1_21_2 && (recording.clientWireMovement()
 				|| actions.stream().anyMatch(ClientTickEndAction.class::isInstance))
 		);
-		User user = createReplayUser(recording, blockCache, world, currentLocation, replayPlayerState);
+		User user = createReplayUser(recording, blockView, world, currentLocation, replayPlayerState);
 		MovementMetadata metadata = user.meta().movement();
 		if (initialFrameState != null) {
 			replayPlayerState.applyInitial(user, initialFrameState);
@@ -989,7 +1000,7 @@ final class MovementRecordingPhysicsTests {
 			applyInputsForTick(user, input);
 			if (!recording.clientWireMovement()) applyActionsForTick(actions, user, tick, legacyUse);
 			if (tickingPiston || metadata.pistonTick() != PistonTick.EMPTY) skippedPositionlessFrames = 0;
-			blockCache.updateBlocks(frame.blocks());
+			blockView.updateBlocks(frame.blocks());
 			if (!recording.clientWireMovement() && isLegacyItemUseSync(user, metadata, frame)) {
 				if (legacyUse != null) legacyUse.pendingSync = true;
 				Rotation rotation = frame.rotateTo();
@@ -1145,7 +1156,7 @@ final class MovementRecordingPhysicsTests {
 				}
 				printFailureReport(
 					resourcePath, recording, frames, tick, loss, allowedLoss,
-					lastMessages, blockCache, user, metadata, simulation, processor, simulator
+					lastMessages, blockView, user, metadata, simulation, processor, simulator
 				);
 				fail("Movement diverged at tick " + tick + ": loss "
 					+ formatDiagnosticDouble(loss) + " exceeds "
@@ -1254,7 +1265,7 @@ final class MovementRecordingPhysicsTests {
 		double loss,
 		double allowedLoss,
 		List<String> recentSearchHistory,
-		PlaybackBlockCacheView blockCache,
+		PlaybackBlockView blockView,
 		User user,
 		MovementMetadata metadata,
 		Simulation simulation,
@@ -1351,7 +1362,7 @@ final class MovementRecordingPhysicsTests {
 			printSimulationDetails(forcedJump, recordedPosition);
 		}
 
-		printCollisionSweep(blockCache, metadata, simulation);
+		printCollisionSweep(blockView, metadata, simulation);
 		System.err.println();
 		System.err.println("================================================================================");
 		System.err.println("END MOVEMENT PHYSICS FAILURE");
@@ -1465,17 +1476,12 @@ final class MovementRecordingPhysicsTests {
 		MinecraftVersion serverVersion = recording.serverVersion();
 		MinecraftVersion.setCurrent(serverVersion);
 		ItemProperties.setup();
-		CollisionModifiers.setup();
-		DrillResolver.manualInit(DenyShapeResolverPipeline.create());
-		Fluids.overrideFluids(recording.fluids());
-		BlockVariantRegister.overrideVariants(recording.blockVariants());
-		BlockPhysics.setup(serverVersion);
 	}
 
-	static User createReplayUser(MovementRecording recording, PlaybackBlockCacheView blockCache, Position position) {
+	static User createReplayUser(MovementRecording recording, PlaybackBlockView blockView, Position position) {
 		preparePhysicsTestRuntime(recording);
 		World world = createReplayWorld();
-		User user = createReplayUser(recording, blockCache, world,
+		User user = createReplayUser(recording, blockView, world,
 			new AtomicReference<>(locationOf(world, position, Rotation.zero())));
 		seedInitialMovementState(user, user.meta().movement(), position, Rotation.zero());
 		return user;
@@ -1483,18 +1489,18 @@ final class MovementRecordingPhysicsTests {
 
 	private static User createReplayUser(
 		MovementRecording recording,
-		PlaybackBlockCacheView blockCache, World world,
+		PlaybackBlockView blockView, World world,
 		AtomicReference<Location> currentLocation
 	) {
 		return createReplayUser(
-			recording, blockCache, world, currentLocation,
+			recording, blockView, world, currentLocation,
 			new ReplayPlayerState(MovementFrameState.empty())
 		);
 	}
 
 	private static User createReplayUser(
 		MovementRecording recording,
-		PlaybackBlockCacheView blockCache, World world,
+		PlaybackBlockView blockView, World world,
 		AtomicReference<Location> currentLocation,
 		ReplayPlayerState replayPlayerState
 	) {
@@ -1517,7 +1523,7 @@ final class MovementRecordingPhysicsTests {
 
 		int protocolVersion = recording.clientProtocolVersion();
 		User user = UserFactory.createTestUserFor(player, (usr, key) -> switch (key) {
-			case "blockCache" -> blockCache;
+			case "blocks" -> blockView;
 			case "trustFactor" -> TrustFactor.RED;
 			case "justJoined" -> false;
 			case "joined" -> 0L;
@@ -1733,7 +1739,7 @@ final class MovementRecordingPhysicsTests {
 	}
 
 	private static void printCollisionSweep(
-		PlaybackBlockCacheView blockCache,
+		PlaybackBlockView blockView,
 		MovementMetadata metadata,
 		Simulation simulation
 	) {
@@ -1759,8 +1765,8 @@ final class MovementRecordingPhysicsTests {
 		for (int x = minX; x <= maxX; x++) {
 			for (int z = minZ; z <= maxZ; z++) {
 				for (int y = minY; y <= maxY; y++) {
-					BlockCacheEntry state = blockCache.stateAt(x, y, z);
-					if (state.type() == org.bukkit.Material.AIR) {
+					var state = blockView.stateAt(x, y, z);
+					if (state.isAir()) {
 						continue;
 					}
 					if (blocks.size() >= printLimit) {
@@ -1768,10 +1774,10 @@ final class MovementRecordingPhysicsTests {
 						break scan;
 					}
 					blocks.add("  (" + x + ", " + y + ", " + z + ") "
-						+ state.type() + "#" + state.variantIndex()
-						+ " properties=" + state.properties()
+						+ state.material() + "#" + state.indexInBlock()
+						+ " properties=" + state.namedProperties()
 						+ System.lineSeparator()
-						+ "      shape=" + formatBoundingBoxes(state.collisionShape().elementaryBoxes()));
+						+ "      shape=" + formatBoundingBoxes(blockView.collisionShapeAt(metadata, state, x, y, z).elementaryBoxes()));
 				}
 			}
 		}

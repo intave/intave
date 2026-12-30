@@ -12,17 +12,15 @@
 package de.jpx3.intave.module.dispatch;
 
 import ac.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import ac.intave.samples.event.TeleportEvent;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.OneForAll;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
-import de.jpx3.intave.version.MinecraftVersion;
-import de.jpx3.intave.version.MinecraftVersions;
-import ac.intave.samples.event.TeleportEvent;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.Packet;
-import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.PacketType.Server;
+import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.MotionUpdate;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.packet.contract.immutable.PlayerPositionLookPacket;
@@ -46,6 +44,8 @@ import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
@@ -657,7 +657,7 @@ class NativeTeleportFeedbackTest {
 			user = UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
 				case "protocolVersion" -> protocol;
 				case "binding" -> binding;
-				case "blockCache" -> blocks;
+				case "blocks" -> blocks;
 				case "trustFactor" -> trustFactor;
 				default -> null;
 			});

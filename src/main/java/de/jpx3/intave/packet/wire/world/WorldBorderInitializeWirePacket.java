@@ -14,7 +14,6 @@ package de.jpx3.intave.packet.wire.world;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.immutable.WorldBorderInitializePacket;
-import de.jpx3.intave.packet.wire.world.WorldBorderWirePacket.Action;
 import de.jpx3.intave.share.Position;
 import io.netty.buffer.ByteBuf;
 
@@ -55,7 +54,7 @@ public final class WorldBorderInitializeWirePacket extends AbstractWorldBorderWi
 			});
 
 	public WorldBorderInitializeWirePacket() {
-		action = Action.INITIALIZE;
+		action = WorldBorderAction.INITIALIZE;
 	}
 
 	public WorldBorderInitializeWirePacket(
@@ -82,9 +81,10 @@ public final class WorldBorderInitializeWirePacket extends AbstractWorldBorderWi
 	}
 
 	@Override
-	public void setAction(Action value) {
+	public void setAction(WorldBorderAction value) {
 		markMutated();
-		if (Objects.requireNonNull(value, "action") != Action.INITIALIZE)
+		if (Objects.requireNonNull(value, "action") != WorldBorderAction.INITIALIZE) {
 			throw new IllegalArgumentException("Action is fixed for INITIALIZE_BORDER");
+		}
 	}
 }

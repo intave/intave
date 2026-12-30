@@ -13,14 +13,14 @@ package de.jpx3.intave.module.nayoro;
 
 import ac.intave.samples.share.Block;
 import ac.intave.samples.share.BlockUpdate;
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.share.BlockCacheEntry;
+import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.world.WorldHeight;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
-import org.bukkit.Material;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -39,13 +39,13 @@ final class NearbyBlockTracker {
 	private final Long2ObjectLinkedOpenHashMap<RecordedBlock> recordedBlocks =
 		new Long2ObjectLinkedOpenHashMap<>();
 	private double lookAheadDistance;
-	private BlockCache previousCache;
+	private BlockView previousView;
 	private WorldHeight.Bounds previousHeight;
-	private BlockCache.Region previousRegion;
+	private BlockView.Region previousRegion;
 	private boolean evicted;
 
 	public List<BlockUpdate> dirtyNearbyBlocks(
-		BlockCache blockCache,
+		BlockView blockView,
 		BoundingBox playerBoundingBox,
 		RawVector3d lookDirection,
 		double movementDistance
@@ -75,12 +75,12 @@ final class NearbyBlockTracker {
 		int maxX = floor(playerBoundingBox.maxX + NEARBY_BLOCK_RADIUS + Math.max(0.0D, extendX));
 		int maxY = floor(playerBoundingBox.maxY + NEARBY_BLOCK_RADIUS + Math.max(0.0D, extendY));
 		int maxZ = floor(playerBoundingBox.maxZ + NEARBY_BLOCK_RADIUS + Math.max(0.0D, extendZ));
-		WorldHeight.Bounds height = blockCache.heightBounds();
-		BlockCache.Region previous = previousCache == blockCache && previousHeight == height ? previousRegion : null;
-		BlockCache.Region next = previous != null && previous.matches(minX, minY, minZ, maxX, maxY, maxZ)
-			? previous : new BlockCache.Region(minX, minY, minZ, maxX, maxY, maxZ);
+		WorldHeight.Bounds height = blockView.heightBounds();
+		BlockView.Region previous = previousView == blockView && previousHeight == height ? previousRegion : null;
+		BlockView.Region next = previous != null && previous.matches(minX, minY, minZ, maxX, maxY, maxZ)
+			? previous : new BlockView.Region(minX, minY, minZ, maxX, maxY, maxZ);
 		// Publish before scanning so invalidations during this scan are visible on the next one.
-		if (!blockCache.trackRegion(previous, next)) {
+		if (!blockView.trackRegion(previous, next)) {
 			previous = null;
 		} else if (previous == next) {
 			return Collections.emptyList();
@@ -96,12 +96,12 @@ final class NearbyBlockTracker {
 						z = Math.min(previous.maxZ, maxZ);
 						continue;
 					}
-					updates = sampleBlock(blockCache, x, y, z, updates);
+					updates = sampleBlock(blockView, x, y, z, updates);
 				}
 			}
 		}
 		if (!evicted) {
-			previousCache = blockCache;
+			previousView = blockView;
 			previousHeight = height;
 			previousRegion = next;
 		}
@@ -109,38 +109,38 @@ final class NearbyBlockTracker {
 	}
 
 	private List<BlockUpdate> sampleBlock(
-		BlockCache blockCache,
+		BlockView blockView,
 		int x,
 		int y,
 		int z,
 		List<BlockUpdate> updates
 	) {
 		long positionKey = BlockPosition.toLong(x, y, z);
-		BlockCacheEntry state = blockCache.stateAt(x, y, z);
+		BlockState state = blockView.stateAt(x, y, z);
 		RecordedBlock previous = recordedBlocks.get(positionKey);
-		if (state.type() == Material.AIR) {
+		if (state.isAir()) {
 			if (previous != null) {
 				recordedBlocks.remove(positionKey);
 				return addUpdate(updates, x, y, z, Block.AIR);
 			}
 			return updates;
 		}
-		if (previous != null && previous.state == state) {
+		BlockShape collision = blockView.playerCollisionShapeAt(state, x, y, z);
+		if (previous != null && previous.state == state && previous.collision.equals(collision)) {
 			return updates;
 		}
 
-		Block current = SampleTypes.block(state, x, y, z);
+		Block current = SampleTypes.block(state, collision, x, y, z);
 		if (previous != null && current.equals(previous.block)) {
-			// Cache refreshes may replace BlockState instances without changing their
-			// serialized form. Remember the new identity for subsequent fast-path scans.
 			previous.state = state;
+			previous.collision = collision;
 			return updates;
 		}
 		if (previous == null && recordedBlocks.size() >= MAX_RECORDED_BLOCKS) {
 			recordedBlocks.removeFirst();
 			evicted = true;
 		}
-		recordedBlocks.put(positionKey, new RecordedBlock(state, current));
+		recordedBlocks.put(positionKey, new RecordedBlock(state, collision, current));
 		return addUpdate(updates, x, y, z, current);
 	}
 
@@ -159,11 +159,13 @@ final class NearbyBlockTracker {
 	}
 
 	private static final class RecordedBlock {
-		private BlockCacheEntry state;
+		private BlockState state;
+		private BlockShape collision;
 		private final Block block;
 
-		private RecordedBlock(BlockCacheEntry state, Block block) {
+		private RecordedBlock(BlockState state, BlockShape collision, Block block) {
 			this.state = state;
+			this.collision = collision;
 			this.block = block;
 		}
 	}

@@ -11,15 +11,19 @@
 
 package de.jpx3.intave.check.movement.misc;
 
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.fluid.FluidFlow;
+import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.check.movement.update.CausalConstraint;
 import de.jpx3.intave.check.movement.update.Reduce;
-import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.test.FakePlayerFactory;
@@ -30,7 +34,6 @@ import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.jspecify.annotations.NonNull;
@@ -127,7 +130,7 @@ final class BaseSimulatorAquaticsTest {
 			VER_1_17,
 			true,
 			new Motion(0.014, 0.0, 0.0),
-			new SingleSolidBlockCache(0, 50, 0)
+			new SingleSolidBlockView(0, 50, 0)
 		);
 
 		Motion result = Simulators.PLAYER.simulatePreTick(
@@ -232,7 +235,7 @@ final class BaseSimulatorAquaticsTest {
 		int protocolVersion,
 		boolean currentWaterState,
 		Motion waterFlow,
-		BlockCache blockCache
+		BlockView blockView
 	) {
 		World world = FakeWorldFactory.createWorld(
 			(methodName, _) -> switch (methodName) {
@@ -253,7 +256,7 @@ final class BaseSimulatorAquaticsTest {
 		);
 		FluidFlow fluidFlow = new FixedWaterFlow(currentWaterState, waterFlow);
 		User user = UserFactory.createTestUserFor(player, (usr, key) -> switch (key) {
-			case "blockCache" -> blockCache;
+			case "blocks" -> blockView;
 			case "protocolVersion" -> protocolVersion;
 			case "waterflow" -> fluidFlow;
 			default -> null;
@@ -313,105 +316,28 @@ final class BaseSimulatorAquaticsTest {
 		}
 	}
 
-	private static final class SingleSolidBlockCache implements BlockCache {
+	private static final class SingleSolidBlockView implements BlockView {
 		private final int blockX;
 		private final int blockY;
 		private final int blockZ;
 
-		private SingleSolidBlockCache(int blockX, int blockY, int blockZ) {
+		private SingleSolidBlockView(int blockX, int blockY, int blockZ) {
 			this.blockX = blockX;
 			this.blockY = blockY;
 			this.blockZ = blockZ;
 		}
 
 		@Override
-		public @NonNull BlockCacheEntry stateAt(int posX, int posY, int posZ) {
-			return posX == blockX && posY == blockY && posZ == blockZ
-				? BlockCacheEntry.stone()
-				: BlockCacheEntry.empty();
+		public @NonNull BlockState stateAt(int x, int y, int z) {
+			return x == blockX && y == blockY && z == blockZ
+				? Blocks.get(Material.STONE).defaultBlockState()
+				: Blocks.AIR.defaultBlockState();
 		}
 
 		@Override
-		public boolean isClientSpeculatingAt(int posX, int posY, int posZ) {
-			return false;
+		public BlockShape collisionShapeAt(int x, int y, int z) {
+			return x == blockX && y == blockY && z == blockZ ? BlockShapes.cubeAt(x, y, z) : BlockShapes.emptyShape();
 		}
 
-		@Override
-		public void setClientSpeculationValue(
-			World world,
-			int posX,
-			int posY,
-			int posZ,
-			Material type,
-			int variant,
-			int sequenceNumber
-		) {
-		}
-
-		@Override
-		public void undoClientSpeculation(World world, int posX, int posY, int posZ) {
-		}
-
-		@Override
-		public void moveClientSpeculationsToOverride(World world, int requiredSequenceNumber) {
-		}
-
-		@Override
-		public boolean currentlyInOverride(int posX, int posY, int posZ) {
-			return false;
-		}
-
-		@Override
-		public void lockOverride(int posX, int posY, int posZ) {
-		}
-
-		@Override
-		public void unlockOverride(int posX, int posY, int posZ) {
-		}
-
-		@Override
-		public void invalidateOverride(int posX, int posY, int posZ) {
-		}
-
-		@Override
-		public int numOfIndexedReplacements() {
-			return 0;
-		}
-
-		@Override
-		public int numOfLocatedReplacements() {
-			return 0;
-		}
-
-		@Override
-		public void invalidateOverridesInBounds(
-			int chunkXMinPos,
-			int chunkXMaxPos,
-			int chunkZMinPos,
-			int chunkZMaxPos
-		) {
-		}
-
-		@Override
-		public boolean hasOverridesInBounds(
-			int chunkXMinPos,
-			int chunkXMaxPos,
-			int chunkZMinPos,
-			int chunkZMaxPos
-		) {
-			return false;
-		}
-
-		@Override
-		public void invalidateAll() {
-		}
-
-		@Override
-		public void invalidateCache() {
-		}
-
-		@Override
-		public void invalidateCacheAt(int posX, int posY, int posZ) {
-		}
 	}
 }

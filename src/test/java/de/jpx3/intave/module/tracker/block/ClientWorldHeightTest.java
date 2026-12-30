@@ -12,6 +12,7 @@
 package de.jpx3.intave.module.tracker.block;
 
 import com.viaversion.nbt.tag.CompoundTag;
+import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.contract.PacketType;
@@ -26,9 +27,10 @@ import de.jpx3.intave.packet.wire.connection.ConfigurationAckWirePacket;
 import de.jpx3.intave.packet.wire.connection.HandshakeWirePacket;
 import de.jpx3.intave.packet.wire.connection.JoinGameFixture;
 import de.jpx3.intave.registry.PacketTypeRegistries;
-import de.jpx3.intave.share.ChunkData;
-import de.jpx3.intave.share.ChunkPalette;
-import de.jpx3.intave.share.ChunkSection;
+import de.jpx3.intave.share.ChunkColumnData;
+import de.jpx3.intave.share.PalettedContainer;
+import de.jpx3.intave.share.PalettedContainerType;
+import de.jpx3.intave.share.ChunkSectionData;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
@@ -60,7 +62,7 @@ import static org.junit.jupiter.api.Assertions.*;
 final class ClientWorldHeightTest {
   @TestFactory
   Stream<DynamicTest> resolvesSectionCoordinatesOnJoinAndRespawn() {
-    return IntStream.of(47, 754, 755, 758, 759, 763, 764, 765, 766, 776, 777, 778, 779)
+    return IntStream.of(47, 477, 754, 755, 758, 759, 763, 764, 765, 766, 776, 777, 778, 779)
       .mapToObj(protocol -> DynamicTest.dynamicTest("Protocol " + protocol, () -> checkDimension(protocol)));
   }
 
@@ -73,13 +75,18 @@ final class ClientWorldHeightTest {
         configure(channel, binding);
       }
       var user = user(binding);
-      var connection = user.meta().connection();
+      var world = user.world();
       linker.linkSubscriptionsIn(new BlockUpdateTracker());
       PacketEventBus.dispatch(new PacketSendEvent(user, join(protocol)));
-      ChunkSection empty = new ChunkSection(0, ChunkPalette.single(ChunkPalette.Kind.BLOCK_STATES, 0), null);
-      ChunkSection section = new ChunkData(List.of(empty, empty)).sections().get(1);
-      assertEquals(protocol < 755 ? 1 : -7, section.absoluteSectionY(connection.clientWorldHeight));
+      ChunkSectionData empty = new ChunkSectionData(0, PalettedContainer.single(PalettedContainerType.BLOCK_STATES, 0), null);
+      ChunkSectionData section = new ChunkColumnData(List.of(empty, empty)).sections().get(1);
+      assertEquals(protocol < 755 ? 1 : -7, section.absoluteSectionY(world.knownDimensionBounds()));
       assertEquals(1, section.relativeSectionY());
+      var registry = Blocks.forProtocol(protocol);
+      world.stageChunkUpdate(-15, 15, registry, ChunkColumnData.EMPTY, true).run();
+      world.stageChunkUpdate(-16, 15, registry, ChunkColumnData.EMPTY, true).run();
+      assertTrue(world.isChunkLoaded(-15, 15));
+      assertEquals(protocol < 477, world.isChunkLoaded(-16, 15));
       if (protocol < 755) {
         return;
       }
@@ -93,17 +100,20 @@ final class ClientWorldHeightTest {
         respawn.setDimensionTypeId(0);
       }
       PacketEventBus.dispatch(new PacketSendEvent(user, respawn, true));
-      assertEquals(-7, section.absoluteSectionY(connection.clientWorldHeight));
+      assertEquals(-7, section.absoluteSectionY(world.knownDimensionBounds()));
       PacketEventBus.dispatch(new PacketSendEvent(user, respawn));
-      assertEquals(protocol >= 759 && protocol < 766 ? 3 : -3, section.absoluteSectionY(connection.clientWorldHeight));
+      assertEquals(protocol >= 759 && protocol < 766 ? 3 : -3, section.absoluteSectionY(world.knownDimensionBounds()));
+      assertFalse(world.isChunkLoaded(-15, 15));
+      world.stageChunkUpdate(16, 0, registry, ChunkColumnData.EMPTY, true).run();
+      assertFalse(world.isChunkLoaded(16, 0));
       if (protocol >= 766) {
         respawn.setDimensionTypeId(1);
         PacketEventBus.dispatch(new PacketSendEvent(user, respawn));
-        assertNull(connection.clientWorldHeight);
+        assertNull(world.knownDimensionBounds());
       }
       if (protocol >= 764) {
         PacketEventBus.dispatch(new PacketReceiveEvent(user, new ConfigurationAckWirePacket()));
-        assertNull(connection.clientWorldHeight);
+        assertNull(world.knownDimensionBounds());
       }
     } finally {
       linker.disable();

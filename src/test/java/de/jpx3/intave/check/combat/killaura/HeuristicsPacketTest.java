@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.combat.killaura;
 
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.check.combat.killaura.accuracy.AccuracyHitboxCornerHeuristic;
@@ -1198,7 +1198,7 @@ final class HeuristicsPacketTest {
     var blocks = MockFullBlockStaticPlane.createWithHorizontalPlaneAt(63);
     User user = UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
       case "protocolVersion" -> protocol;
-      case "blockCache" -> blocks;
+      case "blocks" -> blocks;
       default -> null;
     });
     user.meta().movement().setPast(TELEPORT, 100);

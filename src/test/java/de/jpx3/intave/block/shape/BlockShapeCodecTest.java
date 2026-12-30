@@ -1,6 +1,18 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.block.shape;
 
 import de.jpx3.intave.block.BlockProperties;
+import de.jpx3.intave.block.OffsetType;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import io.netty.buffer.ByteBuf;
@@ -85,16 +97,16 @@ final class BlockShapeCodecTest {
 	@Test
 	void positionDependentOffsetsSurviveSerializationAndPlacementAtAnotherBlock() {
 		BlockProperties properties = BlockProperties.builder()
-			.offsetType(BlockProperties.OffsetType.XYZ)
+			.offsetType(OffsetType.XYZ)
 			.maxHorizontalOffset(0.125F)
 			.build();
 		BlockShape shape = new ShiftedBlockShape(BlockShapes.originCube(), properties);
 		BlockShape decoded = roundTrip(shape);
-		assertSameBoxes(shape.contextualized(BlockPosition.ORIGIN), decoded.contextualized(BlockPosition.ORIGIN));
+		assertSameBoxes(shape.toWorldSpace(BlockPosition.ORIGIN), decoded.toWorldSpace(BlockPosition.ORIGIN));
 		BlockPosition position = new BlockPosition(7, 64, -3);
-		BlockShape world = roundTrip(decoded.contextualized(position));
-		assertSameBoxes(shape.contextualized(position), world);
-		assertSameBoxes(shape.contextualized(BlockPosition.ORIGIN), world.normalized(position).contextualized(BlockPosition.ORIGIN));
+		BlockShape world = roundTrip(decoded.toWorldSpace(position));
+		assertSameBoxes(shape.toWorldSpace(position), world);
+		assertSameBoxes(shape.toWorldSpace(BlockPosition.ORIGIN), world.toLocalSpace(position).toWorldSpace(BlockPosition.ORIGIN));
 	}
 
 	@Test
@@ -103,14 +115,14 @@ final class BlockShapeCodecTest {
 		BlockPosition position = new BlockPosition(-3, 64, 7);
 		BlockShape decoded = roundTrip(local);
 		assertInstanceOf(ShiftedBlockShape.class, decoded);
-		assertTrue(decoded.outline().isOriginBox());
+		assertTrue(decoded.outline().isLocalSpace());
 		assertSameBoxes(local, decoded);
 
-		BlockShape world = roundTrip(decoded.contextualized(position));
-		assertFalse(world.outline().isOriginBox());
-		assertSame(world, world.contextualized(position));
-		assertSameBoxes(local.contextualized(position), world);
-		assertSameBoxes(local, world.normalized(position));
+		BlockShape world = roundTrip(decoded.toWorldSpace(position));
+		assertFalse(world.outline().isLocalSpace());
+		assertSame(world, world.toWorldSpace(position));
+		assertSameBoxes(local.toWorldSpace(position), world);
+		assertSameBoxes(local, world.toLocalSpace(position));
 	}
 
 	@Test

@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.module.tracker.player;
 
-
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.item.ItemComponentPatch;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemRegistry;
@@ -40,7 +40,6 @@ import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.block.BlockFace;
 import org.bukkit.event.Event;
 import org.bukkit.event.block.Action;
@@ -414,7 +413,7 @@ final class PlayerHandTrackerItemUseTest {
   void knownEmptyOffhandAndRemovedBlockingComponentOverrideBukkitShield() {
     User user = user(ProtocolVersions.VER_26_2);
     InventoryMetadata inventory = user.meta().inventory();
-    user.player().getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
+    user.player().getInventory().setItemInOffHand(new ItemStack(org.bukkit.Material.SHIELD));
     var items = inventory.playerInventory();
     items.update(user.protocolVersion(), 0, false, Collections.singletonMap(45, null), false, null).run();
     assertFalse(inventory.activateHandIfUsable(PlayerHand.OFF_HAND));
@@ -551,7 +550,7 @@ final class PlayerHandTrackerItemUseTest {
   void mainHandSwordUsesTheComponentsDeliveredToTheClient() {
     User user = user(ProtocolVersions.VER_1_21_4);
     InventoryMetadata inventory = user.meta().inventory();
-    user.player().getInventory().setItem(0, new ItemStack(Material.GOLDEN_APPLE));
+    user.player().getInventory().setItem(0, new ItemStack(org.bukkit.Material.GOLDEN_APPLE));
     var sword = new de.jpx3.intave.item.ItemStack(MinecraftKey.withDefaultNamespace("diamond_sword"), 1, user.protocolVersion());
     var contents = inventory.playerInventory();
     assertFalse(inventory.activateHandIfUsable(PlayerHand.MAIN_HAND));
@@ -641,7 +640,7 @@ final class PlayerHandTrackerItemUseTest {
   @Test
   void modernSlotSwitchStillStopsUseForDifferentOrEmptyStacks() {
     for (ItemStack replacement : new ItemStack[] {
-      new ItemStack(Material.STONE), null, new ItemStack(Material.SHIELD, 0)
+      new ItemStack(org.bukkit.Material.STONE), null, new ItemStack(org.bukkit.Material.SHIELD, 0)
     }) {
       User user = user(ProtocolVersions.VER_1_20_5);
       setHotbarItem(user, 0, "shield");
@@ -765,7 +764,7 @@ final class PlayerHandTrackerItemUseTest {
     PlayerHandTracker tracker = new PlayerHandTracker();
     tracker.receiveItemUseRequest(new TestCancellable(), user, PlayerHand.MAIN_HAND);
     long use = inventory.activeItemUseSequence();
-    ItemStack horn = new ItemStack(Material.GOAT_HORN);
+    ItemStack horn = new ItemStack(org.bukkit.Material.GOAT_HORN);
 
     PlayerInteractEvent offhand = new PlayerInteractEvent(user.player(), Action.RIGHT_CLICK_AIR, horn, null, BlockFace.SELF, EquipmentSlot.OFF_HAND);
     offhand.setUseItemInHand(Event.Result.DENY);

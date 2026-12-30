@@ -13,20 +13,24 @@ package de.jpx3.intave.share;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.evaluation.MaskedMotionTolerance;
 import de.jpx3.intave.codec.JsonStreamCodecs;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
-import org.bukkit.Material;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.Map;
 
-import static de.jpx3.intave.share.Direction.Axis.*;
+import static de.jpx3.intave.share.Axis.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class JsonCodecTest {
@@ -104,16 +108,17 @@ final class JsonCodecTest {
   }
 
   @Test
-  void boundingBoxJsonCodecRoundTripsOriginState() {
-    BoundingBox expected = BoundingBox.originFrom(-1.5, 2.25, 3.5, 4.75, 5.0, 6.125);
+  void boundingBoxJsonCodecRoundTripsLocalSpaceWithLegacyKey() {
+    BoundingBox expected = BoundingBox.fromLocalBounds(-1.5, 2.25, 3.5, 4.75, 5.0, 6.125);
 
-    BoundingBox decoded = JsonStreamCodecs.decodeFromString(
-      BoundingBox.JSON_CODEC,
-      JsonStreamCodecs.encodeToString(BoundingBox.JSON_CODEC, expected)
-    );
+    String encoded = JsonStreamCodecs.encodeToString(BoundingBox.JSON_CODEC, expected);
+    JsonObject json = new JsonParser().parse(encoded).getAsJsonObject();
+    BoundingBox decoded = JsonStreamCodecs.decodeFromString(BoundingBox.JSON_CODEC, encoded);
 
+    assertTrue(json.get("originBox").getAsBoolean());
+    assertFalse(json.has("localSpace"));
     assertEquals(expected, decoded);
-    assertTrue(decoded.isOriginBox());
+    assertTrue(decoded.isLocalSpace());
   }
 
   @Test
@@ -140,7 +145,7 @@ final class JsonCodecTest {
     assertEquals(expected.max(Z_AXIS), decoded.max(Z_AXIS));
 
     BlockShape mixedContexts = BlockShapes.merge(Arrays.asList(
-      BoundingBox.originFrom(0.0, 0.0, 0.0, 0.25, 1.0, 1.0),
+      BoundingBox.fromLocalBounds(0.0, 0.0, 0.0, 0.25, 1.0, 1.0),
       BoundingBox.fromBounds(8.25, 64.0, 8.0, 8.5, 65.0, 9.0),
       BoundingBox.fromBounds(8.5, 64.0, 8.0, 9.0, 65.0, 9.0)
     ));
@@ -149,39 +154,56 @@ final class JsonCodecTest {
       JsonStreamCodecs.encodeToString(BlockShape.JSON_CODEC, mixedContexts)
     );
     assertEquals(mixedContexts.elementaryBoxes(), decodedMixedContexts.elementaryBoxes());
-    assertTrue(decodedMixedContexts.elementaryBoxes().get(0).isOriginBox());
-    assertFalse(decodedMixedContexts.elementaryBoxes().get(1).isOriginBox());
+    assertTrue(decodedMixedContexts.elementaryBoxes().get(0).isLocalSpace());
+    assertFalse(decodedMixedContexts.elementaryBoxes().get(1).isLocalSpace());
   }
 
   @Test
-  void blockStateJsonCodecUsesCollisionOnlyProjection() {
-    BlockShape outline = BlockShapes.cubeAt(4, 5, 6);
-    BlockShape collision = BoundingBox.fromBounds(4.0, 5.0, 6.0, 5.0, 5.5, 7.0);
-    BlockCacheEntry expected = new BlockCacheEntry(outline, collision, Material.STONE, 0);
+  void blockStateJsonRoundTripsCanonicalStatesWithoutPlayerGeometry() {
+    for (int protocol : new int[]{ProtocolVersions.VER_1_8, ProtocolVersions.VER_1_13, Blocks.LATEST_PROTOCOL}) {
+      var registry = Blocks.forProtocol(protocol);
+      for (Material type : new Material[]{Material.OAK_STAIRS, Material.OAK_FENCE, Material.OAK_DOOR, Material.CAULDRON}) {
+        BlockState expected = registry.get(type).states().getLast();
+        String encoded = JsonStreamCodecs.encodeToString(BlockState.JSON_CODEC, expected);
+        JsonObject json = new JsonParser().parse(encoded).getAsJsonObject();
 
-    String encoded = JsonStreamCodecs.encodeToString(BlockCacheEntry.JSON_CODEC, expected);
-    BlockCacheEntry decoded = JsonStreamCodecs.decodeFromString(BlockCacheEntry.JSON_CODEC, encoded);
-    JsonObject json = new JsonParser().parse(encoded).getAsJsonObject();
-
-    assertEquals("STONE", json.get("type").getAsString());
-    assertTrue(json.get("properties").isJsonObject());
-    assertTrue(json.get("collisionShape").isJsonArray());
-    assertTrue(json.has("outlineShape"));
-    assertEquals(expected.type(), decoded.type());
-    assertEquals(expected.variantIndex(), decoded.variantIndex());
-    assertEquals(expected.collisionShape().elementaryBoxes(), decoded.collisionShape().elementaryBoxes());
+        assertEquals(expected.block().material().name(), json.get("type").getAsString());
+        assertTrue(json.get("properties").isJsonObject());
+        assertFalse(json.has("collisionShape"));
+        assertFalse(json.has("outlineShape"));
+        assertSame(expected, JsonStreamCodecs.decodeFromString(BlockState.JSON_CODEC, encoded), encoded);
+      }
+    }
   }
 
   @Test
-  void blockStateJsonCodecIgnoresPropertiesWhenReading() {
-    BlockCacheEntry decoded = JsonStreamCodecs.decodeFromString(
-      BlockCacheEntry.JSON_CODEC,
-      "{\"type\":\"STONE\",\"variantIndex\":0,\"collisionShape\":[]," +
-        "\"properties\":{\"injected\":true}}"
+  void stateJsonRestoresEveryDistinctWireStateAcrossRegistries() {
+    BitSet checked = new BitSet();
+    for (int protocol : Blocks.supportedProtocolVersions()) {
+      var registry = Blocks.forProtocol(protocol);
+      for (int id = registry.stateIdAtOrAfter(0); id >= 0; id = registry.stateIdAtOrAfter(id + 1)) {
+        BlockState state = registry.stateById(id);
+        if (checked.get(state.globalId())) {
+          continue;
+        }
+        checked.set(state.globalId());
+        String json = JsonStreamCodecs.encodeToString(BlockState.JSON_CODEC, state);
+        assertSame(state, JsonStreamCodecs.decodeFromString(BlockState.JSON_CODEC, json), () -> protocol + " " + json);
+      }
+    }
+  }
+
+  @Test
+  void blockStateJsonReadsLegacyPropertiesAndIgnoresUnknownKeysAndGeometry() {
+    BlockState decoded = JsonStreamCodecs.decodeFromString(
+      BlockState.JSON_CODEC,
+      "{\"type\":\"OAK_STAIRS\",\"variantIndex\":0,\"collisionShape\":[],\"outlineShape\":[]," +
+        "\"properties\":{\"facing\":\"south\",\"injected\":true}}"
     );
 
-    assertEquals(Material.STONE, decoded.type());
-    assertFalse(decoded.properties().containsKey("injected"));
+    assertEquals(Material.OAK_STAIRS, decoded.material());
+    assertEquals("south", decoded.namedProperties().get("facing"));
+    assertFalse(decoded.namedProperties().containsKey("injected"));
   }
 
   @Test
@@ -208,12 +230,7 @@ final class JsonCodecTest {
   void positionedBlockStateJsonCodecRoundTripsPositionAndState() {
     PositionedBlockState block = new PositionedBlockState(
       BlockPosition.of(2, 63, -4),
-      new BlockCacheEntry(
-        BlockShapes.cubeAt(2, 63, -4),
-        BlockShapes.cubeAt(2, 63, -4),
-        Material.STONE,
-        0
-      )
+      Blocks.get(Material.OAK_SLAB).defaultBlockState().withProperties(Map.of("type", "top"))
     );
 
     String encoded = JsonStreamCodecs.encodeToString(PositionedBlockState.JSON_CODEC, block);
@@ -221,16 +238,8 @@ final class JsonCodecTest {
     JsonObject stateJson = new JsonParser().parse(encoded).getAsJsonObject().getAsJsonObject("state");
 
     assertEquals(block.position(), decoded.position());
-    BlockCacheEntry decodedState = decoded.state();
-    assertEquals(block.state().type(), decodedState.type());
-    assertEquals(block.state().variantIndex(), decodedState.variantIndex());
-    assertEquals(
-      block.state().collisionShape().elementaryBoxes(),
-      decodedState.collisionShape().elementaryBoxes()
-    );
-    assertEquals(block.state().properties(), decodedState.properties());
-    assertTrue(stateJson.has("collisionShape"));
-    assertTrue(stateJson.has("outlineShape"));
+    assertSame(block.state(), decoded.state());
+    assertEquals("top", stateJson.getAsJsonObject("properties").get("type").getAsString());
   }
 
   @Test

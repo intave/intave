@@ -11,19 +11,19 @@
 
 package de.jpx3.intave.check.network.protocol;
 
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
-import org.bukkit.Material;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 
 import java.util.ArrayList;
 import java.util.List;
 
+import static de.jpx3.intave.check.network.protocol.BetweenUses.*;
 import static de.jpx3.intave.check.network.protocol.LegacyBlockScenarios.block;
-import static de.jpx3.intave.check.network.protocol.LegacyCombatScenarios.BetweenUses.*;
 import static de.jpx3.intave.check.network.protocol.LegacyCombatScenarios.combat;
 import static de.jpx3.intave.check.network.protocol.LegacyFeedbackScenarios.feedback;
 import static de.jpx3.intave.check.network.protocol.LegacyInventoryScenarios.inventory;
@@ -229,7 +229,7 @@ final class OpenAugustusTest {
     var tests = new ArrayList<DynamicTest>();
     // Simple, Expert, dedicated tool, haste and multiplier choices collapse to a start/stop interval.
     // Sweep all shorter intervals, including combinations of InAirMultiplier and IgnoreMiningFatigue.
-    for (var conditions : LegacyMiningScenarios.Conditions.values()) {
+    for (var conditions : MiningConditions.values()) {
       for (int duration = 1; duration < conditions.normalTicks; duration++) {
         int ticks = duration;
         String setting = ticks == 1 ? "FastBreak Instant / Fucker Break" : "FastBreak";

@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.block.shape;
 
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
@@ -26,7 +27,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-import static de.jpx3.intave.share.Direction.Axis.*;
+import static de.jpx3.intave.share.Axis.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class VoxelShapeTest {
@@ -60,12 +61,12 @@ final class VoxelShapeTest {
 
 	@Test
 	void lowerFaceCombinesBoxesAndPreservesGaps() {
-		BoundingBox left = BoundingBox.originFrom(0, 0, 0, 0.5, 0.25, 1);
-		BoundingBox right = BoundingBox.originFrom(0.5, 0, 0, 1, 0.75, 1);
+		BoundingBox left = BoundingBox.fromLocalBounds(0, 0, 0, 0.5, 0.25, 1);
+		BoundingBox right = BoundingBox.fromLocalBounds(0.5, 0, 0, 1, 0.75, 1);
 		assertTrue(BlockShapes.merge(left, right).hasFullDownFace());
-		BoundingBox raisedRight = BoundingBox.originFrom(0.5, 0.25, 0, 1, 0.75, 1);
+		BoundingBox raisedRight = BoundingBox.fromLocalBounds(0.5, 0.25, 0, 1, 0.75, 1);
 		assertFalse(BlockShapes.merge(left, raisedRight).hasFullDownFace());
-		BoundingBox offsetRight = BoundingBox.originFrom(0.75, 0, 0, 1, 0.75, 1);
+		BoundingBox offsetRight = BoundingBox.fromLocalBounds(0.75, 0, 0, 1, 0.75, 1);
 		assertFalse(BlockShapes.merge(left, offsetRight).hasFullDownFace());
 	}
 
@@ -80,11 +81,11 @@ final class VoxelShapeTest {
 	}
 
 	@Test
-	void contextualizedShapeTranslatesBoundsAndBoxes() {
+	void convertsBoundsAndBoxesBetweenLocalAndWorldSpace() {
 		VoxelShape shape = VoxelShape.fromOriginBox(0.25, 0.0, 0.5, 0.75, 1.0, 1.0)
-			.contextualized(3, 4, 5);
+			.toWorldSpace(3, 4, 5);
 
-		assertFalse(shape.isOriginShape());
+		assertFalse(shape.isLocalSpace());
 
 		assertEquals(3.25, shape.min(X_AXIS), EPSILON);
 		assertEquals(3.75, shape.max(X_AXIS), EPSILON);
@@ -97,12 +98,12 @@ final class VoxelShapeTest {
 			shape.elementaryBoxes()
 		);
 
-		BlockShape normalized = shape.normalized(3, 4, 5);
-		assertInstanceOf(VoxelShape.class, normalized);
-		assertTrue(((VoxelShape) normalized).isOriginShape());
+		BlockShape local = shape.toLocalSpace(3, 4, 5);
+		assertInstanceOf(VoxelShape.class, local);
+		assertTrue(((VoxelShape) local).isLocalSpace());
 		assertEquals(
 			Collections.singletonList(BoundingBox.fromBounds(0.25, 0.0, 0.5, 0.75, 1.0, 1.0)),
-			normalized.elementaryBoxes()
+			local.elementaryBoxes()
 		);
 	}
 
@@ -148,7 +149,7 @@ final class VoxelShapeTest {
 		var right = BoundingBox.originFromX16(12, 0, 0, 16, 16, 16);
 		for (BlockShape shape : List.of(new MergeBlockShape(right, left), new ArrayBlockShape(right, left),
 			VoxelShape.fromBoxes(List.of(right, left)))) {
-			BlockShape translated = shape.contextualized(-3, 5, 7);
+			BlockShape translated = shape.toWorldSpace(-3, 5, 7);
 			Position end = new Position(-1, 5.5, 7.5);
 			BlockClip outside = new BlockClip(new Position(-4, 5.5, 7.5), end);
 			assertFalse(translated.clip(outside));
@@ -216,7 +217,7 @@ final class VoxelShapeTest {
 	}
 
 	@Test
-	void testContextualizedMerge() {
+	void mergesCubesInWorldCoordinates() {
 		List<BlockShape> cubes = List.of(
 			BlockShapes.cubeAt(25, 63, 15),
 			BlockShapes.cubeAt(25, 63, 16),
@@ -346,7 +347,7 @@ final class VoxelShapeTest {
 		);
 		double[] offsets = {-2.0, -0.75, -0.1, 0.0, 0.1, 0.75, 2.0};
 
-		for (Direction.Axis axis : values()) {
+		for (Axis axis : values()) {
 			for (BoundingBox entity : entities) {
 				for (double offset : offsets) {
 					assertEquals(
@@ -455,7 +456,7 @@ final class VoxelShapeTest {
 
 	private static double expectedAllowedOffset(
 		List<BoundingBox> boxes,
-		Direction.Axis axis,
+		Axis axis,
 		BoundingBox entity,
 		double offset
 	) {
@@ -512,7 +513,7 @@ final class VoxelShapeTest {
 		}
 	}
 
-	private static double[] axisSamples(List<BoundingBox> boxes, Direction.Axis axis) {
+	private static double[] axisSamples(List<BoundingBox> boxes, Axis axis) {
 		List<Double> bounds = new ArrayList<>();
 		addUnique(bounds, 0.0);
 		addUnique(bounds, 1.0);

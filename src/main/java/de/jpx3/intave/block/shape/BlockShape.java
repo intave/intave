@@ -17,9 +17,9 @@ import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.JsonStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
-import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.MovingObjectPosition;
 import de.jpx3.intave.share.Position;
 import io.netty.buffer.ByteBuf;
@@ -47,25 +47,25 @@ public interface BlockShape {
     )
   );
 
-  double allowedOffset(Direction.Axis axis, BoundingBox entity, double offset);
-  double min(Direction.Axis axis);
-  double max(Direction.Axis axis);
+  double allowedOffset(Axis axis, BoundingBox entity, double offset);
+  double min(Axis axis);
+  double max(Axis axis);
 
   boolean intersectsWith(BoundingBox boundingBox);
 
-  BlockShape contextualized(int posX, int posY, int posZ);
+  BlockShape toWorldSpace(int posX, int posY, int posZ);
 
-  default BlockShape contextualized(BlockPosition position) {
-    return contextualized(position.getBlockX(), position.getBlockY(), position.getBlockZ());
+  default BlockShape toWorldSpace(BlockPosition position) {
+    return toWorldSpace(position.getBlockX(), position.getBlockY(), position.getBlockZ());
   }
 
-  BlockShape normalized(int posX, int posY, int posZ);
+  BlockShape toLocalSpace(int posX, int posY, int posZ);
 
-  default BlockShape normalized(BlockPosition position) {
-    return normalized(position.getBlockX(), position.getBlockY(), position.getBlockZ());
+  default BlockShape toLocalSpace(BlockPosition position) {
+    return toLocalSpace(position.getBlockX(), position.getBlockY(), position.getBlockZ());
   }
 
-  void appendUnsortedCoordsTo(Direction.Axis axis, DoubleSet appendTo);
+  void appendUnsortedCoordsTo(Axis axis, DoubleSet appendTo);
 
   @Nullable
   BlockRaytrace raytrace(Position origin, Position target);
@@ -100,7 +100,7 @@ public interface BlockShape {
         if (face == null) {
           face = new ArrayList<>();
         }
-        face.add(BoundingBox.originFrom(box.minX, 0, box.minZ, box.maxX, 1, box.maxZ));
+        face.add(BoundingBox.fromLocalBounds(box.minX, 0, box.minZ, box.maxX, 1, box.maxZ));
       }
     }
     if (face == null) {

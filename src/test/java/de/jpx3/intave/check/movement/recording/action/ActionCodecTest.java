@@ -11,8 +11,8 @@
 
 package de.jpx3.intave.check.movement.recording.action;
 
-
 import de.jpx3.intave.block.tick.piston.PistonMovement;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.module.test.record.TickRange;
@@ -20,7 +20,6 @@ import de.jpx3.intave.module.test.record.action.*;
 import de.jpx3.intave.share.*;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
-import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

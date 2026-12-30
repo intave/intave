@@ -21,7 +21,7 @@ import java.util.Objects;
  * Branch-local client animation state for one shulker-box block entity.
  */
 public final class ShulkerBox {
-	private static final BoundingBox FULL_BLOCK = BoundingBox.originFrom(0, 0, 0, 1, 1, 1);
+	private static final BoundingBox FULL_BLOCK = BoundingBox.fromLocalBounds(0, 0, 0, 1, 1, 1);
 
 	private final boolean opening;
 	private final Direction direction;

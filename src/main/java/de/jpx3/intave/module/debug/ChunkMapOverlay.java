@@ -19,9 +19,9 @@ import de.jpx3.intave.share.ChatComponent;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.meta.ConnectionMetadata;
-import de.jpx3.intave.user.meta.ConnectionMetadata.ClientChunkState;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.world.ClientChunkState;
+import de.jpx3.intave.world.World;
 
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -92,7 +92,7 @@ final class ChunkMapOverlay implements DebugOverlay.Ticking {
     }
 
     int chunkX = position.chunkX(), chunkZ = position.chunkZ();
-    if (sample(user.meta().connection(), chunkX, chunkZ)) {
+    if (sample(user.world(), chunkX, chunkZ)) {
       panel(user, mapId, grid(protocol), -0.225f, 0.15f, first);
     }
     String nextLocation = "Chunk " + chunkX + ", " + chunkZ + "   " + cells[CENTER].label
@@ -111,12 +111,12 @@ final class ChunkMapOverlay implements DebugOverlay.Ticking {
     borders.update(user, position, allocate, destroy);
   }
 
-  private boolean sample(ConnectionMetadata connection, int chunkX, int chunkZ) {
+  private boolean sample(World world, int chunkX, int chunkZ) {
     boolean changed = false;
     int i = 0;
     for (int z = -RADIUS; z <= RADIUS; z++) {
       for (int x = -RADIUS; x <= RADIUS; x++, i++) {
-        Tile tile = Tile.of(connection.clientChunkState(chunkX + x, chunkZ + z));
+        Tile tile = Tile.of(world.chunkLoadState(chunkX + x, chunkZ + z));
         if (tile != cells[i]) {
           cells[i] = tile;
           changed = true;

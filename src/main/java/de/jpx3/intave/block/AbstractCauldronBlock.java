@@ -29,6 +29,7 @@ public abstract class AbstractCauldronBlock extends Block {
 	private static final BlockShape LEGACY_COLLISION = openBox(0, 5);
 	private static final BlockShape FLAT_BASE = openBox(0, 4);
 	private static final BlockShape SHAPE = withFeet();
+	private static final BlockShape INSIDE = column(12, 4, 16);
 
 	AbstractCauldronBlock(Material material, BlockProperties properties, StateDefinition definition) {
 		super(material, properties, definition);
@@ -39,6 +40,11 @@ public abstract class AbstractCauldronBlock extends Block {
 		List<BlockShape> parts = new ArrayList<>(rotateHorizontal(foot).values());
 		parts.add(openBox(3, 4));
 		return merge(parts);
+	}
+
+	@Override
+	public BlockShape interactionShape(User user, BlockState state, World world, BlockPosition position) {
+		return INSIDE;
 	}
 
 	@Override

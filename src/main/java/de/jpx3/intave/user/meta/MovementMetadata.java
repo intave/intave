@@ -11,31 +11,28 @@
 
 package de.jpx3.intave.user.meta;
 
-import de.jpx3.intave.check.movement.update.SetOrAddMotion;
-import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.annotate.DispatchTarget;
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.fluid.Fluid;
-import de.jpx3.intave.block.physics.BlockProperties;
 import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.tick.piston.PistonSlimeMovement;
 import de.jpx3.intave.block.tick.piston.PistonTick;
-import de.jpx3.intave.block.type.BlockTypeAccess;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.interaction.interaction.BlockTrustChain;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.*;
 import de.jpx3.intave.check.movement.evaluation.LegacyWebContact;
 import de.jpx3.intave.check.movement.evaluation.MaskedMotionTolerance;
-import de.jpx3.intave.check.movement.simulator.BoatSimulator;
+import de.jpx3.intave.check.movement.simulator.BoatStatus;
 import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.check.movement.update.Reduce;
+import de.jpx3.intave.check.movement.update.SetOrAddMotion;
 import de.jpx3.intave.check.movement.update.TickAmbiguousUpdate;
 import de.jpx3.intave.executor.RateLimiter;
 import de.jpx3.intave.executor.Synchronizer;
@@ -50,10 +47,11 @@ import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.packet.contract.immutable.ClientboundPlayerRotationPacket;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
-import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.player.attribute.AttributeModifier;
 import de.jpx3.intave.player.attribute.AttributeType;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
+import de.jpx3.intave.player.effect.Effect;
+import de.jpx3.intave.player.effect.Effects;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.share.opt.ElasticRingDeque;
@@ -77,12 +75,12 @@ import java.util.concurrent.locks.ReentrantLock;
 import static de.jpx3.intave.IntaveControl.REPLACE_JOAP_SETBACK_WITH_CM;
 import static de.jpx3.intave.check.movement.environment.MoveMetric.*;
 import static de.jpx3.intave.check.movement.environment.MovementCharacteristics.resolveFriction;
-import static de.jpx3.intave.player.attribute.AttributeModifier.Operation.ADD_PERCENTAGE;
+import static de.jpx3.intave.player.attribute.AttributeOperation.ADD_PERCENTAGE;
 import static de.jpx3.intave.share.ClientMath.*;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_15;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_6;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_11;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_6;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
 import static de.jpx3.intave.version.ProtocolVersions.VER_26_3;
 
 public final class MovementMetadata implements SimulationEnvironment {
@@ -188,16 +186,14 @@ public final class MovementMetadata implements SimulationEnvironment {
   public boolean enforceBoatStep;
   public float boatGlide;
   public double waterLevel;
-  public BoatSimulator.Status boatStatus = BoatSimulator.Status.ON_LAND,
-    previousBoatStatus = BoatSimulator.Status.ON_LAND;
+  public BoatStatus boatStatus = BoatStatus.ON_LAND,
+    previousBoatStatus = BoatStatus.ON_LAND;
   public boolean dropPostTickMotionProcessing;
   public boolean movementWithheldForTeleport;
   public @Nullable ClientboundPlayerRotationPacket expectedServerRotation;
 
   public volatile boolean awaitTeleport = false, awaitOutgoingTeleport = false;
   public int outgoingTeleportCountdown = 5;
-  public enum IgnoredMovement { FORWARD, CANCEL, RESET_POSITION, SERVER_ROTATION, PASSENGER_POSITION }
-
   // Forwarded replies and item-use syncs still have to be excluded by later observers.
   private PlayerMovement ignoredMove;
   private IgnoredMovement ignoredMovement;
@@ -486,8 +482,8 @@ public final class MovementMetadata implements SimulationEnvironment {
     for (int x = blockPositionStartX; x <= blockPositionEndX; x++) {
       for (int y = blockPositionStartY; y <= blockPositionEndY; y++) {
         for (int z = blockPositionStartZ; z <= blockPositionEndZ; z++) {
-          Material material = VolatileBlockAccess.typeAccess(user, x, y, z);
-          if (material == BlockTypeAccess.WEB) {
+          Material material = user.blocks().typeAt(x, y, z);
+          if (material == Material.COBWEB) {
             inWeb = true;
           }
         }
@@ -532,13 +528,13 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   private float jumpFactor() {
-    float f = jumpFactorOf(VolatileBlockAccess.typeAccess(user, positionX, positionY, positionZ));
+    float f = jumpFactorOf(user.blocks().typeAt(positionX, positionY, positionZ));
     float f1 = jumpFactorOf(frictionMaterial());
     return (double) f == 1.0D ? f1 : f;
   }
 
   private float jumpFactorOf(Material material) {
-    return BlockProperties.of(material).jumpFactor();
+    return material.properties(user.protocolVersion()).jumpFactor();
   }
 
   @Override
@@ -646,7 +642,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   public boolean blockOnPositionSoulSpeedAffected() {
-    return BlockProperties.of(frictionMaterial()).soulSpeedAffected();
+    return frictionMaterial().properties(user.protocolVersion()).soulSpeedAffected();
   }
 
   @Override
@@ -1506,22 +1502,22 @@ public final class MovementMetadata implements SimulationEnvironment {
   }
 
   @Override
-  public BoatSimulator.Status boatStatus() {
+  public BoatStatus boatStatus() {
     return boatStatus;
   }
 
   @Override
-  public void setBoatStatus(BoatSimulator.Status boatStatus) {
+  public void setBoatStatus(BoatStatus boatStatus) {
     this.boatStatus = boatStatus;
   }
 
   @Override
-  public BoatSimulator.Status previousBoatStatus() {
+  public BoatStatus previousBoatStatus() {
     return previousBoatStatus;
   }
 
   @Override
-  public void setPreviousBoatStatus(BoatSimulator.Status previousBoatStatus) {
+  public void setPreviousBoatStatus(BoatStatus previousBoatStatus) {
     this.previousBoatStatus = previousBoatStatus;
   }
 

@@ -16,6 +16,7 @@ import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.mutable.MutableExplosionPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.BlockUpdate;
 import de.jpx3.intave.share.Motion;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -143,6 +144,27 @@ public final class ExplosionWirePacket {
 			setDefaultEffects(protocol);
 			if (protocol == 777) effects[effects.length - 1] = 0;
 			if (protocol >= 778) setEffects(new byte[3]); // absent particle, absent sound, empty weighted list
+		}
+
+		@Override
+		public List<BlockUpdate> destroyedBlocks(int protocol) {
+			if (affectedBlockOffsets.isEmpty() || protocol >= 768) {
+				return Collections.emptyList();
+			}
+			if (protocol >= 765) {
+				// The first effect field is the block interaction. KEEP and TRIGGER_BLOCK preserve terrain.
+				if (effects.length == 0 || (effects[0] != 1 && effects[0] != 2)) {
+					return Collections.emptyList();
+				}
+			}
+			BlockPosition origin = protocol < 477
+				? new BlockPosition((int) x, (int) y, (int) z)
+				: new BlockPosition(Math.floor(x), Math.floor(y), Math.floor(z));
+			List<BlockUpdate> updates = new ArrayList<>(affectedBlockOffsets.size());
+			for (BlockPosition offset : affectedBlockOffsets) {
+				updates.add(new BlockUpdate(origin.add(offset), 0));
+			}
+			return updates;
 		}
 
 		public List<BlockPosition> affectedBlockOffsets() {

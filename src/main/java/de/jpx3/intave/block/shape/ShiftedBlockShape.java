@@ -13,11 +13,10 @@ package de.jpx3.intave.block.shape;
 
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.BlockProperties;
-import de.jpx3.intave.block.BlockProperties.OffsetType;
-import de.jpx3.intave.codec.ByteBufStreamCodecs;
+import de.jpx3.intave.block.OffsetType;
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.BoundingBox;
-import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
 import io.netty.buffer.ByteBuf;
@@ -32,7 +31,6 @@ public final class ShiftedBlockShape implements BlockShape {
 	// Keep the low bit compatible with the original world-space boolean.
 	private static final int WORLD_SPACE = 1;
 	private static final int POSITION_DEPENDENT = 2;
-	private static final StreamCodec<ByteBuf, ByteBuf, OffsetType> OFFSET_TYPE = ByteBufStreamCodecs.enumCodec(OffsetType.class);
 	public static final StreamCodec<ByteBuf, ByteBuf, ShiftedBlockShape> STREAM_CODEC = StreamCodec.of(
 		(output, shape) -> {
 			BlockShape.STREAM_CODEC.encode(output, shape.base);
@@ -42,7 +40,7 @@ public final class ShiftedBlockShape implements BlockShape {
 			int flags = shape.worldSpace ? WORLD_SPACE : 0;
 			output.writeByte(shape.properties == null ? flags : flags | POSITION_DEPENDENT);
 			if (shape.properties != null) {
-				OFFSET_TYPE.encode(output, shape.properties.offsetType());
+				OffsetType.STREAM_CODEC.encode(output, shape.properties.offsetType());
 				output.writeFloat(shape.properties.maxHorizontalOffset());
 			}
 		},
@@ -53,7 +51,7 @@ public final class ShiftedBlockShape implements BlockShape {
 			BlockProperties properties = null;
 			if ((flags & POSITION_DEPENDENT) != 0) {
 				properties = BlockProperties.builder()
-					.offsetType(OFFSET_TYPE.decode(input))
+					.offsetType(OffsetType.STREAM_CODEC.decode(input))
 					.maxHorizontalOffset(input.readFloat())
 					.build();
 			}
@@ -87,7 +85,7 @@ public final class ShiftedBlockShape implements BlockShape {
 	}
 
 	@Override
-	public BlockShape contextualized(int posX, int posY, int posZ) {
+	public BlockShape toWorldSpace(int posX, int posY, int posZ) {
 		if (worldSpace || isEmpty()) {
 			return this;
 		}
@@ -99,7 +97,7 @@ public final class ShiftedBlockShape implements BlockShape {
 	}
 
 	@Override
-	public BlockShape normalized(int posX, int posY, int posZ) {
+	public BlockShape toLocalSpace(int posX, int posY, int posZ) {
 		if (!worldSpace) {
 			return this;
 		}
@@ -110,17 +108,17 @@ public final class ShiftedBlockShape implements BlockShape {
 	}
 
 	@Override
-	public double allowedOffset(Direction.Axis axis, BoundingBox entity, double offset) {
+	public double allowedOffset(Axis axis, BoundingBox entity, double offset) {
 		return base.allowedOffset(axis, entity.offset(-offsetX, -offsetY, -offsetZ), offset);
 	}
 
 	@Override
-	public double min(Direction.Axis axis) {
+	public double min(Axis axis) {
 		return base.min(axis) + axis.select(offsetX, offsetY, offsetZ);
 	}
 
 	@Override
-	public double max(Direction.Axis axis) {
+	public double max(Axis axis) {
 		return base.max(axis) + axis.select(offsetX, offsetY, offsetZ);
 	}
 
@@ -135,7 +133,7 @@ public final class ShiftedBlockShape implements BlockShape {
 	}
 
 	@Override
-	public void appendUnsortedCoordsTo(Direction.Axis axis, DoubleSet appendTo) {
+	public void appendUnsortedCoordsTo(Axis axis, DoubleSet appendTo) {
 		double offset = axis.select(offsetX, offsetY, offsetZ);
 		if (offset == 0) {
 			base.appendUnsortedCoordsTo(axis, appendTo);

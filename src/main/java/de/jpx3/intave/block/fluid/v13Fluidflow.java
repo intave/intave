@@ -11,16 +11,15 @@
 
 package de.jpx3.intave.block.fluid;
 
-import de.jpx3.intave.block.access.VolatileBlockAccess;
-import de.jpx3.intave.block.physics.MaterialMagic;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.Motion;
+import de.jpx3.intave.share.Plane;
 import de.jpx3.intave.user.User;
-import org.bukkit.Material;
 import org.bukkit.World;
 
 import java.lang.reflect.Method;
@@ -71,7 +70,7 @@ final class v13Fluidflow implements FluidFlow {
     for (int x = minX; x < maxX; ++x) {
       for (int y = minY; y < maxY; ++y) {
         for (int z = minZ; z < maxZ; ++z) {
-          Fluid fluid = VolatileBlockAccess.fluidAccess(user, x, y, z);
+          Fluid fluid = user.blocks().fluidAt(x, y, z);
           if (fluid.isOfWater()) {
             float height = checkAbove ? fluid.heightAt(user, x, y, z) : fluid.height();
             double fluidSurfaceY = fluidSurfaceY(y, height, doublePrecision);
@@ -160,7 +159,7 @@ final class v13Fluidflow implements FluidFlow {
     for (int x = minX; x < maxX; ++x) {
       for (int y = minY; y < maxY; ++y) {
         for (int z = minZ; z < maxZ; ++z) {
-          Fluid fluid = VolatileBlockAccess.fluidAccess(user, x, y, z);
+          Fluid fluid = user.blocks().fluidAt(x, y, z);
           if (!fluid.isOfLava()) {
             continue;
           }
@@ -230,7 +229,7 @@ final class v13Fluidflow implements FluidFlow {
     for (int x = minX; x < maxX; ++x) {
       for (int y = minY; y < maxY; ++y) {
         for (int z = minZ; z < maxZ; ++z) {
-          Fluid fluid = VolatileBlockAccess.fluidAccess(user, x, y, z);
+          Fluid fluid = user.blocks().fluidAt(x, y, z);
           if (fluid.isOfWater()) {
             float height = combined ? fluid.heightAt(user, x, y, z) : fluid.height();
             double fluidSurfaceY = fluidSurfaceY(y, height, doublePrecision);
@@ -255,10 +254,10 @@ final class v13Fluidflow implements FluidFlow {
     double flowX = 0.0D;
     double flowZ = 0.0D;
 
-    Fluid fluid = VolatileBlockAccess.fluidAccess(user, blockX, blockY, blockZ);
-    for (Direction direction : Direction.Plane.HORIZONTAL) {
+    Fluid fluid = user.blocks().fluidAt(blockX, blockY, blockZ);
+    for (Direction direction : Plane.HORIZONTAL) {
       BlockPosition position = new BlockPosition(blockX, blockY, blockZ).offset(direction);
-      Fluid adjacentFluid = VolatileBlockAccess.fluidAccess(user, position.x(), position.y(), position.z());
+      Fluid adjacentFluid = user.blocks().fluidAt(position.x(), position.y(), position.z());
 
       if (fluid.affectsFlow(adjacentFluid)) {
         float adjacentHeight = adjacentFluid.height();
@@ -267,7 +266,7 @@ final class v13Fluidflow implements FluidFlow {
         if (adjacentHeight == 0) {
           if (!blocksMovement(user, position)) {
             BlockPosition below = position.down();
-            Fluid belowFluid = VolatileBlockAccess.fluidAccess(user, below.x(), below.y(), below.z());
+            Fluid belowFluid = user.blocks().fluidAt(below.x(), below.y(), below.z());
             if (fluid.affectsFlow(belowFluid)) {
               adjacentHeight = belowFluid.height();
               if (adjacentHeight > 0) {
@@ -288,7 +287,7 @@ final class v13Fluidflow implements FluidFlow {
 
     Motion flow = new Motion(flowX, 0.0D, flowZ);
     if (fluid.falling()) {
-      for (Direction direction : Direction.Plane.HORIZONTAL) {
+      for (Direction direction : Plane.HORIZONTAL) {
         BlockPosition position = new BlockPosition(blockX, blockY, blockZ).offset(direction);
         if (isBlockSolid(user, position, direction) || isBlockSolid(user, position.up(), direction)) {
           flow.normalize().add(0.0D, -6.0D, 0.0D);
@@ -301,21 +300,19 @@ final class v13Fluidflow implements FluidFlow {
   }
 
   private static boolean blocksMovement(User user, BlockPosition position) {
-    Material type = VolatileBlockAccess.typeAccess(user, user.player().getWorld(), position.x(), position.y(), position.z());
+    Material type = user.blocks().typeAt(position);
     if (user.meta().protocol().fluidFlowBlockingTag()) {
       return FluidFlowBlocking.contains(type, user.protocolVersion());
     }
-    return MaterialMagic.blocksMovement(type);
+    return type.blocksFluidFlow(user.protocolVersion());
   }
 
   private static boolean isBlockSolid(User user, BlockPosition pos, Direction side) {
-    World world = user.player().getWorld();
-    Material type = VolatileBlockAccess.typeAccess(user, world, pos.x(), pos.y(), pos.z());
-    int variantIndex = VolatileBlockAccess.variantIndexAccess(user, world, pos.x(), pos.y(), pos.z());
-    if (MaterialMagic.couldContainLiquid(type, variantIndex)) {
+    Material type = user.blocks().typeAt(pos);
+    if (!user.blocks().fluidAt(pos).isDry()) {
       return false;
     }
-    return side == Direction.UP || (type != Material.ICE && MaterialMagic.blockSolid(type));
+    return side == Direction.UP || (type != Material.ICE && type.blocksFluidFlow(user.protocolVersion()));
   }
 
   private static double lavaFlowScale(World world) {

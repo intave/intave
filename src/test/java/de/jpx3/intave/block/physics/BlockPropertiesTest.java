@@ -11,14 +11,15 @@
 
 package de.jpx3.intave.block.physics;
 
+import de.jpx3.intave.block.Blocks;
 import org.junit.jupiter.api.Test;
 
-import static org.bukkit.Material.MOVING_PISTON;
+import static de.jpx3.intave.block.type.Material.MOVING_PISTON;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 final class BlockPropertiesTest {
 	@Test
 	void movingPistonDoesNotSuffocate() {
-		assertFalse(BlockProperties.of(MOVING_PISTON).suffocates());
+		assertFalse(MOVING_PISTON.properties(Blocks.LATEST_PROTOCOL).suffocates());
 	}
 }

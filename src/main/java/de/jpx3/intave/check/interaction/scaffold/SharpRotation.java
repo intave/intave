@@ -64,8 +64,8 @@ public final class SharpRotation extends PlayerCheckPart<Scaffold> {
 	public void on(BlockPlaceEvent place) {
 		Player player = place.getPlayer();
 
-		if (place.getBlock().getY() < player.getLocation().getBlockY() &&
-			place.getBlock().getY() == place.getBlockAgainst().getY()) {
+		if (place.getBlockPlaced().getY() < player.getLocation().getBlockY() &&
+			place.getBlockPlaced().getY() == place.getBlockAgainst().getY()) {
 			if (System.currentTimeMillis() - sharpRotationReset > 10000) {
 				sharpRotations -= 1;
 				sharpRotations /= 2;
@@ -96,6 +96,6 @@ public final class SharpRotation extends PlayerCheckPart<Scaffold> {
 		if (lastBlocksPlaced.size() > 10) {
 			lastBlocksPlaced.remove(0);
 		}
-		lastBlocksPlaced.add(new BlockPosition(place.getBlock().getLocation()));
+		lastBlocksPlaced.add(new BlockPosition(place.getBlockPlaced().getLocation()));
 	}
 }

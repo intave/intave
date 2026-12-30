@@ -11,10 +11,11 @@
 
 package de.jpx3.intave.command.stages;
 
+import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
-import ac.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.block.Blocks;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckStatistics;
 import de.jpx3.intave.command.CommandStage;
@@ -33,7 +34,6 @@ import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
@@ -341,8 +341,7 @@ public final class RootStage extends CommandStage {
     permission = "sibyl"
   )
   public void outputReplacements(User user) {
-    BlockCache bba = user.blockCache();
-    user.sendMessage(ChatColor.RED + "You have " + bba.numOfLocatedReplacements() + "/" + bba.numOfIndexedReplacements() + " replacements");
+    user.world().runOnEventLoop(() -> user.sendMessage(ChatColor.RED + "Pending block predictions " + user.world().pendingPredictionCount()));
   }
 
   @SubCommand(
@@ -441,8 +440,11 @@ public final class RootStage extends CommandStage {
   public void invisibleBlock(User user) {
     Player player = user.player();
     Location location = player.getLocation();
-    user.blockCache().override(player.getWorld(), location.getBlockX(), location.getBlockY(), location.getBlockZ(), Material.OBSIDIAN, 0);
-    user.sendMessage(ChatColor.GREEN + "Block summoned");
+    user.world().runOnEventLoopIfEpochMatches(user.world().epoch(), () -> {
+      user.world().predictBlockState(location.getBlockX(), location.getBlockY(), location.getBlockZ(),
+        Blocks.forProtocol(user.protocolVersion()).get(Material.OBSIDIAN).defaultBlockState(), -1);
+      user.sendMessage(ChatColor.GREEN + "Block summoned");
+    });
   }
 
   @SubCommand(

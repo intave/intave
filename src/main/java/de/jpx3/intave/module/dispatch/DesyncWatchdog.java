@@ -11,10 +11,9 @@
 
 package de.jpx3.intave.module.dispatch;
 
+import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
-import ac.intave.access.player.trust.TrustFactor;
-import de.jpx3.intave.block.type.BlockTypeAccess;
 import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Task;
@@ -31,9 +30,9 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.world.WorldHeight;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
 import java.util.concurrent.atomic.AtomicInteger;
@@ -104,27 +103,40 @@ public final class DesyncWatchdog extends Module {
 
         if (System.currentTimeMillis() - lastActionIssued > 10_000) {
           lastActionIssued = System.currentTimeMillis();
-          Synchronizer.synchronize(user, () -> {
-            if (teleportPending(user) || user.meta().movement().inRecovery) {
+          long epoch = user.world().epoch();
+          Player player = user.player();
+          Location location = player.getLocation().clone();
+          user.world().runOnEventLoopIfEpochMatches(epoch, () -> {
+            int x = location.getBlockX();
+            int z = location.getBlockZ();
+            if (!user.blocks().isChunkLoaded(x >> 4, z >> 4)) {
               return;
             }
-            Player player = user.player();
-            Location location = player.getLocation().clone();
-            while (BlockTypeAccess.typeAccess(location.getBlock(), user) != Material.AIR) {
+            WorldHeight.Bounds bounds = user.blocks().heightBounds();
+            while (bounds.contains(location.getBlockY()) && !user.blocks().typeAt(x, location.getBlockY(), z).isAir()) {
               location.add(0, 1, 0);
             }
-            String target = MathHelper.formatPosition(location.getX(), location.getY(), location.getZ());
-            if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
-              user.sendMessage(IntavePlugin.prefix() + "You were instructed to teleport to " + target + " due to desync.");
+            if (!bounds.contains(location.getBlockY())) {
+              return;
             }
-            PacketLogging logging = Modules.tracker().packetLogging();
-            logging.logSystemMessage(user, () ->
-              "TELEPORT ACTION source=DESYNC_WATCHDOG target=" + target +
-                " verified=" + positionBundle.intaveAcceptedPosition() +
-                " nocheck=" + positionBundle.prefilteredPendingPosition() +
-                " server=" + positionBundle.serverPosition()
-            );
-            teleport(user, location, logging);
+            Synchronizer.synchronize(user, () -> {
+              if (!player.isOnline() || player.getWorld() != location.getWorld() || epoch != user.world().epoch()
+                || teleportPending(user) || user.meta().movement().inRecovery) {
+                return;
+              }
+              String target = MathHelper.formatPosition(location.getX(), location.getY(), location.getZ());
+              if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
+                user.sendMessage(IntavePlugin.prefix() + "You were instructed to teleport to " + target + " due to desync.");
+              }
+              PacketLogging logging = Modules.tracker().packetLogging();
+              logging.logSystemMessage(user, () ->
+                "TELEPORT ACTION source=DESYNC_WATCHDOG target=" + target +
+                  " verified=" + positionBundle.intaveAcceptedPosition() +
+                  " nocheck=" + positionBundle.prefilteredPendingPosition() +
+                  " server=" + positionBundle.serverPosition()
+              );
+              teleport(user, location, logging);
+            });
           });
         }
       }

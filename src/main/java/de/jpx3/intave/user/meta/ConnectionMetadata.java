@@ -16,23 +16,23 @@ import com.google.common.collect.Maps;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.annotate.DispatchTarget;
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.diagnostic.LatencyStudy;
 import de.jpx3.intave.executor.RateLimiter;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.math.Occurrences;
-import de.jpx3.intave.diagnostic.LatencyStudy;
 import de.jpx3.intave.math.random.RandomGenerator;
 import de.jpx3.intave.module.feedback.FeedbackQueue;
 import de.jpx3.intave.module.feedback.FeedbackRequest;
-import de.jpx3.intave.module.feedback.analysis.FeedbackPosition;
-import de.jpx3.intave.module.feedback.analysis.FeedbackStream;
 import de.jpx3.intave.module.feedback.OutboundPacketBuffer;
 import de.jpx3.intave.module.feedback.PendingCountingFeedbackObserver;
+import de.jpx3.intave.module.feedback.analysis.FeedbackPosition;
+import de.jpx3.intave.module.feedback.analysis.FeedbackStream;
 import de.jpx3.intave.module.feedback.key.KeyGenerator;
 import de.jpx3.intave.module.player.CrystalOptimizers;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.entity.EntityPistonTracker;
 import de.jpx3.intave.user.UserRepository;
-import de.jpx3.intave.world.WorldHeight;
+import de.jpx3.intave.world.World;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import org.bukkit.entity.Player;
 
@@ -41,7 +41,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 
 public final class ConnectionMetadata {
@@ -65,11 +64,7 @@ public final class ConnectionMetadata {
   private float relativeEntityTickSpeed = 1f;
   private boolean entityTicksFrozen;
   private int frozenTicksToRun;
-  private static final long LOADED_CLIENT_CHUNK = 0L;
-  // Bounds for outgoing chunks. Unknown until the client's dimension type is resolved.
-  public volatile @Nullable WorldHeight.Bounds clientWorldHeight;
-  private final Map<Long, Long> clientChunkStates = Maps.newConcurrentMap();
-  private final AtomicLong clientChunkSequence = new AtomicLong();
+  public final World.Client world = World.create();
   private final ClientScoreboard clientScoreboard = new ClientScoreboard();
   public final Map<UUID, String> playerProfileNames = Collections.synchronizedMap(new HashMap<>());
 
@@ -96,12 +91,6 @@ public final class ConnectionMetadata {
   public RandomGenerator bundledWeightedChoiceGenerator;
 
   public int simulatedBlockAckNum;
-
-  public enum ClientChunkState {
-    UNLOADED,
-    PENDING,
-    LOADED,
-  }
 
   public long lastCCCInfoMessageSent = 0;
   public boolean reportedViaVersionProxy;
@@ -267,66 +256,6 @@ public final class ConnectionMetadata {
 
   public Map<Long, Queue<FeedbackRequest<?>>> transactionAppendMap() {
     return transactionOptionalAppendMap;
-  }
-
-  /**
-   * Marks a chunk packet as sent and returns the action that confirms the chunk after feedback.
-   * Replaced, unloaded, and world-invalidated loads cannot be confirmed by an older callback.
-   */
-  public Runnable pendingClientChunkLoad(int chunkX, int chunkZ) {
-    long chunkKey = clientChunkKey(chunkX, chunkZ);
-    long sequence;
-    do {
-      sequence = clientChunkSequence.incrementAndGet();
-    } while (sequence == LOADED_CLIENT_CHUNK);
-    clientChunkStates.put(chunkKey, sequence);
-    long expectedSequence = sequence;
-    return () -> clientChunkStates.replace(chunkKey, expectedSequence, LOADED_CLIENT_CHUNK);
-  }
-
-  public void unloadClientChunk(int chunkX, int chunkZ) {
-    clientChunkStates.remove(clientChunkKey(chunkX, chunkZ));
-  }
-
-  public void clearClientChunks() {
-    clientChunkStates.clear();
-  }
-
-  public boolean hasClientChunk(int chunkX, int chunkZ) {
-    return clientChunkStates.getOrDefault(clientChunkKey(chunkX, chunkZ), -1L) == LOADED_CLIENT_CHUNK;
-  }
-
-  public ClientChunkState clientChunkState(int chunkX, int chunkZ) {
-    Long state = clientChunkStates.get(clientChunkKey(chunkX, chunkZ));
-    if (state == null) {
-      return ClientChunkState.UNLOADED;
-    }
-    return state == LOADED_CLIENT_CHUNK ? ClientChunkState.LOADED : ClientChunkState.PENDING;
-  }
-
-  /**
-   * Returns a snapshot of feedback-confirmed chunks using Minecraft's packed chunk coordinate format.
-   */
-  public Set<Long> clientChunks() {
-    Set<Long> chunks = new HashSet<>();
-    clientChunkStates.forEach((chunk, state) -> {
-      if (state == LOADED_CLIENT_CHUNK) {
-        chunks.add(chunk);
-      }
-    });
-    return chunks;
-  }
-
-  public static long clientChunkKey(int chunkX, int chunkZ) {
-    return (chunkX & 0xFFFFFFFFL) | ((long) chunkZ << 32);
-  }
-
-  public static int clientChunkX(long chunkKey) {
-    return (int) chunkKey;
-  }
-
-  public static int clientChunkZ(long chunkKey) {
-    return (int) (chunkKey >> 32);
   }
 
   public void noteMount(int entityId, int vehicleId) {

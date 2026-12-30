@@ -13,7 +13,6 @@ package de.jpx3.intave.module.tracker.block;
 
 import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.type.Material;
-import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.feedback.PendingCountingFeedbackObserver;
 import de.jpx3.intave.packet.contract.Packet;
@@ -25,6 +24,8 @@ import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.block.BlockBreakAckWirePacket;
 import de.jpx3.intave.packet.wire.block.BlockChangedAckWirePacket;
+import de.jpx3.intave.packet.wire.chunk.ViewCenterWirePacket;
+import de.jpx3.intave.packet.wire.chunk.ViewDistanceWirePacket;
 import de.jpx3.intave.packet.wire.connection.JoinGameFixture;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.test.FakePlayerFactory;
@@ -32,6 +33,7 @@ import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.world.ClientChunkState;
 import de.jpx3.intave.world.DimensionTypes;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
@@ -39,9 +41,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Proxy;
 import java.util.*;
 
+import static de.jpx3.intave.check.movement.environment.MoveMetric.NEARBY_COLLISION_INACCURACY;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
@@ -70,14 +72,14 @@ final class BlockUpdateTrackerTest {
   void issue326StopsAtTheClientHeightAndWarnsOncePerProtocol() {
     for (int protocol : new int[]{758, 763}) {
       Harness h = client(protocol);
-      var connection = h.user.meta().connection();
-      connection.clientWorldHeight = DimensionTypes.bounds(JoinGameFixture.dimension(-128));
+      var world = h.user.world();
+      world.enterDimension("custom", DimensionTypes.bounds(JoinGameFixture.dimension(-128)), true);
       int previous = warnings.size();
       for (int extra : new int[]{0, 2, 4, 8, 24}) {
         MutableMapChunkPacket packet = paddedColumn(protocol, 24, extra);
         h.send(MAP_CHUNK, packet, false);
         assertEquals(24, packet.chunkData().sections().size());
-        assertEquals(15, packet.chunkData(0).sections().getLast().absoluteSectionY(connection.clientWorldHeight));
+        assertEquals(15, packet.chunkData(0).sections().getLast().absoluteSectionY(world.knownDimensionBounds()));
         assertFalse(packet.couldHaveBeenMutated());
         assertEquals(previous + (extra == 0 ? 0 : 1), warnings.size());
         h.acknowledge();
@@ -88,7 +90,7 @@ final class BlockUpdateTrackerTest {
       assertTrue(warning.contains("MAP_CHUNK (1, -1"));
       assertTrue(warning.contains("protocol=" + protocol));
 
-      connection.clientWorldHeight = DimensionTypes.LEGACY;
+      world.enterDimension("legacy", DimensionTypes.LEGACY, true);
       MutableMapChunkPacket shorter = paddedColumn(protocol, 16, 8);
       h.send(MAP_CHUNK, shorter, false);
       assertEquals(16, shorter.chunkData().sections().size());
@@ -112,7 +114,6 @@ final class BlockUpdateTrackerTest {
   @Test
   void trackedHeightTakesPrecedenceOverAnEarlierStandaloneRead() {
     Harness h = client(763);
-    h.user.meta().connection().clientWorldHeight = DimensionTypes.LEGACY;
     MutableMapChunkPacket packet = paddedColumn(763, 16, 8);
     assertEquals(17, packet.chunkData().sections().size());
     h.send(MAP_CHUNK, packet, false);
@@ -125,81 +126,105 @@ final class BlockUpdateTrackerTest {
   void nearbyChangesWaitForFeedbackAndCaptureTheSentPositionAcrossVersions() {
     for (int protocol : new int[]{47, 107, 340, 393, 498, 754, 758, 759, 764, 777}) {
       Harness h = client(protocol);
+      h.load(0);
       var packet = h.single(1, Material.GRANITE);
       h.send(BLOCK_CHANGE, packet, false);
-      assertTrue(h.calls.isEmpty());
+      assertEquals(Material.AIR, h.type(1));
       assertEquals(1, h.user.meta().connection().pendingBlockUpdates.pending());
       packet.setBlockUpdate(h.update(20, Material.STONE));
       h.acknowledge();
-      assertEquals(List.of("unlockOverride", "invalidateOverride", "invalidateCacheAround"), h.mutations());
-      assertEquals(List.of(1, 64, 0), h.call("invalidateOverride"));
+      assertEquals(Material.GRANITE, h.type(1));
+      assertNull(h.user.world().knownStateAt(20, 64, 0));
       assertEquals(0, h.user.meta().connection().pendingBlockUpdates.pending());
     }
   }
 
   @Test
-  void unknownStateIdsOnlyInvalidateThePosition() {
+  void unknownStateIdsDoNotLeaveStaleBlocksOrProduceCorrections() {
     Harness h = client(47);
+    h.load(1);
     var packet = h.single(20, Material.STONE);
+    h.send(BLOCK_CHANGE, packet, false);
+    h.acknowledge();
+    assertEquals(Material.STONE, h.type(20));
     packet.setBlockUpdate(new BlockUpdate(new BlockPosition(20, 64, 0), 4095));
     h.send(BLOCK_CHANGE, packet, false);
-    assertEquals(List.of(20, 64, 0), h.call("invalidateOverride"));
-    assertEquals(0, h.count("override"));
+    assertEquals(Material.STONE, h.type(20));
+    h.acknowledge();
+    assertEquals(Material.AIR, h.type(20));
+    assertEquals(-1, h.user.world().confirmedBlockStateIdAt(20, 64, 0));
     assertTrue(h.pending.isEmpty());
   }
 
   @Test
-  void distantChangesApplyImmediatelyButAMixedBatchWaitsTogether() {
+  void distantChangesAndMixedBatchesWaitForTheirOwnFeedback() {
     for (int protocol : new int[]{47, 754, 777}) {
       Harness h = client(protocol);
+      h.load(0);
       h.send(BLOCK_CHANGE, h.single(8, Material.STONE), false);
-      assertTrue(h.pending.isEmpty());
-      assertEquals(1, h.count("invalidateOverride"));
-      h.calls.clear();
+      assertEquals(Material.AIR, h.type(8));
+      assertEquals(-1, h.user.world().confirmedBlockStateIdAt(8, 64, 0));
       MutableMultiBlockChangePacket packet = WirePackets.createPlayPacket(MULTI_BLOCK_CHANGE, protocol);
       packet.setBlockUpdates(List.of(h.update(1, Material.STONE), h.update(12, Material.GRANITE)));
       h.send(MULTI_BLOCK_CHANGE, packet, false);
-      assertTrue(h.calls.isEmpty());
+      assertEquals(2, h.user.meta().connection().pendingBlockUpdates.pending());
+      h.acknowledge();
+      assertEquals(Material.STONE, h.type(8));
+      assertEquals(0, h.user.meta().movement().ticks(NEARBY_COLLISION_INACCURACY));
+      assertEquals(Material.AIR, h.type(1));
+      assertEquals(Material.AIR, h.type(12));
       packet.setBlockUpdates(List.of(h.update(4, Material.STONE)));
       h.acknowledge();
-      assertEquals(2, h.count("invalidateOverride"));
+      assertEquals(Material.STONE, h.type(1));
+      assertEquals(Material.GRANITE, h.type(12));
+      assertEquals(Material.AIR, h.type(4));
       assertEquals(0, h.user.meta().connection().pendingBlockUpdates.pending());
     }
   }
 
   @Test
-  void batchesInvalidateRepeatedPositionsInPacketOrder() {
+  void distantBatchAppliesRepeatedPositionsInOrderAtFeedbackTime() {
     Harness h = client(777);
+    h.load(2);
     MutableMultiBlockChangePacket packet = WirePackets.createPlayPacket(MULTI_BLOCK_CHANGE, 777);
     packet.setBlockUpdates(List.of(h.update(32, Material.STONE), h.update(33, Material.STONE),
       h.update(32, Material.GRANITE), h.update(34, Material.GRANITE), h.update(35, Material.STONE)));
     h.send(MULTI_BLOCK_CHANGE, packet, false);
-    var applied = h.calls.stream().filter(call -> call.name.equals("invalidateOverride")).toList();
-    assertEquals(List.of(32, 33, 32, 34, 35), applied.stream().map(call -> call.args.get(0)).toList());
-    assertEquals(0, h.count("override"));
+    assertEquals(Material.AIR, h.type(32));
+    assertEquals(1, h.user.meta().connection().pendingBlockUpdates.pending());
+    h.user.meta().movement().setVerifiedPosition(new Position(32, 64, 0));
+    h.acknowledge();
+    assertEquals(1, h.user.meta().movement().ticks(NEARBY_COLLISION_INACCURACY));
+    assertEquals(List.of(Material.GRANITE, Material.STONE, Material.GRANITE, Material.STONE),
+      List.of(h.type(32), h.type(33), h.type(34), h.type(35)));
     assertTrue(h.pending.isEmpty());
   }
 
   @Test
-  void batchesInvalidateAllPositionsRegardlessOfServerMaterials() {
+  void batchStatesUseTheRecipientsRegistry() {
     Harness h = client(774);
+    h.load(2);
     MutableMultiBlockChangePacket packet = WirePackets.createPlayPacket(MULTI_BLOCK_CHANGE, 774);
     packet.setBlockUpdates(List.of(h.update(32, Material.STONE), h.update(33, Material.CACTUS_FLOWER),
       h.update(34, Material.CACTUS_FLOWER), h.update(35, Material.GRANITE)));
     h.send(MULTI_BLOCK_CHANGE, packet, false);
-    var applied = h.calls.stream().filter(call -> call.name.equals("invalidateOverride")).toList();
-    assertEquals(List.of(32, 33, 34, 35), applied.stream().map(call -> call.args.get(0)).toList());
-    assertEquals(0, h.count("override"));
+    h.acknowledge();
+    assertEquals(List.of(Material.STONE, Material.CACTUS_FLOWER, Material.CACTUS_FLOWER, Material.GRANITE),
+      List.of(h.type(32), h.type(33), h.type(34), h.type(35)));
   }
 
   @Test
-  void olderDigAcknowledgementsStillInvalidateCachedBlocks() {
+  void olderDigAcknowledgementsApplyTheServerStateExceptForSuccessfulStarts() {
     for (int protocol : new int[]{498, 578, 754, 758}) {
       Harness h = client(protocol);
+      h.load(0);
       h.send(BLOCK_BREAK_ACK, new BlockBreakAckWirePacket(h.update(1, Material.STONE), PlayerDigAction.STOP_DESTROY_BLOCK, false), false);
-      assertTrue(h.calls.isEmpty());
+      assertEquals(Material.AIR, h.type(1));
       h.acknowledge();
-      assertEquals(1, h.count("invalidateOverride"));
+      assertEquals(Material.STONE, h.type(1));
+      h.send(BLOCK_BREAK_ACK, new BlockBreakAckWirePacket(h.update(1, Material.AIR), PlayerDigAction.START_DESTROY_BLOCK, true), false);
+      assertTrue(h.pending.isEmpty());
+      assertEquals(Material.STONE, h.type(1));
     }
   }
 
@@ -207,18 +232,22 @@ final class BlockUpdateTrackerTest {
   void speculationAndSequenceAcknowledgementsKeepTheirOrdering() {
     for (int protocol : new int[]{758, 759, 760, 777}) {
       Harness h = client(protocol);
-      h.speculative = true;
+      h.load(0);
+      h.user.world().predictBlockState(1, 64, 0, Blocks.AIR.defaultBlockState(), protocol >= 760 ? 12 : -1);
+      h.user.world().predictBlockState(2, 64, 0, Blocks.AIR.defaultBlockState(), 13);
       h.send(BLOCK_CHANGE, h.single(1, Material.STONE), false);
       h.acknowledge();
-      assertEquals(protocol >= 760 ? 1 : 0, h.count("deferInvalidationUntilAck"));
-      assertEquals(protocol >= 760 ? 0 : 1, h.count("invalidateOverride"));
-      if (protocol < 759) continue;
+      assertEquals(protocol >= 760 ? Material.AIR : Material.STONE, h.type(1));
+      if (protocol < 759) {
+        continue;
+      }
       var ack = new BlockChangedAckWirePacket(12);
       h.send(BLOCK_CHANGED_ACK, ack, false);
       ack.setSequenceNumber(90);
-      assertEquals(0, h.count("moveClientSpeculationsToOverride"));
+      assertTrue(h.user.world().hasPredictionAt(2, 64, 0, true));
       h.acknowledge();
-      assertEquals(12, h.call("moveClientSpeculationsToOverride").get(1));
+      assertEquals(Material.STONE, h.type(1));
+      assertTrue(h.user.world().hasPredictionAt(2, 64, 0, true));
     }
   }
 
@@ -226,21 +255,182 @@ final class BlockUpdateTrackerTest {
   void chunkConfirmationsUseCapturedCoordinatesAndCannotResurrectUnloadedChunks() {
     for (int protocol : new int[]{107, 758, 777}) {
       Harness h = client(protocol);
-      var connection = h.user.meta().connection();
+      var world = h.user.world();
       var chunk = h.chunk(1, -1);
       h.send(MAP_CHUNK, chunk, false);
-      assertFalse(connection.hasClientChunk(1, -1));
-      assertEquals(0, h.count("invalidateOverridesInBounds"));
+      assertFalse(world.isChunkLoaded(1, -1));
+      assertEquals(ClientChunkState.PENDING, h.user.world().chunkLoadState(1, -1));
       chunk.setChunkCoordinates(0, 8, 8);
       h.acknowledge();
-      assertTrue(connection.hasClientChunk(1, -1));
-      assertEquals(List.of(16, 32, -16, 0), h.call("invalidateOverridesInBounds"));
+      assertTrue(world.isChunkLoaded(1, -1));
+      assertFalse(world.isChunkLoaded(8, 8));
       h.send(MAP_CHUNK, h.chunk(2, 0), false);
       MutableUnloadChunkPacket unload = WirePackets.createPlayPacket(UNLOAD_CHUNK, protocol);
       unload.setChunkCoordinates(0, 2, 0);
       h.send(UNLOAD_CHUNK, unload, false);
       h.acknowledge();
-      assertFalse(connection.hasClientChunk(2, 0));
+      assertFalse(world.isChunkLoaded(2, 0));
+    }
+  }
+
+  @Test
+  void movingTheViewHidesChunksUntilTheirSlotsAreReused() {
+    for (int protocol : new int[]{477, 754, 763, Blocks.LATEST_PROTOCOL}) {
+      Harness h = client(protocol);
+      var world = h.user.world();
+      h.send(VIEW_DISTANCE, new ViewDistanceWirePacket(2), false);
+      h.send(VIEW_CENTRE, new ViewCenterWirePacket(-6, -5), false);
+      h.send(MAP_CHUNK, h.chunk(-1, 0), false);
+      h.acknowledge();
+      assertTrue(world.isChunkLoaded(-1, 0));
+      assertTrue(world.predictBlockState(-1, 64, 0, Blocks.forProtocol(protocol).get(Material.ICE).defaultBlockState(), 13));
+
+      h.send(VIEW_CENTRE, new ViewCenterWirePacket(10, 0), true);
+      assertEquals(Material.ICE, h.type(-1));
+      h.send(VIEW_CENTRE, new ViewCenterWirePacket(10, 0), false);
+      assertFalse(world.isChunkLoaded(-1, 0));
+      assertTrue(world.loadedChunkKeys().isEmpty());
+      assertNull(world.knownStateAt(-1, 64, 0));
+      assertEquals(-1, world.confirmedBlockStateIdAt(-1, 64, 0));
+      h.send(VIEW_CENTRE, new ViewCenterWirePacket(-1, 0), false);
+      assertEquals(Material.ICE, h.type(-1));
+
+      h.send(VIEW_CENTRE, new ViewCenterWirePacket(10, 0), false);
+      h.send(MAP_CHUNK, h.chunk(10, 0), false);
+      h.acknowledge();
+      assertTrue(world.isChunkLoaded(10, 0));
+      assertEquals(0, world.pendingPredictionCount());
+      h.send(VIEW_CENTRE, new ViewCenterWirePacket(-1, 0), false);
+      assertFalse(world.isChunkLoaded(-1, 0));
+      assertFalse(world.isChunkLoaded(10, 0));
+      assertFalse(world.hasPredictionAt(-1, 64, 0, false));
+    }
+  }
+
+  @Test
+  void resizingTheViewPreservesInRangePendingChunksAndEvictsTheRest() {
+    Harness h = client(763);
+    var world = h.user.world();
+    h.send(VIEW_DISTANCE, new ViewDistanceWirePacket(8), false);
+    h.send(VIEW_CENTRE, new ViewCenterWirePacket(-10, 0), false);
+    h.send(MAP_CHUNK, h.chunk(-15, 0), false);
+    h.send(MAP_CHUNK, h.chunk(-16, 0), false);
+    h.send(VIEW_DISTANCE, new ViewDistanceWirePacket(1), true);
+    assertEquals(ClientChunkState.PENDING, world.chunkLoadState(-16, 0));
+    h.send(VIEW_DISTANCE, new ViewDistanceWirePacket(1), false);
+    h.acknowledge();
+    h.acknowledge();
+    assertTrue(world.isChunkLoaded(-15, 0));
+    assertFalse(world.isChunkLoaded(-16, 0));
+    h.load(-16);
+    h.send(VIEW_DISTANCE, new ViewDistanceWirePacket(8), false);
+    assertTrue(world.isChunkLoaded(-15, 0));
+    assertFalse(world.isChunkLoaded(-16, 0));
+  }
+
+  @Test
+  void maskedColumnsMergePartialUpdatesAndLegacyEmptyFullColumnsUnload() {
+    for (int protocol : new int[]{5, 47, 107, 340, 754}) {
+      Harness h = client(protocol);
+      var registry = Blocks.forProtocol(protocol);
+      var stone = PalettedContainer.single(PalettedContainerType.BLOCK_STATES, registry.defaultStateId(Material.STONE));
+      var ice = PalettedContainer.single(PalettedContainerType.BLOCK_STATES, registry.defaultStateId(Material.ICE));
+      var chunk = h.chunk(-1, 0);
+      chunk.setSectionMask(new long[]{1 << 4 | 1 << 8});
+      chunk.setChunkData(new ChunkColumnData(List.of(new ChunkSectionData(4096, stone, null), new ChunkSectionData(4096, ice, null))));
+      h.send(MAP_CHUNK, chunk, false);
+      assertNull(h.user.world().knownStateAt(-1, 64, 0));
+      chunk.setChunkData(ChunkColumnData.EMPTY);
+      h.acknowledge();
+      assertEquals(Material.STONE, h.type(-1));
+      assertEquals(Material.ICE, h.user.world().stateAt(-1, 128, 0).material());
+      assertEquals(Material.AIR, h.user.world().stateAt(-1, 127, 0).material());
+
+      var partial = h.chunk(-1, 0);
+      partial.setFullChunk(false);
+      partial.setSectionMask(new long[]{1 << 4});
+      partial.setChunkData(new ChunkColumnData(List.of(new ChunkSectionData(4096, ice, null))));
+      h.send(MAP_CHUNK, partial, false);
+      assertEquals(Material.STONE, h.type(-1));
+      h.acknowledge();
+      assertEquals(Material.ICE, h.type(-1));
+      assertEquals(Material.ICE, h.user.world().stateAt(-1, 128, 0).material());
+
+      h.send(MAP_CHUNK, h.chunk(-1, 0), false);
+      if (protocol < 107) {
+        assertTrue(h.pending.isEmpty());
+        assertFalse(h.user.world().isChunkLoaded(-1, 0));
+      } else {
+        h.acknowledge();
+        assertTrue(h.user.world().isChunkLoaded(-1, 0));
+        assertEquals(Material.AIR, h.type(-1));
+      }
+    }
+  }
+
+  @Test
+  void wireChunkUsesTheRecipientsNegativeOriginAndPalette() {
+    Harness h = client(763);
+    var world = h.user.world();
+    world.enterDimension("minecraft:overworld", DimensionTypes.OVERWORLD, true);
+    int id = Blocks.forProtocol(763).defaultStateId(Material.STONE);
+    MutableMapChunkPacket packet = roundTrip(CLIENTBOUND, MAP_CHUNK, 763, output -> {
+      output.writeInt(-1).writeInt(0).writeInt(0x0a000000);
+      varInt(output, 24 * 8);
+      for (int i = 0; i < 24; i++) {
+        output.writeShort(i == 0 ? 4096 : 0).writeByte(0).writeByte(i == 0 ? id : 0).writeZero(4);
+      }
+      output.writeByte(0).writeZero(6);
+    });
+    h.send(MAP_CHUNK, packet, false);
+    assertNull(world.knownStateAt(-1, -64, 0));
+    h.acknowledge();
+    assertEquals(Material.STONE, world.stateAt(-1, -64, 0).material());
+    assertEquals(id, world.confirmedBlockStateIdAt(-16, -49, 15));
+    assertEquals(Material.AIR, world.stateAt(-1, -48, 0).material());
+    assertEquals(0, world.confirmedBlockStateIdAt(-1, 319, 0));
+    assertNull(world.knownStateAt(-1, 320, 0));
+    assertFalse(packet.couldHaveBeenMutated());
+  }
+
+  @Test
+  void legacyAndModernExplosionsRemoveOnlyDestroyedBlocksAfterFeedback() {
+    for (int protocol : new int[]{47, 340, 477, 754, 758, 764, 765, 766, 767}) {
+      Harness h = client(protocol);
+      h.load(0);
+      h.send(BLOCK_CHANGE, h.single(1, Material.STONE), false);
+      h.acknowledge();
+      h.send(BLOCK_CHANGE, h.single(2, Material.STONE), false);
+      h.acknowledge();
+      for (int interaction : protocol < 765 ? new int[]{1} : new int[]{0, 3, 2}) {
+        MutableExplosionPacket packet = roundTrip(CLIENTBOUND, EXPLOSION, protocol, output -> {
+          if (protocol < 761) {
+            output.writeFloat(-0.5F).writeFloat(64).writeFloat(0);
+          } else {
+            output.writeDouble(-0.5).writeDouble(64).writeDouble(0);
+          }
+          output.writeFloat(4);
+          if (protocol < 755) {
+            output.writeInt(1);
+          } else {
+            output.writeByte(1);
+          }
+          output.writeByte(2).writeByte(0).writeByte(0).writeZero(12);
+          if (protocol >= 765) {
+            output.writeByte(interaction).writeBytes(new byte[]{4, 4, 0, 3, 97, 98, 99, 0});
+          }
+        });
+        h.send(EXPLOSION, packet, false);
+        assertEquals(Material.STONE, h.type(1));
+        assertEquals(Material.STONE, h.type(2));
+        if (interaction == 0 || interaction == 3) {
+          assertTrue(h.pending.isEmpty());
+          continue;
+        }
+        h.acknowledge();
+        assertEquals(Material.AIR, h.type(protocol < 477 ? 2 : 1));
+        assertEquals(Material.STONE, h.type(protocol < 477 ? 1 : 2));
+      }
     }
   }
 
@@ -250,41 +440,74 @@ final class BlockUpdateTrackerTest {
     MutableMapChunkBulkPacket packet = WirePackets.createPlayPacket(MAP_CHUNK_BULK, 47);
     h.send(MAP_CHUNK_BULK, packet, false);
     assertTrue(h.pending.isEmpty());
-    var empty = new ChunkData(List.of(), new int[256]);
-    packet.setChunks(false, List.of(new ChunkBulkData(0, 0, 0, empty), new ChunkBulkData(10, 10, 0, empty)));
+    var empty = new ChunkColumnData(List.of(), new int[256]);
+    var stone = PalettedContainer.single(PalettedContainerType.BLOCK_STATES, Blocks.forProtocol(47).defaultStateId(Material.STONE));
+    var filled = new ChunkColumnData(List.of(new ChunkSectionData(-1, -1, stone, null, new byte[2048], null)), new int[256]);
+    packet.setChunks(false, List.of(new ChunkBulkData(0, 0, 1 << 4, filled), new ChunkBulkData(10, 10, 0, empty)));
     h.send(MAP_CHUNK_BULK, packet, false);
     assertEquals(1, h.pending.size());
     packet.setChunks(false, List.of());
     h.acknowledge();
-    assertTrue(h.user.meta().connection().hasClientChunk(0, 0));
-    assertTrue(h.user.meta().connection().hasClientChunk(10, 10));
-    assertEquals(2, h.count("invalidateOverridesInBounds"));
+    assertTrue(h.user.world().isChunkLoaded(0, 0));
+    assertTrue(h.user.world().isChunkLoaded(10, 10));
+    assertEquals(2, h.user.world().loadedChunkKeys().size());
+    assertEquals(Material.STONE, h.type(3));
+    assertEquals(Material.AIR, h.user.world().stateAt(160, 64, 160).material());
   }
 
   @Test
   void distantAndOverflowChunksRequestTheirOwnFeedback() {
     for (boolean overflow : new boolean[]{false, true}) {
       Harness h = client(777);
-      if (overflow) h.user.meta().connection().transactionPacketCounter = 151;
+      if (overflow) {
+        h.user.meta().connection().transactionPacketCounter = 151;
+      }
       int x = overflow ? 1 : 20;
       h.send(MAP_CHUNK, h.chunk(x, 0), false);
       assertEquals(1, h.pending.size());
-      assertFalse(h.user.meta().connection().hasClientChunk(x, 0));
-      assertEquals(0, h.count("invalidateOverridesInBounds"));
+      assertFalse(h.user.world().isChunkLoaded(x, 0));
+      assertEquals(ClientChunkState.PENDING, h.user.world().chunkLoadState(x, 0));
       h.acknowledge();
-      assertTrue(h.user.meta().connection().hasClientChunk(x, 0));
-      assertEquals(1, h.count("invalidateOverridesInBounds"));
+      assertTrue(h.user.world().isChunkLoaded(x, 0));
+      assertEquals(ClientChunkState.LOADED, h.user.world().chunkLoadState(x, 0));
     }
   }
 
   @Test
-  void distantChunksWithOverridesRequestTheirOwnFeedback() {
+  void distantUpdatesCannotOvertakePendingChunkDataOrOverwriteItsReplacement() {
     Harness h = client(777);
-    h.hasOverrides = true;
+    var world = h.user.world();
+    for (boolean replace : new boolean[]{false, true}) {
+      h.send(MAP_CHUNK, h.chunk(20, 0), false);
+      h.send(BLOCK_CHANGE, h.single(320, Material.STONE), false);
+      if (replace) {
+        h.send(MAP_CHUNK, h.chunk(20, 0), false);
+      }
+      assertNull(world.knownStateAt(320, 64, 0));
+      h.acknowledge();
+      assertEquals(-1, world.confirmedBlockStateIdAt(320, 64, 0));
+      h.acknowledge();
+      if (replace) {
+        assertNull(world.knownStateAt(320, 64, 0));
+        h.acknowledge();
+      }
+      assertEquals(replace ? Material.AIR : Material.STONE, h.type(320));
+      assertTrue(h.pending.isEmpty());
+      assertEquals(0, h.user.meta().connection().pendingBlockUpdates.pending());
+    }
+  }
+
+  @Test
+  void replacingADistantChunkDropsItsPredictions() {
+    Harness h = client(777);
+    h.load(20);
+    h.user.world().predictBlockState(320, 64, 0, Blocks.AIR.defaultBlockState(), 2);
+    assertEquals(1, h.user.world().pendingPredictionCount());
     h.send(MAP_CHUNK, h.chunk(20, 0), false);
     assertEquals(1, h.pending.size());
     h.acknowledge();
-    assertTrue(h.user.meta().connection().hasClientChunk(20, 0));
+    assertTrue(h.user.world().isChunkLoaded(20, 0));
+    assertEquals(0, h.user.world().pendingPredictionCount());
   }
 
   @Test
@@ -293,14 +516,14 @@ final class BlockUpdateTrackerTest {
     h.send(BLOCK_CHANGE, h.single(1, Material.STONE), true);
     h.send(BLOCK_CHANGED_ACK, new BlockChangedAckWirePacket(8), true);
     h.send(MAP_CHUNK, h.chunk(0, 0), true);
-    h.user.meta().connection().pendingClientChunkLoad(1, 0).run();
+    h.load(1);
     MutableUnloadChunkPacket unload = WirePackets.createPlayPacket(UNLOAD_CHUNK, 777);
     unload.setChunkCoordinates(0, 1, 0);
     h.send(UNLOAD_CHUNK, unload, true);
-    assertTrue(h.user.meta().connection().hasClientChunk(1, 0));
-    assertFalse(h.user.meta().connection().hasClientChunk(0, 0));
+    assertTrue(h.user.world().isChunkLoaded(1, 0));
+    assertFalse(h.user.world().isChunkLoaded(0, 0));
     assertTrue(h.pending.isEmpty());
-    assertTrue(h.calls.isEmpty());
+    assertNull(h.user.world().knownStateAt(1, 64, 0));
     assertEquals(0, h.user.meta().connection().pendingBlockUpdates.pending());
   }
 
@@ -309,7 +532,9 @@ final class BlockUpdateTrackerTest {
     for (int protocol : new int[]{47, 107, 758, 777}) {
       Harness h = client(protocol);
       for (PlayerDigAction action : PlayerDigAction.values()) {
-        if (action.ordinal() > 6) continue;
+        if (action.ordinal() > 6) {
+          continue;
+        }
         MutableBlockDigPacket dig = WirePackets.createPlayPacket(BLOCK_DIG, protocol);
         dig.setAction(action);
         dig.setBlockPosition(new BlockPosition(17, 64, 0));
@@ -342,21 +567,13 @@ final class BlockUpdateTrackerTest {
 
   private static final class Harness {
     private final User user;
-    private final List<Call> calls = new ArrayList<>();
     private final Queue<Packet> pending = new ArrayDeque<>();
-    private boolean speculative, hasOverrides;
 
     private Harness(int protocol) {
-      BlockCache cache = (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(), new Class<?>[]{BlockCache.class},
-        (proxy, method, args) -> {
-          calls.add(new Call(method.getName(), args == null ? List.of() : Arrays.asList(args)));
-          return switch (method.getName()) {
-            case "deferInvalidationUntilAck" -> speculative;
-            case "hasOverridesInBounds" -> hasOverrides;
-            default -> method.getReturnType() == boolean.class ? false : null;
-          };
-        });
-      var world = FakeWorldFactory.createWorld((name, args) -> null);
+      var world = FakeWorldFactory.createWorld((name, args) -> switch (name) {
+        case "getBlockAt", "isChunkLoaded", "getChunkAt" -> throw new AssertionError(name);
+        default -> null;
+      });
       UUID id = UUID.randomUUID();
       var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
         case "getWorld" -> world;
@@ -366,14 +583,13 @@ final class BlockUpdateTrackerTest {
       });
       user = UserFactory.createTestUserFor(player, (ignored, method) -> switch (method) {
         case "protocolVersion" -> protocol;
-        case "blockCache" -> cache;
         default -> null;
       });
       user.meta().connection().pendingBlockUpdates = new PendingCountingFeedbackObserver();
       user.meta().movement().setPosition(new Position(0, 64, 0));
       user.meta().movement().setLastPosition(0, 64, 0);
       user.meta().movement().setVerifiedLastPosition(new Position(0, 64, 0), "test");
-      calls.clear();
+      user.world().enterDimension("test", DimensionTypes.LEGACY, true);
     }
 
     private BlockUpdate update(int x, Material material) {
@@ -389,6 +605,9 @@ final class BlockUpdateTrackerTest {
     private MutableMapChunkPacket chunk(int x, int z) {
       MutableMapChunkPacket packet = WirePackets.createPlayPacket(MAP_CHUNK, user.protocolVersion());
       packet.setChunkCoordinates(0, x, z);
+      if (user.protocolVersion() < 755) {
+        packet.setFullChunk(true);
+      }
       return packet;
     }
 
@@ -396,8 +615,9 @@ final class BlockUpdateTrackerTest {
       assertSame(type, packet.type());
       var event = new PacketSendEvent(user, packet, cancelled);
       var sent = PacketEventBus.dispatch(event);
-      if (cancelled) assertTrue(sent.isEmpty());
-      else {
+      if (cancelled) {
+        assertTrue(sent.isEmpty());
+      } else {
         assertSame(packet, sent.getFirst());
         pending.addAll(sent.subList(1, sent.size()));
       }
@@ -417,16 +637,12 @@ final class BlockUpdateTrackerTest {
       assertTrue(reply.isCancelled());
     }
 
-    private long count(String name) { return calls.stream().filter(call -> call.name.equals(name)).count(); }
-
-    private List<Object> call(String name) {
-      return calls.stream().filter(call -> call.name.equals(name)).findFirst().orElseThrow().args;
+    private void load(int chunkX) {
+      user.world().stageChunkUpdate(chunkX, 0, Blocks.forProtocol(user.protocolVersion()), ChunkColumnData.EMPTY, true).run();
     }
 
-    private List<String> mutations() {
-      return calls.stream().map(Call::name).filter(name -> !name.equals("deferInvalidationUntilAck")).toList();
+    private Material type(int x) {
+      return user.blocks().typeAt(x, 64, 0);
     }
   }
-
-  private record Call(String name, List<Object> args) {}
 }

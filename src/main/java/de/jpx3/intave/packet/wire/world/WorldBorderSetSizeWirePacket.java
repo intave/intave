@@ -14,7 +14,6 @@ package de.jpx3.intave.packet.wire.world;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.immutable.WorldBorderSetSizePacket;
-import de.jpx3.intave.packet.wire.world.WorldBorderWirePacket.Action;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Objects;
@@ -27,7 +26,7 @@ public final class WorldBorderSetSizeWirePacket extends AbstractWorldBorderWireP
 		);
 
 	public WorldBorderSetSizeWirePacket() {
-		action = Action.SET_SIZE;
+		action = WorldBorderAction.SET_SIZE;
 	}
 
 	public WorldBorderSetSizeWirePacket(double newSize) {
@@ -41,9 +40,10 @@ public final class WorldBorderSetSizeWirePacket extends AbstractWorldBorderWireP
 	}
 
 	@Override
-	public void setAction(Action value) {
+	public void setAction(WorldBorderAction value) {
 		markMutated();
-		if (Objects.requireNonNull(value, "action") != Action.SET_SIZE)
+		if (Objects.requireNonNull(value, "action") != WorldBorderAction.SET_SIZE) {
 			throw new IllegalArgumentException("Action is fixed for SET_BORDER_SIZE");
+		}
 	}
 }

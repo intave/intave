@@ -14,9 +14,9 @@ package de.jpx3.intave.block;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
-import de.jpx3.intave.share.Direction.Axis;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.World;
 

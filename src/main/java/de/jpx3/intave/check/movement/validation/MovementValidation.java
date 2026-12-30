@@ -11,14 +11,13 @@
 
 package de.jpx3.intave.check.movement.validation;
 
-import de.jpx3.intave.IntaveControl;
 import ac.intave.access.player.trust.TrustFactor;
+import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.annotate.Nullable;
-import de.jpx3.intave.block.access.VolatileBlockAccess;
-import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.shape.BlockShape;
-import de.jpx3.intave.block.type.BlockTypeAccess;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.CheckStatistics;
 import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
@@ -50,8 +49,6 @@ import de.jpx3.intave.user.meta.*;
 import de.jpx3.intave.user.storage.ViolationBufferStorage;
 import de.jpx3.intave.version.MinecraftVersion;
 import org.bukkit.GameMode;
-import org.bukkit.Material;
-import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 
 import java.util.EnumSet;
@@ -121,7 +118,7 @@ public final class MovementValidation {
     final Set<EvaluationTag> horizontalTags = EnumSet.noneOf(EvaluationTag.class);
 
     private Player player;
-    private BlockCache blockStateAccess;
+    private BlockView blockStateAccess;
     Simulation simulation;
     private Simulation webSetback;
     private Motion actualMotion;
@@ -202,7 +199,7 @@ public final class MovementValidation {
       spectator = player.getGameMode() == GameMode.SPECTATOR;
       bypass = user.trustFactor().atLeast(TrustFactor.BYPASS);
       AbilityMetadata abilityData = meta.abilities();
-      blockStateAccess = user.blockCache();
+      blockStateAccess = user.blocks();
 
       Motion offsetMotion = simulation.offsetMotion();
       keyForward = movementData.keyForward;
@@ -219,7 +216,7 @@ public final class MovementValidation {
       receivedPosition.setX(movementData.positionX());
       receivedPosition.setY(movementData.positionY());
       receivedPosition.setZ(movementData.positionZ());
-      clientChunkLoaded = meta.connection().hasClientChunk(receivedPosition.chunkX(), receivedPosition.chunkZ());
+      clientChunkLoaded = user.world().isChunkLoaded(receivedPosition.chunkX(), receivedPosition.chunkZ());
       previousPosition.setX(movementData.verifiedLastPositionX());
       previousPosition.setY(movementData.verifiedLastPositionY());
       previousPosition.setZ(movementData.verifiedLastPositionZ());
@@ -537,9 +534,6 @@ public final class MovementValidation {
 
     private void correctBlockIntersection(Position verifiedPosition, List<BoundingBox> intersections) {
       Violation violation = blockIntersectionViolation(intersections);
-      if (!IntaveControl.IGNORE_CACHE_REFRESH_ON_SIMULATION_FAULT) {
-        blockStateAccess.invalidateAll();
-      }
       if (violation != null) {
         Modules.violationProcessor().processViolation(violation);
       }
@@ -564,8 +558,8 @@ public final class MovementValidation {
       Position center = intersections.get(0).center();
       BlockPosition position = center.toBlockPosition();
       boolean insideBorder = Collision.blockInsideBorder(movementData, center.getX(), center.getZ());
-      boolean currentlyInOverride = blockStateAccess.currentlyInOverride(position.getX(), position.getY(), position.getZ());
-      if (unconfirmedTeleportFloor && insideBorder && !currentlyInOverride) {
+      boolean hasPrediction = blockStateAccess.hasPrediction(position.getX(), position.getY(), position.getZ());
+      if (unconfirmedTeleportFloor && insideBorder && !hasPrediction) {
         return null;
       }
 
@@ -573,12 +567,8 @@ public final class MovementValidation {
       if (!insideBorder) {
         collision.withTranslatedMessage("violation.border");
       } else {
-        Block block = VolatileBlockAccess.blockAccess(player.getWorld(), position);
-        boolean altered = BlockTypeAccess.hasTranslation(user, BlockTypeAccess.typeAccess(block));
-        Material type = VolatileBlockAccess.typeAccess(user, block.getLocation());
-        String messageKey = currentlyInOverride
-          ? (altered ? "violation.block.emulatedAltered" : "violation.block.emulated")
-          : (altered ? "violation.block.altered" : "violation.block");
+        Material type = blockStateAccess.typeAt(position);
+        String messageKey = hasPrediction ? "violation.block.emulated" : "violation.block";
         collision.withTranslatedMessage(messageKey, shortenTypeName(type));
       }
       boolean multipleBoxes = intersections.size() > 1;
@@ -606,9 +596,6 @@ public final class MovementValidation {
         if (clientChunkLoaded) {
           violationLevelData.physicsVL = MathHelper.minmax(0, violationLevelData.physicsVL + internalViolationIncrease(), 200);
           violationLevelData.physicsInvalidMovementsInRow += (distance < 0.01 ? 0.25 : (distance < 0.05 ? 0.5 : 1));
-          if (violationLevelData.physicsVL > 20 && !IntaveControl.IGNORE_CACHE_REFRESH_ON_SIMULATION_FAULT) {
-            blockStateAccess.invalidateAll();
-          }
         }
       } else {
         if (violationLevelData.physicsInvalidMovementsInRow >= 0) {
@@ -830,7 +817,7 @@ public final class MovementValidation {
       BoundingBox box = BoundingBox.fromPosition(user, user.meta().movement(), previousPosition).grow(1.2);
       List<Position> positions = Collision.collectCollidingPositions(user, box, 16, Collectors.toList());
       if (!positions.isEmpty()) {
-        Synchronizer.synchronize(user, new NearbyBlockRefresh(user.player(), positions));
+        Synchronizer.synchronize(user, new NearbyBlockRefresh(user, positions));
       }
     }
 

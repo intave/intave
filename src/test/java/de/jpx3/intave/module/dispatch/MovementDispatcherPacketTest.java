@@ -11,9 +11,7 @@
 
 package de.jpx3.intave.module.dispatch;
 
-import de.jpx3.intave.block.cache.BlockCaches;
-import de.jpx3.intave.block.variant.BlockVariant;
-import de.jpx3.intave.block.variant.BlockVariantRegister;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.environment.RiptideSpin;
 import de.jpx3.intave.check.movement.evaluation.DefaultSimulationEvaluator;
@@ -58,16 +56,13 @@ import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import io.netty.buffer.ByteBuf;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Proxy;
 import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
@@ -373,30 +368,19 @@ final class MovementDispatcherPacketTest {
   @Test
   @SuppressWarnings("unchecked")
   void sleepAndWakeBeforeTheFirstAcknowledgementApplyInOrder() throws Exception {
-    var field = BlockVariantRegister.class.getDeclaredField("blockVariants");
-    field.setAccessible(true);
-    var variants = (Map<Material, Map<Integer, BlockVariant>>) field.get(null);
-    var missingBed = (BlockVariant) Proxy.newProxyInstance(BlockVariant.class.getClassLoader(),
-      new Class<?>[]{BlockVariant.class}, (proxy, method, args) -> null);
-    var previous = variants.put(Material.AIR, Map.of(0, missingBed));
-    try {
-      User user = client(47);
-      var bed = new BlockPosition(-3, 64, 5);
-      var entered = send(user, BED, b -> {
-        VARINT.encode(b, SELF);
-        BlockPosition.LEGACY_STREAM_CODEC.encode(b, bed);
-      });
-      var left = send(user, ANIMATION, b -> b.writeByte(SELF).writeByte(2));
-      var movement = user.meta().movement();
-      assertNull(movement.sleepingBedPosition);
-      acknowledge(user, entered.get(1));
-      assertEquals(bed, movement.sleepingBedPosition);
-      acknowledge(user, left.get(1));
-      assertNull(movement.sleepingBedPosition);
-    } finally {
-      if (previous == null) variants.remove(Material.AIR);
-      else variants.put(Material.AIR, previous);
-    }
+    User user = client(47);
+    var bed = new BlockPosition(-3, 64, 5);
+    var entered = send(user, BED, b -> {
+      VARINT.encode(b, SELF);
+      BlockPosition.LEGACY_STREAM_CODEC.encode(b, bed);
+    });
+    var left = send(user, ANIMATION, b -> b.writeByte(SELF).writeByte(2));
+    var movement = user.meta().movement();
+    assertNull(movement.sleepingBedPosition);
+    acknowledge(user, entered.get(1));
+    assertEquals(bed, movement.sleepingBedPosition);
+    acknowledge(user, left.get(1));
+    assertNull(movement.sleepingBedPosition);
   }
 
   @Test
@@ -672,10 +656,10 @@ final class MovementDispatcherPacketTest {
       case "getLocation" -> new Location(world, 0, 64, 0);
       default -> null;
     });
-    var cache = BlockCaches.emptyCache();
+    var cache = BlockView.EMPTY;
     return UserFactory.createTestUserFor(player, (user, method) -> switch (method) {
       case "protocolVersion" -> protocol;
-      case "blockCache" -> cache;
+      case "blocks" -> cache;
       default -> null;
     });
   }

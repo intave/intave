@@ -122,7 +122,7 @@ class TeleportRetryOrderingTest {
     controller.teleport(user, change(10, 0.5), EnumSet.of(Relative.Y, Relative.DELTA_Y));
     controller.onResendTimeout(user);
     Teleport previous = sent.get(1);
-    assertEquals(Teleport.LegacyMotionPacket.ENTITY_VELOCITY, previous.legacyMotionPacket());
+    assertEquals(LegacyMotionPacket.ENTITY_VELOCITY, previous.legacyMotionPacket());
     assertFalse(previous.id().isPresent());
     controller.onResendTimeout(user);
     Teleport retry = sent.get(2);

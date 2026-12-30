@@ -18,6 +18,8 @@ import ac.intave.samples.event.EntitySpawnEvent;
 import ac.intave.samples.event.Event;
 import ac.intave.samples.event.InventoryActionEvent.Action;
 import ac.intave.samples.share.*;
+import de.jpx3.intave.block.shape.BlockShape;
+import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.item.HashedItemStack;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.tracker.entity.Entity;
@@ -203,17 +205,17 @@ public final class SampleTypes {
     return items;
   }
 
-  public static Block block(BlockCacheEntry state, int blockX, int blockY, int blockZ) {
+  public static Block block(BlockState state, BlockShape collision, int blockX, int blockY, int blockZ) {
     ArrayList<ac.intave.samples.share.BoundingBox> boxes = new ArrayList<>();
-    for (BoundingBox box : state.collisionShape()
-      .normalized(blockX, blockY, blockZ)
+    for (BoundingBox box : collision
+      .toLocalSpace(blockX, blockY, blockZ)
       .elementaryBoxes()) {
       boxes.add(new ac.intave.samples.share.BoundingBox(
         box.minX, box.minY, box.minZ,
         box.maxX, box.maxY, box.maxZ
       ));
     }
-    return new Block(state.type().name(), stringProperties(state.properties()), boxes);
+    return new Block(state.material().name(), stringProperties(state.namedProperties()), boxes);
   }
 
   private static Map<String, String> stringProperties(

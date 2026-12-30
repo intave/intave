@@ -16,10 +16,12 @@ import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.shape.ShapeCacheBehavior;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
@@ -38,6 +40,7 @@ import static de.jpx3.intave.block.state.property.BlockStateProperties.WATERLOGG
  */
 public abstract class Block {
 	private final Material material;
+	private final int definitionProtocol;
 	private final BlockProperties properties;
 	private final List<BlockState> states;
 	private final BlockState defaultState;
@@ -61,6 +64,7 @@ public abstract class Block {
 
 	Block(Material material, BlockProperties properties, StateDefinition builder) {
 		this.material = Objects.requireNonNull(material, "material");
+		this.definitionProtocol = builder.protocolVersion();
 		this.properties = Objects.requireNonNull(properties, "properties");
 
 		createBlockStateDefinition(builder);
@@ -98,6 +102,11 @@ public abstract class Block {
 		return defaultBlockState();
 	}
 
+	/** One registry that defines these states. Several client versions may share the same block. */
+	public final int definitionProtocol() {
+		return definitionProtocol;
+	}
+
 	public final Material material() {
 		return material;
 	}
@@ -119,8 +128,46 @@ public abstract class Block {
 		return other != null && material == other.material;
 	}
 
+	/** A null face means this is the adjacent space, not the block the player clicked. */
+	public boolean canReplace(BlockState state, Block placed, @Nullable Direction face, float hitY) {
+		return placed != this && state.material().isReplaceable();
+	}
+
+	public @Nullable BlockState stateForPlacement(BlockPlaceContext context) {
+		BlockState state = defaultBlockState();
+		if (state.property(WATERLOGGED) != null) {
+			Fluid fluid = context.present.fluid();
+			state = state.withProperty(WATERLOGGED, fluid.isOfWater() && fluid.isSource());
+		}
+		return state;
+	}
+
+	public final boolean isFenceWallOrGate() {
+		return this instanceof FenceBlock || this instanceof WallBlock || this instanceof FenceGateBlock;
+	}
+
+	public boolean climbable(User user, BlockState state, World world, BlockPosition position) {
+		return properties(user.protocolVersion()).climbable();
+	}
+
+	public boolean interact(User user, BlockState state, BlockPosition position, int sequence) {
+		return false;
+	}
+
+	public @Nullable BlockState drainedState(BlockState state) {
+		return Boolean.TRUE.equals(state.property(WATERLOGGED)) ? state.withProperty(WATERLOGGED, false) : null;
+	}
+
+	public boolean canWaterlog(BlockState state) {
+		return Boolean.FALSE.equals(state.property(WATERLOGGED));
+	}
+
 	public Fluid fluidStateOf(BlockState state) {
 		return Boolean.TRUE.equals(state.property(WATERLOGGED)) ? Fluids.WATER_SOURCE : Fluid.dry();
+	}
+
+	public ShapeCacheBehavior shapeCacheBehavior(int protocolVersion) {
+		return ShapeCacheBehavior.STATE;
 	}
 
 	public RawVector3d getOffset(User user, BlockPosition position) {

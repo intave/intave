@@ -208,7 +208,7 @@ public final class Motion {
 		return motionX * motionX + motionY * motionY + motionZ * motionZ;
 	}
 
-	public double partialMotionIn(Direction.Axis axis) {
+	public double partialMotionIn(Axis axis) {
 		switch (axis) {
 			case X_AXIS:
 				return motionX;

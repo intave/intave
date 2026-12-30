@@ -14,8 +14,8 @@ package de.jpx3.intave.player.collider.complex;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.BoundingBox;
-import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.user.User;
 
@@ -47,14 +47,14 @@ final class v7Collider implements Collider {
     Motion actualMotion = inWeb ? Motion.newEmpty() : offsetMotion.copy();
 
     BlockShape var37 = Collision.shape(user, environment, entityBoundingBox.expand(offsetMotionX, offsetMotionY, offsetMotionZ));
-    offsetMotionY = var37.allowedOffset(Direction.Axis.Y_AXIS, entityBoundingBox, offsetMotionY);
+    offsetMotionY = var37.allowedOffset(Axis.Y_AXIS, entityBoundingBox, offsetMotionY);
     entityBoundingBox = entityBoundingBox.offset(0, offsetMotionY, 0);
 
     boolean var36 = environment.onGround() || var15 != offsetMotionY && var15 < 0.0D;
-    offsetMotionX = var37.allowedOffset(Direction.Axis.X_AXIS, entityBoundingBox, offsetMotionX);
+    offsetMotionX = var37.allowedOffset(Axis.X_AXIS, entityBoundingBox, offsetMotionX);
     entityBoundingBox.offset(offsetMotionX, 0, 0);
 
-    offsetMotionZ = var37.allowedOffset(Direction.Axis.Z_AXIS, entityBoundingBox, offsetMotionZ);
+    offsetMotionZ = var37.allowedOffset(Axis.Z_AXIS, entityBoundingBox, offsetMotionZ);
     entityBoundingBox.offset(0.0D, 0.0D, offsetMotionZ);
 
     double var25;
@@ -75,13 +75,13 @@ final class v7Collider implements Collider {
       entityBoundingBox = var19;
 
       var37 = Collision.shape(user, environment, entityBoundingBox.expand(var13, offsetMotionY, var17));
-      offsetMotionY = var37.allowedOffset(Direction.Axis.Y_AXIS, entityBoundingBox, offsetMotionY);
+      offsetMotionY = var37.allowedOffset(Axis.Y_AXIS, entityBoundingBox, offsetMotionY);
       entityBoundingBox.offset(0, offsetMotionY, 0);
 
-      offsetMotionX = var37.allowedOffset(Direction.Axis.X_AXIS, entityBoundingBox, offsetMotionX);
+      offsetMotionX = var37.allowedOffset(Axis.X_AXIS, entityBoundingBox, offsetMotionX);
       entityBoundingBox.offset(offsetMotionX, 0, 0);
 
-      offsetMotionZ = var37.allowedOffset(Direction.Axis.Z_AXIS, entityBoundingBox, offsetMotionZ);
+      offsetMotionZ = var37.allowedOffset(Axis.Z_AXIS, entityBoundingBox, offsetMotionZ);
       entityBoundingBox.offset(0, 0, offsetMotionZ);
 
       // where is the sneak limiter?

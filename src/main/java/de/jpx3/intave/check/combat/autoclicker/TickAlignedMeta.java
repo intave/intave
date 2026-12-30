@@ -19,7 +19,7 @@ import java.util.List;
 
 public class TickAlignedMeta extends CheckCustomMetadata {
   final int historyLength = 40;
-  final List<TickAlignedHistoryBlueprint.TickAction> tickActions = new LinkedList<>();
+  final List<TickAction> tickActions = new LinkedList<>();
   final List<Integer> tickIntensity = new LinkedList<>();
   final List<Boolean> inBlockBreak = new LinkedList<>();
   boolean breakingBlock;
@@ -31,7 +31,7 @@ public class TickAlignedMeta extends CheckCustomMetadata {
 
   {
     for (int i = 0; i < historyLength; i++) {
-      tickActions.add(TickAlignedHistoryBlueprint.TickAction.NOTHING);
+      tickActions.add(TickAction.NOTHING);
       tickIntensity.add(0);
       inBlockBreak.add(false);
 //      streakLength.add(0);

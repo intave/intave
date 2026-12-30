@@ -11,20 +11,20 @@
 
 package de.jpx3.intave.check.combat.autoclicker;
 
+import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.combat.Autoclicker;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.immutable.HeldItemSlotInPacket;
-import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import org.bukkit.Material;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -44,7 +44,9 @@ public final class Bursts extends TickAlignedHistoryBlueprint<Bursts.BurstMeta> 
   @OnReceive(stage = BEFORE)
   public void receiveDig(User user, BlockDigPacket packet) {
     // From 26.3 the only ArmSwing is PUNCH. Older swings also represent item use.
-    if (user.protocolVersion() < VER_26_3) return;
+    if (user.protocolVersion() < VER_26_3) {
+      return;
+    }
     BurstMeta meta = metaOf(user);
     // continueDestroyBlock can change the face of a resumed dig without another START.
     meta.changedFace = packet.action() == CHANGE_DESTROY_DIRECTION && meta.abortedType != null
@@ -61,9 +63,9 @@ public final class Bursts extends TickAlignedHistoryBlueprint<Bursts.BurstMeta> 
     }
     if (packet.action() == ABORT_DESTROY_BLOCK && meta.breakingBlock && user.meta().attack().inBreakProcess
       && meta.target != null && meta.target.equals(packet.blockPosition())) {
-      BlockCacheEntry block = cachedBlock(user, meta.target);
-      if (block != null && !block.outlineShape().isEmpty()) {
-        meta.abortedType = block.type();
+      BlockState block = user.blocks().knownStateAt(meta.target);
+      if (block != null && !user.blocks().outlineShapeAt(block, meta.target).isEmpty()) {
+        meta.abortedType = block.material();
         meta.lastMiningTick = meta.tickCount;
         return;
       }
@@ -83,17 +85,21 @@ public final class Bursts extends TickAlignedHistoryBlueprint<Bursts.BurstMeta> 
 
   @Override
   protected boolean inBlockBreak(User user, BurstMeta meta, TickAction action, int intensity) {
-    if (meta.target == null || meta.abortedType == null) return meta.breakingBlock;
+    if (meta.target == null || meta.abortedType == null) {
+      return meta.breakingBlock;
+    }
     if (meta.tickCount - meta.lastMiningTick >= meta.historyLength) {
       meta.target = null;
       return meta.breakingBlock;
     }
-    if (action == TickAction.NOTHING) return false;
+    if (action == TickAction.NOTHING) {
+      return false;
+    }
 
     // Holding attack while looking away sends ABORT. Returning to the same block can
     // resume punches without another START. Rotation arrives after the dig in this tick.
-    BlockCacheEntry block = cachedBlock(user, meta.target);
-    if (block != null && block.type() == meta.abortedType && sameDigItem(user, meta)) {
+    BlockState block = user.blocks().knownStateAt(meta.target);
+    if (block != null && block.material() == meta.abortedType && sameDigItem(user, meta)) {
       boolean aiming = aimingAt(user, meta.target, block);
       if (action == TickAction.PLACE && !meta.changedFace && !aiming) {
         return false;
@@ -109,21 +115,17 @@ public final class Bursts extends TickAlignedHistoryBlueprint<Bursts.BurstMeta> 
     return meta.breakingBlock;
   }
 
-  private BlockCacheEntry cachedBlock(User user, BlockPosition target) {
-    return user.blockCache().peekStateAt(target.getX(), target.getY(), target.getZ());
-  }
-
   private boolean sameDigItem(User user, BurstMeta meta) {
     return meta.digItem == null ? user.meta().inventory().isKnownEmpty(MAIN_HAND)
       : user.meta().inventory().hasEquipped(MAIN_HAND, meta.digItem);
   }
 
-  private boolean aimingAt(User user, BlockPosition target, BlockCacheEntry block) {
+  private boolean aimingAt(User user, BlockPosition target, BlockState block) {
     MovementMetadata movement = user.meta().movement();
     Position eyes = movement.interactionPosition().add(0, movement.eyeHeight(), 0);
     RawVector3d look = movement.lookVector();
     Position end = eyes.add(look.scale(user.meta().abilities().blockInteractionRange()));
-    return block.outlineShape().clip(eyes, end, target, false) != null;
+    return user.blocks().outlineShapeAt(block, target).clip(eyes, end, target, false) != null;
   }
 
   @Override

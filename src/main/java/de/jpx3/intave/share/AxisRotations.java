@@ -1,3 +1,14 @@
+/*
+ * Copyright 2026 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.share;
 
 public final class AxisRotations {
@@ -12,9 +23,9 @@ public final class AxisRotations {
     return AxisRotation.NONE;
   }
 
-  private static final Direction.Axis[] BETTER_AXES = {Direction.Axis.X_AXIS, Direction.Axis.Y_AXIS, Direction.Axis.Z_AXIS};
+  private static final Axis[] BETTER_AXES = {Axis.X_AXIS, Axis.Y_AXIS, Axis.Z_AXIS};
 
-  public static Direction.Axis cycle(AxisRotation rotation, Direction.Axis axis) {
+  public static Axis cycle(AxisRotation rotation, Axis axis) {
     if (rotation == AxisRotation.NONE) {
       return axis;
     }

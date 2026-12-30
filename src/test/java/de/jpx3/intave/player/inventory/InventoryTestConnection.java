@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.player.inventory;
 
-import de.jpx3.intave.block.cache.BlockCaches;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.packet.PacketDirection;
 import de.jpx3.intave.packet.contract.Packet;
@@ -67,10 +67,10 @@ public final class InventoryTestConnection implements AutoCloseable {
       case "getLocation" -> new Location(world, 0, 64, 0);
       default -> null;
     });
-    var cache = BlockCaches.emptyCache();
+    var cache = BlockView.EMPTY;
     return UserFactory.createTestUserFor(player, (user, method) -> switch (method) {
       case "protocolVersion" -> protocol;
-      case "blockCache" -> cache;
+      case "blocks" -> cache;
       case "binding" -> binding;
       default -> null;
     });

@@ -16,8 +16,8 @@ import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.mutable.MutableMapChunkBulkPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.share.ChunkBulkData;
-import de.jpx3.intave.share.ChunkData;
-import de.jpx3.intave.share.ChunkSection;
+import de.jpx3.intave.share.ChunkColumnData;
+import de.jpx3.intave.share.ChunkSectionData;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
@@ -71,7 +71,7 @@ public final class MapChunkBulkWirePacket {
 		}
 
 		@Override
-		public ChunkData chunkData(int chunkIndex) {
+		public ChunkColumnData chunkData(int chunkIndex) {
 			return chunks.get(chunkIndex).data();
 		}
 
@@ -114,7 +114,7 @@ public final class MapChunkBulkWirePacket {
 		private static List<ChunkBulkData> checkedChunks(boolean skyLight, List<ChunkBulkData> chunks) {
 			List<ChunkBulkData> copy = new ArrayList<>(chunks);
 			for (ChunkBulkData chunk : copy) {
-				for (ChunkSection section : chunk.data().sections()) {
+				for (ChunkSectionData section : chunk.data().sections()) {
 					if (section.blockLight() == null || (section.skyLight() != null) != skyLight || section.biomes() != null) {
 						throw new IllegalArgumentException("Chunk sections do not match the legacy light format");
 					}
@@ -128,7 +128,7 @@ public final class MapChunkBulkWirePacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.of(
 			(output, packet) -> {
 				List<LegacyChunkColumn> headers = new ArrayList<>();
-				ByteBuf raw = Unpooled.buffer(256, ChunkData.MAX_BYTES * 8);
+				ByteBuf raw = Unpooled.buffer(256, ChunkColumnData.MAX_BYTES * 8);
 				try {
 					for (ChunkBulkData chunk : packet.chunks) {
 						LegacyChunkColumn column = new LegacyChunkColumn(chunk.x(), chunk.z(), chunk.sectionMask(), true, chunk.data());
@@ -157,7 +157,7 @@ public final class MapChunkBulkWirePacket {
 					LegacyChunkColumn column = new LegacyChunkColumn(input.readInt(), input.readInt(),
 						input.readUnsignedShort(), input.readUnsignedShort(), true);
 					size += column.length(sky);
-					if (size > ChunkData.MAX_BYTES * 8) throw new IllegalArgumentException("Bulk chunk data too large");
+					if (size > ChunkColumnData.MAX_BYTES * 8) throw new IllegalArgumentException("Bulk chunk data too large");
 					headers.add(column);
 				}
 				ByteBuf raw = LegacyChunkColumn.inflate(compressed, size);

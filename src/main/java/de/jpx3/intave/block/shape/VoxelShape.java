@@ -29,7 +29,7 @@ import java.util.function.Supplier;
 import java.util.stream.Collector;
 import java.util.stream.Collectors;
 
-import static de.jpx3.intave.share.Direction.Axis.*;
+import static de.jpx3.intave.share.Axis.*;
 
 public final class VoxelShape implements BlockShape {
 	private static final BitSet FILLED_BLOCK_BITSET = new BitSet(1);
@@ -62,7 +62,7 @@ public final class VoxelShape implements BlockShape {
 	private final int positionY;
 	private final int positionZ;
 
-	private final boolean normalized;
+	private final boolean localSpace;
 	private final boolean immutable;
 
 	private VoxelShape(
@@ -74,7 +74,7 @@ public final class VoxelShape implements BlockShape {
 		ySectorOffsets = new double[]{minY, maxY};
 		zSectorOffsets = new double[]{minZ, maxZ};
 		immutable = true;
-		normalized = true;
+		localSpace = true;
 		sectorBits = FILLED_BLOCK_BITSET;
 		positionX = positionY = positionZ = 0;
 		xFirstFilledSector = yFirstFilledSector = zFirstFilledSector = 0;
@@ -87,7 +87,7 @@ public final class VoxelShape implements BlockShape {
 		ySectorOffsets = EMPTY_SHAPE_OFFSETS;
 		zSectorOffsets = EMPTY_SHAPE_OFFSETS;
 		immutable = true;
-		normalized = true;
+		localSpace = true;
 		sectorBits = new BitSet();
 		positionX = positionY = positionZ = 0;
 		xFirstFilledSector = yFirstFilledSector = zFirstFilledSector = 0;
@@ -97,7 +97,7 @@ public final class VoxelShape implements BlockShape {
 	private VoxelShape(
 		VoxelShape copyFrom,
 		int positionX, int positionY, int positionZ,
-		boolean normalized
+		boolean localSpace
 	) {
 		this.xSectors = copyFrom.xSectors;
 		this.ySectors = copyFrom.ySectors;
@@ -110,7 +110,7 @@ public final class VoxelShape implements BlockShape {
 		this.positionY = positionY;
 		this.positionZ = positionZ;
 		this.immutable = true;
-		this.normalized = normalized;
+		this.localSpace = localSpace;
 		this.xFirstFilledSector = copyFrom.xFirstFilledSector;
 		this.yFirstFilledSector = copyFrom.yFirstFilledSector;
 		this.zFirstFilledSector = copyFrom.zFirstFilledSector;
@@ -123,7 +123,7 @@ public final class VoxelShape implements BlockShape {
 		BitSet sectorBits,
 		double[] xSectorOffsets, double[] ySectorOffsets, double[] zSectorOffsets,
 		int[] minBounds, int[] maxBounds,
-		boolean normalized
+		boolean localSpace
 	) {
 		this.sectorBits = sectorBits;
 		this.xSectorOffsets = xSectorOffsets;
@@ -138,7 +138,7 @@ public final class VoxelShape implements BlockShape {
 		this.xLastFilledSector = maxBounds[0];
 		this.yLastFilledSector = maxBounds[1];
 		this.zLastFilledSector = maxBounds[2];
-		this.normalized = normalized;
+		this.localSpace = localSpace;
 		this.positionX = this.positionY = this.positionZ = 0;
 		this.immutable = true;
 	}
@@ -227,7 +227,7 @@ public final class VoxelShape implements BlockShape {
 	}
 
 	@Override
-	public double allowedOffset(Direction.Axis axis, BoundingBox entity, double offset) {
+	public double allowedOffset(Axis axis, BoundingBox entity, double offset) {
 		AxisRotation differential = AxisRotations.inverse(AxisRotation.differential(axis, X_AXIS));
 		double output = allowedOffsetX(differential, entity, offset);
 		if (Math.abs(output) < EPSILON) {
@@ -236,7 +236,7 @@ public final class VoxelShape implements BlockShape {
 		return output;
 	}
 
-	private boolean isLooselyInBounds(Direction.Axis axis, double value) {
+	private boolean isLooselyInBounds(Axis axis, double value) {
 		return max(axis) + EPSILON >= value && min(axis) - EPSILON <= value;
 	}
 
@@ -247,9 +247,9 @@ public final class VoxelShape implements BlockShape {
 		if (Math.abs(offset) < EPSILON) {
 			return 0;
 		}
-		Direction.Axis projectionXAxis = rotation.cycle(X_AXIS);
-		Direction.Axis projectionYAxis = rotation.cycle(Y_AXIS);
-		Direction.Axis projectionZAxis = rotation.cycle(Z_AXIS);
+		Axis projectionXAxis = rotation.cycle(X_AXIS);
+		Axis projectionYAxis = rotation.cycle(Y_AXIS);
+		Axis projectionZAxis = rotation.cycle(Z_AXIS);
 		int startX = findIndex(projectionXAxis, entity.min(projectionXAxis) + EPSILON);
 		int endX = findIndex(projectionXAxis, entity.max(projectionXAxis) - EPSILON);
 		int startY = Math.max(0, findIndex(projectionYAxis, entity.min(projectionYAxis) + EPSILON));
@@ -289,7 +289,7 @@ public final class VoxelShape implements BlockShape {
 		return offset;
 	}
 
-	private int findIndex(Direction.Axis axis, double value) {
+	private int findIndex(Axis axis, double value) {
 		// Binary search for the last sector with a value less than the given value
 		int start = 0;
 		int diff = sectorsOf(axis) + 1;
@@ -307,12 +307,12 @@ public final class VoxelShape implements BlockShape {
 	}
 
 	@Override
-	public double min(Direction.Axis axis) {
+	public double min(Axis axis) {
 		return positionOf(axis, minSector(axis));
 	}
 
 	@Override
-	public double max(Direction.Axis axis) {
+	public double max(Axis axis) {
 		return positionOf(axis, maxSector(axis));
 	}
 
@@ -331,24 +331,24 @@ public final class VoxelShape implements BlockShape {
 	}
 
 	@Override
-	public VoxelShape contextualized(int xTranslation, int yTranslation, int zTranslation) {
+	public VoxelShape toWorldSpace(int xTranslation, int yTranslation, int zTranslation) {
 		return new VoxelShape(this, xTranslation, yTranslation, zTranslation, false);
 	}
 
 	@Override
-	public BlockShape normalized(int posX, int posY, int posZ) {
-		if (isOriginShape()) {
+	public BlockShape toLocalSpace(int posX, int posY, int posZ) {
+		if (isLocalSpace()) {
 			return this;
 		}
 		return new VoxelShape(this, 0, 0, 0, true);
 	}
 
-	public boolean isOriginShape() {
-		return this.normalized;
+	public boolean isLocalSpace() {
+		return this.localSpace;
 	}
 
 	@Override
-	public void appendUnsortedCoordsTo(Direction.Axis axis, DoubleSet appendTo) {
+	public void appendUnsortedCoordsTo(Axis axis, DoubleSet appendTo) {
 		switch (axis) {
 			case X_AXIS:
 				for (double xSectorOffset : this.xSectorOffsets) {
@@ -422,8 +422,8 @@ public final class VoxelShape implements BlockShape {
 		C container = supplier.get();
 		forAllBoxes((minX, minY, minZ, maxX, maxY, maxZ) -> {
 			BoundingBox boundingBox = BoundingBox.fromBounds(minX, minY, minZ, maxX, maxY, maxZ);
-			if (isOriginShape()) {
-				boundingBox.makeOriginBox();
+			if (isLocalSpace()) {
+				boundingBox.markAsLocalSpace();
 			}
 			collector.accumulator().accept(container, boundingBox);
 			return true;
@@ -511,7 +511,7 @@ public final class VoxelShape implements BlockShape {
 			positionZ > min(Z_AXIS) && positionZ < max(Z_AXIS);
 	}
 
-	private int maxSector(Direction.Axis axis) {
+	private int maxSector(Axis axis) {
 		switch (axis) {
 			case X_AXIS:
 				return this.xLastFilledSector;
@@ -523,7 +523,7 @@ public final class VoxelShape implements BlockShape {
 		return 0;
 	}
 
-	private int minSector(Direction.Axis axis) {
+	private int minSector(Axis axis) {
 		switch (axis) {
 			case X_AXIS:
 				return this.xFirstFilledSector;
@@ -535,7 +535,7 @@ public final class VoxelShape implements BlockShape {
 		return 0;
 	}
 
-	private double positionOf(Direction.Axis axis, int index) {
+	private double positionOf(Axis axis, int index) {
 		if (index < 0) {
 			return 0;
 		}
@@ -550,7 +550,7 @@ public final class VoxelShape implements BlockShape {
 		return 0;
 	}
 
-	private int sectorsOf(Direction.Axis axis) {
+	private int sectorsOf(Axis axis) {
 		switch (axis) {
 			case X_AXIS:
 				return this.xSectors;
@@ -562,7 +562,7 @@ public final class VoxelShape implements BlockShape {
 		return 0;
 	}
 
-	private double[] sectorOffsetsOf(Direction.Axis axis) {
+	private double[] sectorOffsetsOf(Axis axis) {
 		switch (axis) {
 			case X_AXIS:
 				return this.xSectorOffsets;
@@ -574,7 +574,7 @@ public final class VoxelShape implements BlockShape {
 		return new double[0];
 	}
 
-	private double[] absoluteSectorOffsetsOf(Direction.Axis axis) {
+	private double[] absoluteSectorOffsetsOf(Axis axis) {
 		double[] offsets = sectorOffsetsOf(axis);
 		int translation = translationOf(axis);
 		if (translation == 0) {
@@ -587,7 +587,7 @@ public final class VoxelShape implements BlockShape {
 		return absoluteOffsets;
 	}
 
-	private int translationOf(Direction.Axis axis) {
+	private int translationOf(Axis axis) {
 		switch (axis) {
 			case X_AXIS:
 				return this.positionX;
@@ -630,7 +630,7 @@ public final class VoxelShape implements BlockShape {
 		IndexMerger xMerger, IndexMerger yMerger, IndexMerger zMerger,
 		BinaryOperator<Boolean> mergeFunction
 	) {
-		if (firstShape.isOriginShape() != secondShape.isOriginShape() &&
+		if (firstShape.isLocalSpace() != secondShape.isLocalSpace() &&
 			!firstShape.isEmpty() && !secondShape.isEmpty()
 		) {
 			throw new IllegalArgumentException("Can't merge origin shape with non-origin shape.");
@@ -679,11 +679,11 @@ public final class VoxelShape implements BlockShape {
 			yMerger.mergedIndexes().toDoubleArray(),
 			zMerger.mergedIndexes().toDoubleArray(),
 			minBounds, maxBounds,
-			firstShape.isEmpty() ? secondShape.isOriginShape() : firstShape.isOriginShape()
+			firstShape.isEmpty() ? secondShape.isLocalSpace() : firstShape.isLocalSpace()
 		);
 	}
 
-	static IndexMerger indexMergerOf(Direction.Axis axis, VoxelShape firstShape, VoxelShape secondShape, boolean first, boolean second) {
+	static IndexMerger indexMergerOf(Axis axis, VoxelShape firstShape, VoxelShape secondShape, boolean first, boolean second) {
 		double[] firstOffsets = firstShape.absoluteSectorOffsetsOf(axis);
 		double[] secondOffsets = secondShape.absoluteSectorOffsetsOf(axis);
 		int firstLastIndex = firstOffsets.length - 1;
@@ -707,8 +707,8 @@ public final class VoxelShape implements BlockShape {
 		Boolean origin = null;
 		for (BoundingBox box : boxes) {
 			if (origin == null) {
-				origin = box.isOriginBox();
-			} else if (origin != box.isOriginBox()) {
+				origin = box.isLocalSpace();
+			} else if (origin != box.isLocalSpace()) {
 				throw new IllegalArgumentException("Cannot mix origin and non-origin boxes");
 			}
 			VoxelShape boxShape = fromBox(box);
@@ -722,14 +722,14 @@ public final class VoxelShape implements BlockShape {
 	}
 
 	static VoxelShape fromBox(BoundingBox shape) {
-		if (!shape.isOriginBox()) {
+		if (!shape.isLocalSpace()) {
 			int originXGuess = (int) Math.floor((shape.minX + shape.maxX) / 2f);
 			int originYGuess = (int) Math.floor((shape.minY + shape.maxY) / 2f);
 			int originZGuess = (int) Math.floor((shape.minZ + shape.maxZ) / 2f);
 			return new VoxelShape(
 				shape.minX - originXGuess, shape.minY - originYGuess, shape.minZ - originZGuess,
 				shape.maxX - originXGuess, shape.maxY - originYGuess, shape.maxZ - originZGuess
-			).contextualized(originXGuess, originYGuess, originZGuess);
+			).toWorldSpace(originXGuess, originYGuess, originZGuess);
 		}
 		return new VoxelShape(shape.minX, shape.minY, shape.minZ, shape.maxX, shape.maxY, shape.maxZ);
 	}

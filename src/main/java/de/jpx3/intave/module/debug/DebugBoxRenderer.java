@@ -15,10 +15,10 @@ import com.google.common.collect.MapMaker;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.block.Blocks;
-import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
@@ -57,11 +57,11 @@ import static de.jpx3.intave.packet.ListenerPriority.LATER;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.user.MessageChannel.*;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_9;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_19_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_9;
 
 public final class DebugBoxRenderer extends Module {
-  private static final DebugOverlay.Kind[] TICK_OVERLAYS = DebugOverlay.Kind.values();
+  private static final OverlayKind[] TICK_OVERLAYS = OverlayKind.values();
   private static final Material SELF = Material.LIME_CONCRETE;
   private static final Material ENTITY = Material.LIGHT_BLUE_CONCRETE;
   private static final Material COLLISION = Material.ORANGE_CONCRETE;
@@ -70,7 +70,7 @@ public final class DebugBoxRenderer extends Module {
     Material.REDSTONE_BLOCK, Material.IRON_BLOCK, Material.COAL_BLOCK
   };
   private static final int MAX_ENTITY_WIREFRAMES = 8;
-  private static final int BLOCK_CACHE_RADIUS = 16;
+  private static final int BLOCK_UPDATE_RADIUS = 16;
   // Weak identity keys keep reconnects separate and release sessions that disconnect with debug enabled.
   private final ConcurrentMap<User, ViewerDisplays> viewers = new MapMaker().weakKeys().makeMap();
   private volatile boolean enabled;
@@ -123,7 +123,7 @@ public final class DebugBoxRenderer extends Module {
     if (displays != null) {
       displays.tickDiagnostics(user);
     }
-    for (DebugOverlay.Kind kind : TICK_OVERLAYS) {
+    for (OverlayKind kind : TICK_OVERLAYS) {
       if (user.receives(kind.channel) && kind.active(user, displays)) {
         if (displays == null) displays = viewers.computeIfAbsent(user, unused -> new ViewerDisplays());
         if (!enabled) return;
@@ -216,20 +216,20 @@ public final class DebugBoxRenderer extends Module {
 
   public void subscribeFeedback(User user, MessageChannel channel) {
     if (channel != DEBUG_FEEDBACK && channel != DEBUG_PING) return;
-    DebugOverlay.Kind kind = channel == DEBUG_FEEDBACK ? DebugOverlay.Kind.FEEDBACK : DebugOverlay.Kind.PING;
+    OverlayKind kind = channel == DEBUG_FEEDBACK ? OverlayKind.FEEDBACK : OverlayKind.PING;
     user.binding().executeOnEventLoop(() -> {
       if (!enabled || !user.receives(kind.channel) || !user.binding().isActivePlayConnection()) return;
       viewers.computeIfAbsent(user, unused -> new ViewerDisplays()).subscribe(user, kind);
     });
   }
 
-  public void recordBlockCacheEvent(User user, BlockPosition pos, String event) {
+  public void recordBlockUpdate(User user, BlockPosition pos, String event) {
     if (!enabled || !user.receives(DEBUG_BLOCK_CACHE) || user.protocolVersion() < VER_1_19_4) return;
     user.binding().executeOnEventLoop(() -> {
       if (!enabled || !user.receives(DEBUG_BLOCK_CACHE) || !user.binding().isActivePlayConnection()) return;
       Position viewer = user.meta().movement().position();
-      if (viewer.distanceSquared(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= BLOCK_CACHE_RADIUS * BLOCK_CACHE_RADIUS) {
-        viewers.computeIfAbsent(user, unused -> new ViewerDisplays()).recordBlockCacheEvent(pos, event);
+      if (viewer.distanceSquared(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= BLOCK_UPDATE_RADIUS * BLOCK_UPDATE_RADIUS) {
+        viewers.computeIfAbsent(user, unused -> new ViewerDisplays()).recordBlockUpdate(pos, event);
       }
     });
   }
@@ -274,7 +274,9 @@ public final class DebugBoxRenderer extends Module {
 
   public void showFakeGhostBlock(User user) {
     user.binding().executeOnEventLoop(() -> {
-      if (!enabled || !user.binding().isActivePlayConnection()) return;
+      if (!enabled || !user.binding().isActivePlayConnection()) {
+        return;
+      }
       MovementMetadata movement = user.meta().movement();
       Position eyes = movement.position().add(0, movement.eyeHeight(), 0);
       MovingObjectPosition hit = Raytracing.targetedBlock(user, eyes);
@@ -284,11 +286,11 @@ public final class DebugBoxRenderer extends Module {
       }
 
       BlockPosition position = hit.getBlockPos();
-      String original = user.blockCache().typeAt(position).name();
+      Material original = user.blocks().typeAt(position);
       Material replacement;
       do {
         replacement = GHOST_BLOCKS[ThreadLocalRandom.current().nextInt(GHOST_BLOCKS.length)];
-      } while (replacement.name().equals(original));
+      } while (replacement == original);
 
       sendPreviewBlock(user, position, Blocks.forProtocol(user.protocolVersion()).defaultStateId(replacement));
     });
@@ -297,7 +299,7 @@ public final class DebugBoxRenderer extends Module {
   static void sendPreviewBlock(User user, BlockPosition position, int stateId) {
     MutableSingleBlockChangePacket packet = WirePackets.createPlayPacket(PacketType.Server.BLOCK_CHANGE, user.protocolVersion());
     packet.setBlockUpdate(new BlockUpdate(position, stateId));
-    // Keep viewer-only blocks out of Intave's block cache.
+    // A preview must leave the reconstructed world untouched.
     PacketSender.sendSilently(user, packet);
   }
 
@@ -314,14 +316,14 @@ public final class DebugBoxRenderer extends Module {
       user.sendTranslatedMessage("shield.version");
       return;
     }
-    toggleBot(user, StationaryBot.Kind.SHIELD);
+    toggleBot(user, BotKind.SHIELD);
   }
 
   public void toggleAttackBot(User user) {
-    toggleBot(user, StationaryBot.Kind.ATTACK);
+    toggleBot(user, BotKind.ATTACK);
   }
 
-  private void toggleBot(User user, StationaryBot.Kind kind) {
+  private void toggleBot(User user, BotKind kind) {
     user.binding().executeOnEventLoop(() -> {
       if (!enabled || !user.binding().isActivePlayConnection()) return;
       ViewerDisplays displays = viewers.computeIfAbsent(user, unused -> new ViewerDisplays());
@@ -345,7 +347,7 @@ public final class DebugBoxRenderer extends Module {
     if (displays.isTicking(DEBUG_INVENTORY)) {
       clear(user, DEBUG_INVENTORY);
     } else {
-      displays.tick(user, DebugOverlay.Kind.INVENTORY);
+      displays.tick(user, OverlayKind.INVENTORY);
     }
   }
 

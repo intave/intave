@@ -12,9 +12,8 @@
 package de.jpx3.intave.module.feedback;
 
 import com.viaversion.nbt.tag.StringTag;
-import de.jpx3.intave.block.cache.BlockCache;
-import de.jpx3.intave.block.shape.BlockShapes;
-import de.jpx3.intave.block.type.BlockTypeAccess;
+import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.command.stages.BaseStage;
 import de.jpx3.intave.entity.type.EntityTypeData;
@@ -47,7 +46,6 @@ import de.jpx3.intave.packet.wire.connection.ResourcePackStatusWirePacket;
 import de.jpx3.intave.packet.wire.cookie.CookieResponseWirePacket;
 import de.jpx3.intave.packet.wire.window.TransactionWirePacket;
 import de.jpx3.intave.registry.PacketTypeRegistries;
-import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.ClientCommand;
 import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.MinecraftKey;
@@ -163,10 +161,10 @@ class NativeFeedbackTest {
 				User fallback = UserFactory.createFallback();
 				Set<MessageChannel> channels = EnumSet.noneOf(MessageChannel.class);
 				List<String> messages = new ArrayList<>();
-				AtomicReference<BlockCacheEntry> occupiedBlock = new AtomicReference<>(BlockCacheEntry.empty());
+				AtomicReference<Material> occupiedBlock = new AtomicReference<>(Material.AIR);
 				AtomicReference<Binding> connection = new AtomicReference<>();
-				BlockCache cache = (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(), new Class<?>[]{BlockCache.class},
-					(proxy, method, args) -> method.getName().equals("peekStateAt") ? occupiedBlock.get() : method.invoke(fallback.blockCache(), args));
+				BlockView cache = (BlockView) Proxy.newProxyInstance(BlockView.class.getClassLoader(), new Class<?>[]{BlockView.class},
+					(proxy, method, args) -> method.getName().equals("typeAt") ? occupiedBlock.get() : method.invoke(fallback.blocks(), args));
 				User user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class}, (proxy, method, args) -> {
 					switch (method.getName()) {
 						case "player": return player;
@@ -176,7 +174,7 @@ class NativeFeedbackTest {
 						case "binding":
 							if (connection.get() == null) throw new IllegalStateException("No wire connection");
 							return connection.get();
-						case "blockCache": return cache;
+						case "blocks": return cache;
 						case "receives": return channels.contains(args[0]);
 						case "toggleReceive":
 							MessageChannel channel = (MessageChannel) args[0];
@@ -293,7 +291,7 @@ class NativeFeedbackTest {
 		}
 	}
 
-	private static void verifyInventoryPackets(User user, PacketPerfectSubscriptionLinker linker, AtomicReference<BlockCacheEntry> occupiedBlock) {
+	private static void verifyInventoryPackets(User user, PacketPerfectSubscriptionLinker linker, AtomicReference<Material> occupiedBlock) {
 		InventoryTracker tracker = new InventoryTracker();
 		linker.linkSubscriptionsIn(tracker);
 		try {
@@ -361,7 +359,7 @@ class NativeFeedbackTest {
 		}
 	}
 
-	private static void verifyClientCommands(User user, AtomicReference<BlockCacheEntry> occupiedBlock) {
+	private static void verifyClientCommands(User user, AtomicReference<Material> occupiedBlock) {
 		int protocol = user.protocolVersion();
 		MutableClientCommandPacket packet = WirePackets.createPlayPacket(PacketType.Client.CLIENT_COMMAND, protocol);
 		InventoryMetadata inventory = user.meta().inventory();
@@ -374,7 +372,7 @@ class NativeFeedbackTest {
 		}
 		if (protocol < 335) {
 			packet.setCommand(ClientCommand.OPEN_INVENTORY);
-			occupiedBlock.set(new BlockCacheEntry(BlockShapes.emptyShape(), BlockShapes.emptyShape(), BlockTypeAccess.NETHER_PORTAL, 0));
+			occupiedBlock.set(Material.NETHER_PORTAL);
 			PacketEventBus.dispatch(new PacketReceiveEvent(user, packet));
 			assertFalse(inventory.inventoryOpen(), "Opening inside a nether portal is ignored");
 			if (protocol == 47) {
@@ -390,7 +388,7 @@ class NativeFeedbackTest {
 					user.meta().movement().restoreRecordedVehicle(null);
 				}
 			}
-			occupiedBlock.set(BlockCacheEntry.empty());
+			occupiedBlock.set(Material.AIR);
 			for (boolean cancelled : new boolean[]{false, true}) {
 				inventory.updateInventoryOpenState(false);
 				PacketReceiveEvent event = new PacketReceiveEvent(user, packet, cancelled);
@@ -402,7 +400,7 @@ class NativeFeedbackTest {
 		assertEquals(0, user.meta().connection().feedbackQueue().size());
 	}
 
-	private static void verifyInventoryOpenPackets(User user, AtomicReference<BlockCacheEntry> occupiedBlock) {
+	private static void verifyInventoryOpenPackets(User user, AtomicReference<Material> occupiedBlock) {
 		int protocol = user.protocolVersion();
 		OpenScreenPacket ordinary = WirePackets.createPlayPacket(PacketType.Server.OPEN_WINDOW, protocol);
 		OpenScreenPacket beacon = roundTrip(PacketDirection.CLIENTBOUND, PacketType.Server.OPEN_WINDOW, protocol, output -> {
@@ -441,11 +439,11 @@ class NativeFeedbackTest {
 		assertFalse(inventory.forceInventoryOnClickOpen);
 		assertTrue(inventory.inventoryOpen());
 
-		BlockCacheEntry portal = new BlockCacheEntry(BlockShapes.emptyShape(), BlockShapes.emptyShape(), BlockTypeAccess.NETHER_PORTAL, 0);
+		Material portal = Material.NETHER_PORTAL;
 		for (boolean inPortalAtAck : new boolean[]{true, false}) {
 			inventory.updateInventoryOpenState(false);
 			inventory.forceInventoryOnClickOpen = false;
-			occupiedBlock.set(inPortalAtAck ? BlockCacheEntry.empty() : portal);
+			occupiedBlock.set(inPortalAtAck ? Material.AIR : portal);
 			List<Packet> sent = dispatchFeedbackGroup(new PacketSendEvent(user, ordinary));
 			assertEquals(2, sent.size());
 			assertSame(ordinary, sent.get(0));
@@ -453,7 +451,7 @@ class NativeFeedbackTest {
 			assertEquals(1, user.meta().connection().feedbackQueue().size());
 			assertTrue(inventory.forceInventoryOnClickOpen);
 			assertFalse(inventory.inventoryOpen());
-			occupiedBlock.set(inPortalAtAck ? portal : BlockCacheEntry.empty());
+			occupiedBlock.set(inPortalAtAck ? portal : Material.AIR);
 			PacketReceiveEvent ack = acknowledgement(user, sent.get(1));
 			PacketEventBus.dispatch(ack);
 			assertTrue(ack.isCancelled());

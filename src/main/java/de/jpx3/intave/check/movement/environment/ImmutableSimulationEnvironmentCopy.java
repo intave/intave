@@ -15,8 +15,9 @@ import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.tick.piston.PistonSlimeMovement;
 import de.jpx3.intave.block.tick.piston.PistonTick;
+import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
-import de.jpx3.intave.check.movement.simulator.BoatSimulator.Status;
+import de.jpx3.intave.check.movement.simulator.BoatStatus;
 import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.update.TickAmbiguousUpdate;
@@ -29,7 +30,6 @@ import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.border.WorldBorder;
-import org.bukkit.Material;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
@@ -101,7 +101,7 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 	private final BoundingBox pistonCollisionArea;
 	private final boolean physicsUnpredictableVelocityExpected;
 	private final boolean enforceBoatStep;
-	private final Status boatStatus, previousBoatStatus;
+	private final BoatStatus boatStatus, previousBoatStatus;
 	private final float boatGlide;
 	private final double boatWaterLevel;
 	private final int physicsPacketRelinkFlyVL;
@@ -1071,22 +1071,22 @@ final class ImmutableSimulationEnvironmentCopy implements SimulationEnvironment 
 	}
 
 	@Override
-	public Status boatStatus() {
+	public BoatStatus boatStatus() {
 		return boatStatus;
 	}
 
 	@Override
-	public void setBoatStatus(Status boatStatus) {
+	public void setBoatStatus(BoatStatus boatStatus) {
 		throw immutableCopyException();
 	}
 
 	@Override
-	public Status previousBoatStatus() {
+	public BoatStatus previousBoatStatus() {
 		return previousBoatStatus;
 	}
 
 	@Override
-	public void setPreviousBoatStatus(Status previousBoatStatus) {
+	public void setPreviousBoatStatus(BoatStatus previousBoatStatus) {
 		throw immutableCopyException();
 	}
 

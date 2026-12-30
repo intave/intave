@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.movement.recording;
 
+import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.check.movement.branch.MovementSearchBranch;
 import de.jpx3.intave.check.movement.branch.MovementSearchBranchers;
 import de.jpx3.intave.check.movement.branch.MovementSearchInput;
@@ -22,7 +23,6 @@ import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.module.test.record.MovementRecording;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.search.SearchBrancher;
-import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
@@ -382,12 +382,11 @@ final class PtrBranchingVisualizationTest {
 		for (int x = originX - BLOCK_RADIUS; x <= originX + BLOCK_RADIUS; x++) {
 			for (int y = originY - 2; y <= originY + 3; y++) {
 				for (int z = originZ - BLOCK_RADIUS; z <= originZ + BLOCK_RADIUS; z++) {
-					BlockCacheEntry state = user.blockCache().stateAt(x, y, z);
-					String material = state.type().name();
-					if (material.endsWith("AIR")) {
+					BlockState state = user.blocks().stateAt(x, y, z);
+					if (state.isAir()) {
 						continue;
 					}
-					List<BoundingBox> boxes = state.collisionShape().elementaryBoxes();
+					List<BoundingBox> boxes = user.blocks().collisionShapeAt(environment, state, x, y, z).elementaryBoxes();
 					if (boxes.isEmpty()) {
 						blocks.add(blockTrace(state, false, new BoundingBox(x, y, z, x + 1, y + 1, z + 1), origin));
 						continue;
@@ -402,15 +401,15 @@ final class PtrBranchingVisualizationTest {
 		return new EnvironmentTrace(formatPosition(origin), origin.getX(), origin.getY(), origin.getZ(), environment.rotation().yaw(), environment.rotation().pitch(), environment.pose().name(), environment.onGround(), environment.shouldHaveFallFlyingPose(), environment.shouldHaveFallFlyingPose() || user.meta().inventory().hasUsableGlider(), playerBox.maxX - playerBox.minX, playerBox.maxY - playerBox.minY, blocks);
 	}
 
-	private static BlockTrace blockTrace(BlockCacheEntry state, boolean collidable, BoundingBox box, Position origin) {
-		return new BlockTrace(state.type().name(), collidable, (box.minX + box.maxX) * 0.5 - origin.getX(), (box.minY + box.maxY) * 0.5 - origin.getY(), (box.minZ + box.maxZ) * 0.5 - origin.getZ(), box.maxX - box.minX, box.maxY - box.minY, box.maxZ - box.minZ, formatProperties(state));
+	private static BlockTrace blockTrace(BlockState state, boolean collidable, BoundingBox box, Position origin) {
+		return new BlockTrace(state.material().name(), collidable, (box.minX + box.maxX) * 0.5 - origin.getX(), (box.minY + box.maxY) * 0.5 - origin.getY(), (box.minZ + box.maxZ) * 0.5 - origin.getZ(), box.maxX - box.minX, box.maxY - box.minY, box.maxZ - box.minZ, formatProperties(state));
 	}
 
-	private static String formatProperties(BlockCacheEntry state) {
+	private static String formatProperties(BlockState state) {
 		if (state.properties().isEmpty()) {
-			return "variant=" + state.variantIndex();
+			return "state=" + state.indexInBlock();
 		}
-		return state.properties().entrySet().stream().map(entry -> entry.getKey() + "=" + entry.getValue()).collect(java.util.stream.Collectors.joining(","));
+		return state.namedProperties().entrySet().stream().map(entry -> entry.getKey() + "=" + entry.getValue()).collect(java.util.stream.Collectors.joining(","));
 	}
 
 	private static String formatPosition(Position position) {

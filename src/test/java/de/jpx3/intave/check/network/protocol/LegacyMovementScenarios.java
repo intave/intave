@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.check.network.protocol;
 
-import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.interaction.InteractionTestSupport;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
@@ -38,6 +38,7 @@ import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.world.PacketTerrain;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.function.ThrowingConsumer;
 
@@ -59,7 +60,7 @@ final class LegacyMovementScenarios extends LegacyPacketScenarios {
   }
 
   @Override
-  BlockCache worldBlocks() {
+  BlockView worldBlocks() {
     return STONE_FLOOR;
   }
 
@@ -216,7 +217,7 @@ final class LegacyMovementScenarios extends LegacyPacketScenarios {
   void simulatedGroundFlags() throws ReflectiveOperationException {
     var movement = client.meta().movement();
     var floor = movement.position();
-    client.meta().connection().pendingClientChunkLoad(0, 0).run();
+    PacketTerrain.pendingChunk(client, 0, 0).run();
     try (var dispatcher = new MovementDispatcherTestSupport()) {
       MinecraftVersion.setCurrent(VER1_13_0);
       dispatcher.link(new InteractionTestSupport().interaction);
@@ -234,7 +235,7 @@ final class LegacyMovementScenarios extends LegacyPacketScenarios {
   private void startFall(MovementDispatcherTestSupport dispatcher) throws ReflectiveOperationException {
     MinecraftVersion.setCurrent(VER1_13_0);
     dispatcher.link(new InteractionTestSupport().interaction);
-    client.meta().connection().pendingClientChunkLoad(0, 0).run();
+    PacketTerrain.pendingChunk(client, 0, 0).run();
     var movement = client.meta().movement();
     movement.setPosition(0.5, 96, 0.5);
     movement.setLastPosition(movement.position());

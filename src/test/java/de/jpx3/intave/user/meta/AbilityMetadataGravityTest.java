@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.user.meta;
 
-import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
 import de.jpx3.intave.player.attribute.Attribute;
 import de.jpx3.intave.player.attribute.AttributeModifier;
 import de.jpx3.intave.player.attribute.AttributeType;
@@ -31,7 +31,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.UUID;
 
-import static de.jpx3.intave.player.attribute.AttributeModifier.Operation.ADD_NUMBER;
+import static de.jpx3.intave.player.attribute.AttributeOperation.ADD_NUMBER;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class AbilityMetadataGravityTest {
@@ -145,7 +145,7 @@ final class AbilityMetadataGravityTest {
     });
     MockFullBlockStaticPlane blocks = new MockFullBlockStaticPlane();
     return UserFactory.createTestUserFor(player, (ignored, key) -> switch (key) {
-      case "blockCache" -> blocks;
+      case "blocks" -> blocks;
       case "protocolVersion" -> protocolVersion;
       default -> null;
     });

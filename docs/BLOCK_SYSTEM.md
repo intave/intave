@@ -1,91 +1,79 @@
-# Intave Block System
+# Intave block system
 
-## Overview
+## Reading a player's world
 
-High level overview of the block system in Intave, leaving out some details but giving a good idea of how the system works.
-<br>
-<br>
-<br>
+`user.world()` contains the columns, block changes and predictions visible to that player.
+`user.blocks()` reads those states and resolves shapes for the player's protocol.
+A chunk can still be awaiting acknowledgement even when it exists on the server.
 
-<img src="assets/blocksystem-transparent.png" alt="Missing! :(">
-
-## Types
-Intave uses the Bukkit Material Enum for types.
-
-### Translation
-
-Intave supports type translations, so you can translate blocktypes.
-This system is not used in practice :(
-
-## Variants and Variant Indexes
-On 1.13+ servers, variant index `0` is the block's native default state.
-Every other state gets a unique random positive index within its material.
-Older servers use legacy metadata values. Recordings retain the indices captured at recording time.
-Placement rules can override default properties such as facing and waterlogging.
-```java
-Material type = ...;
-int variantIndex = ...;
-
-// index to MC IBlockData
-Object iBlockData = BlockVariantRegister.rawVariantOf(type, variantIndex);
-  
-// MC IBlockData to index
-int variantIndex = BlockVariantRegister.variantIndexOf(type, iBlockData);
-
-// Additionally:
-
-// index to Intave-shaded BlockVariant
-BlockVariant variant = BlockVariantRegister.variantOf(type, variantIndex);
-
-
-```
-
-
-## Shapes
-A blockshape can be
-- a cuboid ```CubeShape```
-- a ```BoundingBox```, or
-- a collection of other blockshapes (```ArrayBlockShape```, ```MergeBlockShape```)
-
-### Origin Shapes
-If a shape is an origin shape, it means that it is positioned at x=0 y=0 z=0.
-```java
-BoundingBox.isOriginShape() // to check if a bounding box is an origin box.
-BlockShape.contextualized() // to move the shape to a given poisition.
-BlockShape.normalized()     // to move the shape to the origin.
-```
-
-### Different use-cases
-1. Collision Shape interfere with the player's movement
-2. Outline Shape for raytracing
-3. Visual Shape for rendering [Not in Intave] (Called "Shape" in the Minecraft source)
-
-### How Patches work
-- Called everytime a shape is requested (make the performance not very bad please)
-- In the pipeline, patches come after the shape caches, so they are not cached
+Use `knownStateAt` when the distinction between missing terrain and known air matters.
+`stateAt` falls back to the default air state for missing terrain.
 
 ```java
-  @Override             // v---- Only patches outline shape
-  protected BlockShape outlinePatch(World world, Player player, int posX, int posY, int posZ, Material type, int variantIndex, BlockShape shape) {
-    if (shape.isEmpty()) {                                                                           // ^---------^---------- Always latency synchronous 
-      return shape; // <--- No fix when no fix is needed
-    }
-    BlockVariant variant = BlockVariantRegister.variantOf(type, variantIndex); // <--- Use BlockVariantRegister to access block properties
-    boolean hanging = variant.propertyOf("hanging");
-    int age = hanging ? variant.propertyOf("age") : 4;
-    long randomCoordinate = coordinateRandom(posX, 0, posZ);
-    int xOffsetKey = (int) (randomCoordinate & 15L);
-    int zOffsetKey = (int) (randomCoordinate >> 8 & 15L);
-    BlockShape box = CACHE[age][xOffsetKey][zOffsetKey]; // <--- Local caches speed up the process
-    if (box == null) {
-      double allowedOffset = 0.25D;
-      double offsetX = MathHelper.minmax(-allowedOffset,((double) ((float) xOffsetKey / 15.0F) - 0.5D) * 0.5D, allowedOffset);
-      double offsetZ = MathHelper.minmax(-allowedOffset,((double) ((float) zOffsetKey / 15.0F) - 0.5D) * 0.5D, allowedOffset);
-      double offsetY = 0.0;
-      box = CACHE[age][xOffsetKey][zOffsetKey] = SHAPE_PER_AGE[age].originOffset(offsetX, offsetY, offsetZ);
-    }                                                               // ^---- Patches should ideally return an origin shape
-    return box;
-  }
+BlockView blocks = user.blocks();
+BlockState state = blocks.knownStateAt(position);
+if (state == null) {
+  return;
+}
+Material type = state.material();
+BlockShape outline = blocks.outlineShapeAt(state, position);
+BlockShape collision = blocks.playerCollisionShapeAt(state, position);
 ```
-Important: When you use VolatileBlockAccess (or a different means to the block cache) to access a block type, it will potentially also undergo
-a shape patch process and might in turn access this shape cache again. Maybe I should add a fix for that...
+
+Here `position` is an Intave `BlockPosition` and `Material` is
+`de.jpx3.intave.block.type.Material`. Passing the same state to both queries avoids
+reading the cell again between lookups.
+
+## Block definitions and states
+
+`Blocks.forProtocol(protocol)` selects the registry for a wire ID. Registries can
+share a block definition when its properties and their possible values agree.
+A `BlockState` is immutable. Changing a property selects another canonical state.
+
+```java
+BlockRegistry registry = Blocks.forProtocol(user.protocolVersion());
+BlockState state = registry.stateById(wireId);
+BlockProperties physics = state.block().properties(user.protocolVersion());
+BlockState top = registry.get(Material.OAK_SLAB).defaultBlockState()
+  .withProperty(BlockStateProperties.SLAB_TYPE, SlabType.TOP);
+```
+
+Use `registry.stateId(state)` to encode a state in that registry.
+`state.indexInBlock()` identifies a state within its definition.
+`state.globalId()` is local to the running process.
+
+## Shapes and caching
+
+Block implementations provide local geometry. Use `shape.toWorldSpace(position)`
+to place a local shape at a block. The player's block view already returns shapes
+in world coordinates. Use `shape.toLocalSpace(position)` to store local boxes.
+Both methods also accept separate `x, y, z` coordinates.
+
+- `outlineShapeAt` returns the selection outline for targeting.
+- `interactionShapeAt` provides the additional shape used for interaction ray tracing.
+- `collisionShapeAt(x, y, z)` returns collision geometry without a moving entity.
+- `playerCollisionShapeAt(state, position)` uses the player's current movement.
+- `collisionShapeAt(environment, state, x, y, z)` uses a simulation candidate.
+
+Each `PacketBlockView` owns a bounded cache. Lookups check the state, coordinates,
+protocol and world lifetime. Callers do not need to invalidate shapes.
+A block overrides `shapeCacheBehavior(protocol)` when the default is insufficient.
+
+| Behavior | When to use it | Example |
+| --- | --- | --- |
+| `STATE` | All shapes depend only on state, position and protocol. | Stairs with a shape property |
+| `NEIGHBORS` | Nearby terrain affects the shape. A world revision invalidates the entry. | Legacy fences |
+| `DYNAMIC` | Movement, equipment or animation can change geometry without a block update. Each lookup recomputes it. | Scaffolding and moving pistons |
+
+## Recording and replay
+
+State JSON contains the block definition's material, a protocol that defines the
+state and its named properties. This preserves states such as a filled 1.13
+cauldron, whose water level belongs to the cauldron definition. Shapes belong
+to the view and are resolved separately.
+
+Movement frames reference a `BlockStateKey` in the recording's state table.
+The reader resolves saved properties through the recording's client registry,
+including older recordings whose indices came from another server.
+Replay can reuse recorded collision boxes for static states. It recomputes
+neighbor-dependent and dynamic collisions using the replay world and movement.

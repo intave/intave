@@ -14,7 +14,6 @@ package de.jpx3.intave.packet.wire.world;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.immutable.WorldBorderWarningDistancePacket;
-import de.jpx3.intave.packet.wire.world.WorldBorderWirePacket.Action;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Objects;
@@ -27,7 +26,7 @@ public final class WorldBorderWarningDistanceWirePacket extends AbstractWorldBor
 		);
 
 	public WorldBorderWarningDistanceWirePacket() {
-		action = Action.WARNING_DISTANCE;
+		action = WorldBorderAction.WARNING_DISTANCE;
 	}
 
 	public WorldBorderWarningDistanceWirePacket(int warningDistance) {
@@ -41,9 +40,10 @@ public final class WorldBorderWarningDistanceWirePacket extends AbstractWorldBor
 	}
 
 	@Override
-	public void setAction(Action value) {
+	public void setAction(WorldBorderAction value) {
 		markMutated();
-		if (Objects.requireNonNull(value, "action") != Action.WARNING_DISTANCE)
+		if (Objects.requireNonNull(value, "action") != WorldBorderAction.WARNING_DISTANCE) {
 			throw new IllegalArgumentException("Action is fixed for SET_BORDER_WARNING_DISTANCE");
+		}
 	}
 }

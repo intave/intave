@@ -12,23 +12,74 @@
 package de.jpx3.intave.block.state;
 
 import com.google.common.collect.ImmutableMap;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonWriter;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.Block;
+import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.state.property.Property;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
+import de.jpx3.intave.codec.ByteBufStreamCodecs;
+import de.jpx3.intave.codec.JsonStreamCodecs;
+import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.World;
+import io.netty.buffer.ByteBuf;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.StringJoiner;
+import java.util.TreeMap;
 
 public final class BlockState {
+	private static final StreamCodec<ByteBuf, ByteBuf, Comparable<?>> PROPERTY_CODEC = StreamCodec.of(
+		(buffer, value) -> {
+			if (value instanceof Boolean) {
+				buffer.writeByte(0);
+				buffer.writeBoolean((Boolean) value);
+			} else if (value instanceof Integer) {
+				buffer.writeByte(1);
+				buffer.writeInt((Integer) value);
+			} else if (value instanceof String) {
+				buffer.writeByte(2);
+				ByteBufStreamCodecs.STRING.encode(buffer, (String) value);
+			} else {
+				throw new IllegalArgumentException("Unsupported block state property: " + value);
+			}
+		},
+		buffer -> {
+			switch (buffer.readUnsignedByte()) {
+				case 0:
+					return buffer.readBoolean();
+				case 1:
+					return buffer.readInt();
+				case 2:
+					return ByteBufStreamCodecs.STRING.decode(buffer);
+				default:
+					throw new IllegalStateException("Unknown block state property type");
+			}
+		}
+	);
+	public static final StreamCodec<ByteBuf, ByteBuf, Map<String, Comparable<?>>> NAMED_PROPERTIES_CODEC =
+		ByteBufStreamCodecs.mapCodec(ByteBufStreamCodecs.STRING, PROPERTY_CODEC);
+
+	public static final StreamCodec<JsonReader, JsonWriter, BlockState> JSON_CODEC = JsonStreamCodecs.object(
+		// A filled pre-1.17 cauldron can report WATER_CAULDRON while its properties belong to CAULDRON.
+		JsonStreamCodecs.field("type", Material.JSON_CODEC, state -> state.block.material(), Material.AIR),
+		JsonStreamCodecs.field("definitionProtocol", JsonStreamCodecs.INTEGER, state -> state.block.definitionProtocol(), Blocks.LATEST_PROTOCOL),
+		JsonStreamCodecs.field("properties", JsonStreamCodecs.stringMapCodec(JsonStreamCodecs.JSON_PRIMITIVE),
+			BlockState::namedProperties, Collections.emptyMap()),
+		BlockState::fromProperties
+	);
+
 	private final Block block;
 	private final int index;
 	private final Map<Property<?>, Comparable<?>> properties;
@@ -54,12 +105,61 @@ public final class BlockState {
 		return block.firstGlobalId() + index;
 	}
 
+	public boolean isAir() {
+		return material().isAir();
+	}
+
 	public Material material() {
 		return block.stateMaterial(this);
 	}
 
 	public Map<Property<?>, Comparable<?>> properties() {
 		return properties;
+	}
+
+	public Map<String, Comparable<?>> namedProperties() {
+		if (properties.isEmpty()) {
+			return Collections.emptyMap();
+		}
+		Map<String, Comparable<?>> result = new TreeMap<>();
+		properties.forEach((key, value) -> result.put(key.propertyName(), value instanceof Enum<?> ? propertyName(key, value) : value));
+		return Collections.unmodifiableMap(result);
+	}
+
+	private static <T extends Comparable<T>> String propertyName(Property<T> key, Comparable<?> value) {
+		return key.valueName(key.valueType().cast(value));
+	}
+
+	public static BlockState fromProperties(Material type, int protocol, Map<String, ? extends Comparable<?>> values) {
+		Block block = Blocks.forProtocol(protocol).blockForState(type);
+		if (block == null) {
+			block = Blocks.get(type);
+		}
+		if (block == null) {
+			return Blocks.AIR.defaultBlockState();
+		}
+		BlockState base = block.defaultBlockState();
+		return values.isEmpty() ? base : base.withProperties(values);
+	}
+
+	public BlockState withProperties(Map<String, ? extends Comparable<?>> values) {
+		BlockState state = this;
+		for (Property<?> property : properties.keySet()) {
+			Comparable<?> value = values.get(property.propertyName());
+			if (value != null) {
+				state = state.withValue(property, value.toString());
+			}
+		}
+		return state;
+	}
+
+	private <T extends Comparable<T>> BlockState withValue(Property<T> property, String value) {
+		// Old recordings can contain the Java enum name (X_AXIS) instead of its block property value (x).
+		Optional<T> parsed = property.parse(value);
+		if (!parsed.isPresent()) {
+			parsed = property.parse(value.toLowerCase(Locale.ROOT));
+		}
+		return parsed.isPresent() ? withProperty(property, parsed.get()) : this;
 	}
 
 	public <T extends Comparable<T>> @Nullable T property(Property<T> property) {

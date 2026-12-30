@@ -149,6 +149,11 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     new MemoryReport(sender).send();
   }
 
+  @SubCommand(selectors = "chunkmemory", usage = "", description = "help.chunkmemory", permission = COMMAND_DIAGNOSTICS_VIEW)
+  public void chunkMemory(MessageRecipient sender) {
+    new MemoryReport(sender).sendChunkMemory(UserRepository.snapshot());
+  }
+
   @SubCommand(selectors = "flags", usage = "", description = "help.flags", permission = COMMAND_DIAGNOSTICS_FLAGS)
   public void flagsCommand(User user) {
     user.toggleReceive(MessageChannel.DIAGNOSTIC_FLAGS);
@@ -563,36 +568,51 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
         task[0].cancel();
         return;
       }
-      int attempts = 100;
-      BoundingBox playerBox = BoundingBox.fromPosition(user, movement, Position.of(player.getLocation()));
-      double moveX;
-      do {
-        moveX = ThreadLocalRandom.current().nextGaussian();
-      } while (Collision.present(user, movement, playerBox.move(moveX, 0, 0)) && attempts-- > 0);
-      if (attempts <= 0) moveX = 0;
-      attempts = 100;
-      double moveY;
-      do {
-        moveY = ThreadLocalRandom.current().nextGaussian();
-      } while (Collision.present(user, movement, playerBox.move(0, moveY, 0)) && attempts-- > 0);
-      double moveZ;
-      do {
-        moveZ = ThreadLocalRandom.current().nextGaussian();
-      } while (Collision.present(user, movement, playerBox.move(0, 0, moveZ)) && attempts-- > 0);
-      if (attempts <= 0) moveZ = 0;
-      if (attempts <= 0) moveY = 0;
-      Location target = player.getLocation().clone().add(moveX, moveY, moveZ);
-      Modules.tracker().packetLogging().logSystemMessage(user, () ->
-        "TELEPORT ACTION source=DIAGNOSTICS_TELEPORT_SPAM target=" + target
-      );
-      boolean teleported = player.teleport(target);
-      Modules.tracker().packetLogging().logSystemMessage(user, () ->
-        "TELEPORT ACTION RESULT source=DIAGNOSTICS_TELEPORT_SPAM accepted=" + teleported
-      );
+      long epoch = user.world().epoch();
+      Location start = player.getLocation().clone();
+      user.world().runOnEventLoopIfEpochMatches(epoch, () -> {
+        int attempts = 100;
+        BoundingBox playerBox = BoundingBox.fromPosition(user, movement, Position.of(start));
+        double moveX;
+        do {
+          moveX = ThreadLocalRandom.current().nextGaussian();
+        } while (Collision.present(user, movement, playerBox.move(moveX, 0, 0)) && attempts-- > 0);
+        if (attempts <= 0) {
+          moveX = 0;
+        }
+        attempts = 100;
+        double moveY;
+        do {
+          moveY = ThreadLocalRandom.current().nextGaussian();
+        } while (Collision.present(user, movement, playerBox.move(0, moveY, 0)) && attempts-- > 0);
+        double moveZ;
+        do {
+          moveZ = ThreadLocalRandom.current().nextGaussian();
+        } while (Collision.present(user, movement, playerBox.move(0, 0, moveZ)) && attempts-- > 0);
+        if (attempts <= 0) {
+          moveZ = 0;
+        }
+        if (attempts <= 0) {
+          moveY = 0;
+        }
+        Location target = start.add(moveX, moveY, moveZ);
+        Synchronizer.synchronize(user, () -> {
+          if (!player.isOnline() || player.isSneaking() || player.getWorld() != target.getWorld() || epoch != user.world().epoch()) {
+            return;
+          }
+          Modules.tracker().packetLogging().logSystemMessage(user, () ->
+            "TELEPORT ACTION source=DIAGNOSTICS_TELEPORT_SPAM target=" + target
+          );
+          boolean teleported = player.teleport(target);
+          Modules.tracker().packetLogging().logSystemMessage(user, () ->
+            "TELEPORT ACTION RESULT source=DIAGNOSTICS_TELEPORT_SPAM accepted=" + teleported
+          );
 
-      if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
-        user.sendMessage(IntavePlugin.prefix() + "Teleport to " + player.getLocation().getBlockX() + " " + player.getLocation().getBlockY() + " " + player.getLocation().getBlockZ() + " " + " as " + ChatColor.RED + " it was command-requested");
-      }
+          if (user.receives(MessageChannel.DEBUG_TELEPORT)) {
+            user.sendMessage(IntavePlugin.prefix() + "Teleport to " + player.getLocation().getBlockX() + " " + player.getLocation().getBlockY() + " " + player.getLocation().getBlockZ() + " " + " as " + ChatColor.RED + " it was command-requested");
+          }
+        });
+      });
     }, 20, 3).startUserSync(user);
   }
 

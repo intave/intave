@@ -14,7 +14,7 @@ package de.jpx3.intave.check.network.protocol.constraints;
 import java.util.ArrayDeque;
 import java.util.Deque;
 
-import static de.jpx3.intave.check.network.protocol.constraints.ClientTickOrder.Action.CHUNK_BATCH;
+import static de.jpx3.intave.check.network.protocol.constraints.ClientTickAction.CHUNK_BATCH;
 
 public final class ChunkBatchOrder {
   // The client samples only positive batches, but acknowledges every finish.

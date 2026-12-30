@@ -14,9 +14,7 @@ package de.jpx3.intave.world.section;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.share.ReferenceCounted;
 
-public interface Section extends ReferenceCounted {
-	BlockState stateAt(int x, int y, int z);
-
+public interface Section extends ReferenceCounted, SectionView {
 	default void setStateAt(int x, int y, int z, BlockState state) {
 		throw new UnsupportedOperationException("Section is read-only");
 	}
@@ -34,6 +32,6 @@ public interface Section extends ReferenceCounted {
 	boolean isMutable();
 
 	static long key(int x, int y, int z) {
-		return ((long) x & 0xFFFFL) << 32 | ((long) y & 0xFFFFL) << 16 | ((long) z & 0xFFFFL);
+		return ((long) x & 0x3FFFFFL) << 42 | ((long) z & 0x3FFFFFL) << 20 | ((long) y & 0xFFFFFL);
 	}
 }

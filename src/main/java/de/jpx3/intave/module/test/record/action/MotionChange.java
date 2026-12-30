@@ -11,7 +11,7 @@
 
 package de.jpx3.intave.module.test.record.action;
 
-import de.jpx3.intave.check.movement.update.SetOrAddMotion;
+import de.jpx3.intave.check.movement.update.MotionUpdateMode;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.module.test.record.TickRange;
@@ -25,18 +25,18 @@ import java.util.Objects;
 public final class MotionChange extends Action {
 	public static final StreamCodec<ByteBuf, ByteBuf, MotionChange> STREAM_CODEC = StreamCodec.compound(
 		Motion.STREAM_CODEC, MotionChange::motion,
-		ByteBufStreamCodecs.STRING.beforeAndAfter(SetOrAddMotion.Mode::valueOf, SetOrAddMotion.Mode::name), MotionChange::mode,
+		ByteBufStreamCodecs.STRING.beforeAndAfter(MotionUpdateMode::valueOf, MotionUpdateMode::name), MotionChange::mode,
 		ByteBufStreamCodecs.BOOLEAN, MotionChange::ofVehicle,
 		TickRange.STREAM_CODEC, MotionChange::tickRange,
 		MotionChange::new
 	);
 
 	private final Motion motion;
-	private final SetOrAddMotion.Mode mode;
+	private final MotionUpdateMode mode;
 	private final boolean ofVehicle;
 	private final TickRange tickRange;
 
-	public MotionChange(Motion motion, SetOrAddMotion.Mode mode, boolean ofVehicle, TickRange tickRange) {
+	public MotionChange(Motion motion, MotionUpdateMode mode, boolean ofVehicle, TickRange tickRange) {
 		this.motion = motion;
 		this.mode = mode;
 		this.ofVehicle = ofVehicle;
@@ -47,7 +47,7 @@ public final class MotionChange extends Action {
 		return motion;
 	}
 
-	public SetOrAddMotion.Mode mode() {
+	public MotionUpdateMode mode() {
 		return mode;
 	}
 
