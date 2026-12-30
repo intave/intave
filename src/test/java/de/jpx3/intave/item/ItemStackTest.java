@@ -13,17 +13,73 @@ package de.jpx3.intave.item;
 
 import com.viaversion.nbt.tag.CompoundTag;
 import com.viaversion.nbt.tag.ListTag;
+import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.share.MinecraftKey;
+import de.jpx3.intave.version.MinecraftVersion;
+import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
+import de.jpx3.intave.version.ServerProtocolVersion;
+import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ItemStackTest {
+	@Test
+	void modernBlockItemsResolveForPlacementOnLegacyServers() throws ReflectiveOperationException {
+		var version = MinecraftVersion.class.getDeclaredField("currentVersion");
+		version.setAccessible(true);
+		var previous = (MinecraftVersion) version.get(null);
+		try {
+			int client = ProtocolVersions.VER_26_2;
+			var clientItems = ItemRegistry.forProtocol(client);
+			for (String server : new String[]{"1.8.8", "1.9.4", "1.10.2", "1.11.2", "1.12.2"}) {
+				MinecraftVersion.setCurrent(new MinecraftVersion(server));
+				int protocol = ServerProtocolVersion.current();
+				var blocks = Blocks.forProtocol(protocol);
+				var items = ItemRegistry.forProtocol(protocol);
+				for (int state = blocks.stateIdAtOrAfter(1); state >= 0; state = blocks.stateIdAtOrAfter(state + 1)) {
+					String name = blocks.stateById(state).material().name();
+					var key = MinecraftKey.withDefaultNamespace(name.toLowerCase(Locale.ROOT));
+					if (items.keyById(state >> 4) == null || clientItems.idOf(key) < 0) {
+						continue;
+					}
+					// The modern Bukkit API used by replays retains the individual variant names.
+					var stack = new ItemStack(key, 64, client);
+					assertEquals(Optional.of(Material.valueOf(name)), stack.bukkitMaterial(), server + " " + name);
+					assertEquals(key, stack.type());
+				}
+			}
+			MinecraftVersion.setCurrent(new MinecraftVersion("1.12.2"));
+			var pathItem = new ItemStack(MinecraftKey.withDefaultNamespace("grass_path"), 1, ProtocolVersions.VER_1_13);
+			assertEquals(Optional.of(Material.DIRT_PATH), pathItem.bukkitMaterial());
+			var whiteBed = new ItemStack(MinecraftKey.withDefaultNamespace("white_bed"), 1, client);
+			assertEquals(Optional.of(Material.WHITE_BED), whiteBed.bukkitMaterial());
+			MinecraftVersion.setCurrent(new MinecraftVersion("1.8.8"));
+			for (String path : new String[]{"red_bed", "black_banner", "player_head", "oak_sign", "oak_door", "sugar_cane", "melon_slice"}) {
+				var stack = new ItemStack(MinecraftKey.withDefaultNamespace(path), 1, client);
+				assertEquals(Optional.of(Material.valueOf(path.toUpperCase(Locale.ROOT))), stack.bukkitMaterial());
+			}
+			for (String path : new String[]{"white_concrete", "smooth_stone", "white_bed", "dragon_head", "piglin_head"}) {
+				assertTrue(new ItemStack(MinecraftKey.withDefaultNamespace(path), 1, client).bukkitMaterial().isEmpty(), path);
+			}
+			assertTrue(new ItemStack(MinecraftKey.withDefaultNamespace("oak_planks"), 1, ProtocolVersions.VER_1_8).bukkitMaterial().isEmpty());
+			assertTrue(new ItemStack(new MinecraftKey("custom", "red_wool"), 1, client).bukkitMaterial().isEmpty());
+			var deepslate = new ItemStack(MinecraftKey.withDefaultNamespace("deepslate"), 1, client);
+			assertTrue(deepslate.bukkitMaterial().isEmpty());
+			MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
+			assertEquals(Optional.of(Material.DEEPSLATE), deepslate.bukkitMaterial());
+		} finally {
+			MinecraftVersion.setCurrent(previous);
+		}
+	}
+
 	@Test
 	void stabChargeFollowsPiercingAndMinimumChargePatches() {
 		var piercing = MinecraftKey.withDefaultNamespace("piercing_weapon");

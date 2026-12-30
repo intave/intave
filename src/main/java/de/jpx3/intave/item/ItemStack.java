@@ -16,6 +16,9 @@ import com.viaversion.nbt.tag.ListTag;
 import com.viaversion.nbt.tag.StringTag;
 import com.viaversion.nbt.tag.Tag;
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.block.Block;
+import de.jpx3.intave.block.BlockRegistry;
+import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.item.codec.ComponentItemStackCodec;
 import de.jpx3.intave.item.codec.NbtItemStackProtocol393Codec;
@@ -24,6 +27,7 @@ import de.jpx3.intave.item.codec.NbtItemStackProtocol47Codec;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.version.MinecraftVersions;
+import de.jpx3.intave.version.ProtocolVersions;
 import de.jpx3.intave.version.ServerProtocolVersion;
 import io.netty.buffer.ByteBuf;
 import org.bukkit.Material;
@@ -422,17 +426,72 @@ public final class ItemStack implements Itemlike {
 
 	/** Resolves this item's type against the running server's Bukkit materials. */
 	public Optional<Material> bukkitMaterial() {
+		String name = type.path().toUpperCase(Locale.ROOT);
 		if (MinecraftVersions.VER1_13_0.below()) {
-			int id = ItemRegistry.forProtocol(ServerProtocolVersion.current()).idOf(type);
-			if (id < 0) return Optional.empty();
-			if (LegacyBukkitMaterials.HAS_NUMERIC_IDS) return Optional.ofNullable(Material.getMaterial(id));
+			int server = ServerProtocolVersion.current();
+			int id;
+			if (protocol >= ProtocolVersions.VER_1_13 && ItemRegistry.supportedProtocolVersions().contains(protocol)
+				&& ItemRegistry.forProtocol(protocol).idOf(type) >= 0) {
+				if (name.equals("GRASS")) {
+					name = "SHORT_GRASS";
+				} else if (name.equals("GRASS_PATH")) {
+					name = "DIRT_PATH";
+				} else if (name.equals("SIGN")) {
+					name = "OAK_SIGN";
+				}
+				id = LegacyBukkitMaterials.itemId(server, name, type);
+			} else {
+				id = ItemRegistry.forProtocol(server).idOf(type);
+			}
+			if (id < 0) {
+				return Optional.empty();
+			}
+			if (LegacyBukkitMaterials.HAS_NUMERIC_IDS) {
+				return Optional.ofNullable(Material.getMaterial(id));
+			}
 		}
-		return Optional.ofNullable(Material.getMaterial(type.path().toUpperCase(Locale.ROOT)));
+		return Optional.ofNullable(Material.getMaterial(name));
 	}
 
 	// Recordings can emulate a legacy server while running against a modern Bukkit API.
 	private static final class LegacyBukkitMaterials {
 		static final boolean HAS_NUMERIC_IDS = hasNumericIds();
+
+		private static int itemId(int server, String name, MinecraftKey type) {
+			ItemRegistry items = ItemRegistry.forProtocol(server);
+			// Some block items had their own item ID, or shared a name with a different block.
+			switch (name) {
+				case "DEAD_BUSH": return items.idOf(MinecraftKey.withDefaultNamespace("deadbush"));
+				case "NETHER_BRICK": return items.idOf(MinecraftKey.withDefaultNamespace("netherbrick"));
+				case "MELON_SLICE": return items.idOf(MinecraftKey.withDefaultNamespace("melon"));
+				case "OAK_SIGN": return items.idOf(MinecraftKey.withDefaultNamespace("sign"));
+				case "OAK_DOOR": return items.idOf(MinecraftKey.withDefaultNamespace("wooden_door"));
+				case "SUGAR_CANE": return items.idOf(MinecraftKey.withDefaultNamespace("reeds"));
+			}
+			// Restrict variants to those present at flattening, excluding later additions like piglin heads.
+			if (name.endsWith("_BANNER") || name.endsWith("_BED") || name.endsWith("_HEAD") || name.endsWith("_SKULL")) {
+				if (ItemRegistry.forProtocol(ProtocolVersions.VER_1_13).idOf(type) < 0) {
+					return -1;
+				}
+				if (name.endsWith("_BANNER")) {
+					return items.idOf(MinecraftKey.withDefaultNamespace("banner"));
+				}
+				if (name.endsWith("_BED")) {
+					return server >= ProtocolVersions.VER_1_12 || name.equals("RED_BED") ? items.idOf(MinecraftKey.withDefaultNamespace("bed")) : -1;
+				}
+				return server >= ProtocolVersions.VER_1_9 || !name.equals("DRAGON_HEAD") ? items.idOf(MinecraftKey.withDefaultNamespace("skull")) : -1;
+			}
+			// Use the default state so a slab resolves to its single, placeable block ID.
+			BlockRegistry blocks = Blocks.forProtocol(server);
+			Block block = blocks.get(name);
+			if (block != null) {
+				int blockId = blocks.defaultStateId(block.material()) >> 4;
+				if (items.keyById(blockId) != null) {
+					return blockId;
+				}
+			}
+			return items.idOf(type);
+		}
 
 		private static boolean hasNumericIds() {
 			try {
