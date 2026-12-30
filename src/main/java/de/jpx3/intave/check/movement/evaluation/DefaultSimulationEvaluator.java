@@ -523,36 +523,38 @@ public final class DefaultSimulationEvaluator implements SimulationEvaluator {
         tags.add(EvaluationTag.VELOCITY_FLYING);
       }
 
-      boolean disableEdgeSneakBypass = false;
-
       if (movement.ticks(SNEAKING) <= 1 && movement.isSneaking() || movement.lastSneaking()) {
         double limit = 0;
+        boolean recentEdgeSneak = movement.ticksPast(EDGE_SNEAKING) <= 1;
+        boolean delayedEdgeSneak = movement.ticksPast(EDGE_SNEAKING) <= 3
+          && !protocol.emptyFlyingPacketsAreExplicitlySent()
+          && movement.receivedFlyingPacketIn(3);
         if ((abs(motionX) < 0.08 || abs(motionZ) < 0.08) || (movement.isSprinting() && protocol.cavesAndCliffsUpdate())) {
           boolean smallMovement = abs(motionX) < 0.08 && abs(motionZ) < 0.08 && movement.onGround();
-          limit = movement.ticksPast(EDGE_SNEAKING) <= 1 && !disableEdgeSneakBypass ? 0.12 : (smallMovement ? 0.099 : (movement.ticksPast(EDGE_SNEAKING) < 10 && !disableEdgeSneakBypass ? flyingLimit : 0.035));
-          if (!disableEdgeSneakBypass && motionY >= 0.1 && protocol.cavesAndCliffsUpdate() && movement.ticksPast(EDGE_SNEAKING) <= 1 && movement.isSprinting() && distanceMoved <= 0.5) {
-            limit = 0.4;
+          if (recentEdgeSneak) {
+            limit = 0.12;
+            if (motionY >= 0.1 && protocol.cavesAndCliffsUpdate() && movement.isSprinting() && distanceMoved <= 0.5) {
+              limit = 0.4;
+            }
+          } else if (smallMovement) {
+            limit = 0.099;
           }
-          if (abs(motionY) < 0.001) {
-            limit = 0.06;
-          }
-          if (movement.ticksPast(EDGE_SNEAKING) <= 3 && !disableEdgeSneakBypass && !protocol.emptyFlyingPacketsAreExplicitlySent()) {
+          if (delayedEdgeSneak) {
             limit = Math.max(limit, 0.065);
           }
-        } else {
-          if (movement.ticksPast(EDGE_SNEAKING) <= 3 || (movement.ticksPast(EDGE_SNEAKING) <= 10 && movement.onGround() && abs(motionY) < 0.01)) {
-            boolean smallMovement = (abs(motionX) < 0.099 && abs(motionZ) < 0.21) || (abs(motionZ) < 0.099 && abs(motionX) < 0.21) && movement.onGround();
-            if (!disableEdgeSneakBypass) {
-              limit = smallMovement ? 0.2 : 0.02;
-            }
+        } else if (recentEdgeSneak || delayedEdgeSneak) {
+          boolean smallMovement = ((abs(motionX) < 0.099 && abs(motionZ) < 0.21)
+            || (abs(motionZ) < 0.099 && abs(motionX) < 0.21)) && movement.onGround();
+          limit = smallMovement ? 0.2 : 0.02;
+        }
+        if (limit > 0) {
+          if (movement.inWater() || movement.inWeb()) {
+            limit *= 0.25;
           }
+          motionXTolerance = Math.max(motionXTolerance, limit);
+          motionZTolerance = Math.max(motionZTolerance, limit);
+          tags.add(EvaluationTag.SNEAKING);
         }
-        if (movement.inWater() || movement.inWeb()) {
-          limit *= 0.25;
-        }
-        motionXTolerance = Math.max(motionXTolerance, limit);
-        motionZTolerance = Math.max(motionZTolerance, limit);
-        tags.add(EvaluationTag.SNEAKING);
       }
 
       double abuseX = Math.max(0, motionXDifference - motionXTolerance);

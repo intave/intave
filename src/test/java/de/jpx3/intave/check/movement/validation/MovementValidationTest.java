@@ -1187,6 +1187,85 @@ final class MovementValidationTest {
     assertTrue(corrections.isEmpty());
   }
 
+  @Test
+  void sneakSpamDoesNotGrantHorizontalSpeedTolerance() {
+    var evaluator = new DefaultSimulationEvaluator();
+    for (int protocol : new int[]{ProtocolVersions.VER_1_8, ProtocolVersions.VER_1_21_4}) {
+      createUser(protocol);
+      var movement = user.meta().movement();
+      movement.setSprinting(true);
+      movement.setOnGround(true);
+      movement.setLastOnGround(true);
+
+      // Flat ground sneak-start tick: +0.05 overspeed must violate without SNEAKING tag.
+      movement.setSneaking(true);
+      movement.lastSneaking = false;
+      movement.setVerifiedLastPosition(Position.of(4.0, 64.0, 4.0), "test");
+      movement.setPosition(Position.of(4.33, 64.0, 4.0));
+      var tags = java.util.EnumSet.noneOf(EvaluationTag.class);
+      double groundStartVl = evaluator.calculateHorizontalViolationIncrease(
+        user, movement, 0.28, 0.0, 0.33, 0.0, false, false, tags
+      );
+      assertTrue(groundStartVl > 0, "Expected ground sneak-start overspeed violation for protocol " + protocol);
+      assertFalse(tags.contains(EvaluationTag.SNEAKING), "Unexpected SNEAKING tag for protocol " + protocol);
+
+      // Flat ground sneak-release tick: +0.05 overspeed must violate without SNEAKING tag.
+      movement.setSneaking(false);
+      movement.lastSneaking = true;
+      tags.clear();
+      double groundReleaseVl = evaluator.calculateHorizontalViolationIncrease(
+        user, movement, 0.28, 0.0, 0.33, 0.0, false, false, tags
+      );
+      assertTrue(groundReleaseVl > 0, "Expected ground sneak-release overspeed violation for protocol " + protocol);
+      assertFalse(tags.contains(EvaluationTag.SNEAKING), "Unexpected SNEAKING tag for protocol " + protocol);
+
+      // Mid-air sneak-spam tick: +0.03 overspeed must violate without SNEAKING tag.
+      movement.setOnGround(false);
+      movement.setLastOnGround(false);
+      movement.setSneaking(true);
+      movement.lastSneaking = false;
+      movement.setPosition(Position.of(4.38, 64.3, 4.0));
+      tags.clear();
+      double airVl = evaluator.calculateHorizontalViolationIncrease(
+        user, movement, 0.35, 0.0, 0.38, 0.0, false, false, tags
+      );
+      assertTrue(airVl > 0, "Expected mid-air sneak-spam overspeed violation for protocol " + protocol);
+      assertFalse(tags.contains(EvaluationTag.SNEAKING), "Unexpected SNEAKING tag for protocol " + protocol);
+    }
+  }
+
+  @Test
+  void slowSneakAndActiveEdgeSneakRetainHorizontalTolerance() {
+    var evaluator = new DefaultSimulationEvaluator();
+    createUser(ProtocolVersions.VER_1_21_4);
+    var movement = user.meta().movement();
+    movement.setOnGround(true);
+    movement.setLastOnGround(true);
+    movement.setSneaking(true);
+    movement.lastSneaking = false;
+
+    // Legitimate slow sneaking on ground (< 0.08 per axis).
+    movement.setVerifiedLastPosition(Position.of(4.0, 64.0, 4.0), "test");
+    movement.setPosition(Position.of(4.05, 64.0, 4.0));
+    var tags = java.util.EnumSet.noneOf(EvaluationTag.class);
+    double slowVl = evaluator.calculateHorizontalViolationIncrease(
+      user, movement, 0.02, 0.0, 0.05, 0.0, false, false, tags
+    );
+    assertEquals(0.0, slowVl);
+    assertTrue(tags.contains(EvaluationTag.SNEAKING));
+
+    // Active edge-sneaking (EDGE_SNEAKING on this tick).
+    movement.setSprinting(true);
+    movement.activeTick(MoveMetric.EDGE_SNEAKING);
+    movement.setPosition(Position.of(4.18, 64.0, 4.0));
+    tags.clear();
+    double edgeVl = evaluator.calculateHorizontalViolationIncrease(
+      user, movement, 0.08, 0.0, 0.18, 0.0, false, false, tags
+    );
+    assertEquals(0.0, edgeVl);
+    assertTrue(tags.contains(EvaluationTag.SNEAKING));
+  }
+
   private TickSearch search(double predictedX) {
     var result = SimulationResult.untouched(new Motion(predictedX, 0, 0));
     var simulation = Simulation.of(user, MovementConfiguration.blank(), user.meta().movement().mutableView(), result);
