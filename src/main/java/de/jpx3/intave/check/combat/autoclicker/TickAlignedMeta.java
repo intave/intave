@@ -24,8 +24,8 @@ public class TickAlignedMeta extends CheckCustomMetadata {
   final List<Boolean> inBlockBreak = new LinkedList<>();
   boolean breakingBlock;
   boolean pendingBreakState;
-  long bottleUsePacketNumber;
-  PlayerHand bottleHand;
+  long itemUsePacketNumber;
+  PlayerHand itemUseHand;
   int clicks, attacks, places;
   int tickCount;
 

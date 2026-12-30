@@ -19,8 +19,8 @@ import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.ArmSwing;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
+import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.packet.contract.immutable.OncePerTick;
-import de.jpx3.intave.packet.contract.immutable.UseItemPacket;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.MinecraftKey;
@@ -55,26 +55,30 @@ public abstract class TickAlignedHistoryBlueprint<E extends TickAlignedMeta> ext
   }
 
   @OnReceive(priority = LATER, stage = BEFORE)
-  public final void clientUseItem(User user, UseItemPacket packet, PacketReceiveEvent event) {
-    // ExperienceBottleItem.use returns client-side SUCCESS. From 26.3 a throw no longer sends an arm animation.
+  public final void clientUseItem(User user, ItemUseRequest packet, PacketReceiveEvent event) {
+    // From 26.3 ArmSwing represents a punch, even immediately after item use.
     if (user.protocolVersion() < VER_1_21_2 || user.protocolVersion() >= VER_26_3) {
       return;
     }
     PlayerHand hand = packet.hand();
-    if (hand != null && user.meta().inventory().hasEquipped(hand.equipmentSlot(), EXPERIENCE_BOTTLE)) {
-      TickAlignedMeta meta = metaOf(user);
-      meta.bottleUsePacketNumber = event.incomingPacketNumber();
-      meta.bottleHand = hand;
+    if (hand == null) {
+      return;
     }
+    if (packet.isDirectItemUseRequest() && !user.meta().inventory().hasEquipped(hand.equipmentSlot(), EXPERIENCE_BOTTLE)) {
+      return;
+    }
+    TickAlignedMeta meta = metaOf(user);
+    meta.itemUsePacketNumber = event.incomingPacketNumber();
+    meta.itemUseHand = hand;
   }
 
   @OnReceive(priority = LATER, stage = BEFORE)
   public final void clientSwingUpdate(User user, ArmSwing packet, PacketReceiveEvent event) {
     TickAlignedMeta meta = metaOf(user);
-    boolean bottleSwing = meta.bottleUsePacketNumber != 0 && event.incomingPacketNumber() == meta.bottleUsePacketNumber + 1
-      && packet.hand() == meta.bottleHand;
-    meta.bottleUsePacketNumber = 0;
-    if (!bottleSwing) {
+    boolean itemUseSwing = meta.itemUsePacketNumber != 0 && event.incomingPacketNumber() == meta.itemUsePacketNumber + 1
+      && packet.hand() == meta.itemUseHand;
+    meta.itemUsePacketNumber = 0;
+    if (!itemUseSwing) {
       meta.clicks++;
     }
   }
