@@ -316,8 +316,7 @@ public final class Movement extends Check {
     double motionY = (physicsMotionY - 0.08) * 0.98f;
     double motionZ = physicsMotionZ * 0.91f;
     SimpleColliderResult colliderResult = Colliders.simplifiedCollision(
-      user.player(),
-      movementData,
+      user, movementData,
       movementData.verifiedLastPositionX, movementData.verifiedLastPositionY, movementData.verifiedLastPositionZ,
       motionX, motionY, motionZ
     );

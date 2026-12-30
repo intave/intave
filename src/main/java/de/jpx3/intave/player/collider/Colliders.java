@@ -20,9 +20,7 @@ import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
-import org.bukkit.entity.Player;
 
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_21;
@@ -97,12 +95,11 @@ public final class Colliders {
   }
 
   public static SimpleColliderResult simplifiedCollision(
-    Player player,
+    User user,
     SimulationEnvironment environment,
     double positionX, double positionY, double positionZ,
     double motionX, double motionY, double motionZ
   ) {
-    User user = UserRepository.userOf(player);
     BoundingBox boundingBox = BoundingBox.fromPosition(user, environment, positionX, positionY, positionZ);
     SimpleCollider simpleCollider = user.simplifiedCollider();
     return simpleCollider.collide(user, environment, boundingBox, Motion.of(motionX, motionY, motionZ));

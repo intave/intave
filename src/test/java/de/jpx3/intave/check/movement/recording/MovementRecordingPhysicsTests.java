@@ -1236,7 +1236,7 @@ final class MovementRecordingPhysicsTests {
 		double physicsMotionZ = Math.abs(metadata.baseMotionZ) < metadata.resetMotion()
 			? 0.0D : metadata.baseMotionZ;
 		metadata.onGround = Colliders.simplifiedCollision(
-			user.player(), metadata,
+			user, metadata,
 			metadata.verifiedLastPositionX,
 			metadata.verifiedLastPositionY,
 			metadata.verifiedLastPositionZ,
@@ -1643,7 +1643,7 @@ final class MovementRecordingPhysicsTests {
 		metadata.setBoundingBox(BoundingBox.fromPosition(user, metadata, initialPosition));
 		metadata.compileSpecialBlocks();
 		metadata.onGround = Colliders.simplifiedCollision(
-			user.player(), metadata,
+			user, metadata,
 			initialPosition.getX(), initialPosition.getY(), initialPosition.getZ(),
 			0.0D, -0.01D, 0.0D
 		).onGround();
