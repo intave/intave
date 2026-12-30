@@ -55,7 +55,7 @@ final class ViolationProcessorTest {
       }
     });
     processor.setPlugin(plugin);
-    var player = FakePlayerFactory.createPlayer();
+    var player = newPlayer();
     var experimental = Violation.builderFor(Protocol.class).forPlayer(player).withMessage("test").withVL(5)
       .appendFlags(Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES).experimental().build();
     assertTrue(experimental.flagSet(Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES));
@@ -127,15 +127,19 @@ final class ViolationProcessorTest {
     }
   }
 
-  private static final class Viewer implements AutoCloseable {
-    private final UUID id = UUID.randomUUID();
-    private final Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
+  private static Player newPlayer() {
+    UUID id = UUID.randomUUID();
+    return (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
       (proxy, method, args) -> switch (method.getName()) {
         case "getUniqueId" -> id;
         case "getEntityId" -> id.hashCode();
         case "equals" -> proxy == args[0];
         default -> throw new AssertionError(method);
       });
+  }
+
+  private static final class Viewer implements AutoCloseable {
+    private final Player player = newPlayer();
     private boolean allowedDiagnostics = true;
     private Predicate<Player> filter;
     private final User user;

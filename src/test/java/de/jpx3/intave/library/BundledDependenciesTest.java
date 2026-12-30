@@ -48,6 +48,8 @@ final class BundledDependenciesTest {
     Libraries.setupLibraries(message -> fail("The bundled build must not download libraries: " + message));
     File expected = new File(jar).getCanonicalFile();
     try (JarFile bundled = new JarFile(expected)) {
+      assertNull(bundled.getEntry("org/yaml/snakeyaml/Yaml.class"));
+      assertNotNull(bundled.getEntry("de/jpx3/intave/library/snakeyaml/Yaml.class"));
       assertFalse(bundled.stream().anyMatch(entry -> entry.getName().startsWith("de/jpx3/intave/module/event/")));
     }
     for (Class<?> type : new Class<?>[] {

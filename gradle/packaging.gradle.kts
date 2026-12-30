@@ -56,11 +56,13 @@ testSourceSet.resources.srcDir("src/bundled/resources")
 
 val testShadedJar = tasks.register<Test>("testShadedJar") {
   group = "verification"
-  description = "Tests the distribution JAR without unshrunk dependency JARs on the classpath."
+  description = "Tests the distribution JAR with the test server's dependencies."
   dependsOn(bundledJar, tasks.named("testClasses"))
 
   testClassesDirs = testSourceSet.output.classesDirs
-  classpath = files(bundledJarFile) + testSourceSet.output + testLibraries
+  // Bukkit's YamlConfiguration needs the server's original package. Intave uses its relocated copy.
+  val bukkitYaml = downloadableLibraries.single { it.moduleVersion.id.group == "org.yaml" && it.name == "snakeyaml" }
+  classpath = files(bundledJarFile) + testSourceSet.output + testLibraries + files(bukkitYaml.file)
   useJUnitPlatform()
 
   filter {

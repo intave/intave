@@ -98,29 +98,35 @@ class CorrectionOrderingTest {
       default -> null;
     });
     UserRepository.manuallyRegisterUser(player, user);
-    Harness h = new Harness(user);
-    h.movement.onGround = true;
-    h.movement.setLastOnGround(true);
-    h.movement.setJumpMotion((double) 0.42F);
-    h.movement.gravity = 0.08;
-    MovementConfiguration jumping = MovementConfiguration.blank().withJump();
-    double expectedY = START.getY();
-    double expectedVelocity = (double) 0.42F;
-    for (int tick = 0; tick < 30; tick++) {
-      Simulation simulation = h.movement.simulator().simulateTick(user,
-        h.movement.mutableBaseMotionCopy(), h.movement.immutableView(), jumping).reusableCopy();
-      MovementCorrection correction = simulation.setbackPosition(user, 0);
-      expectedY += expectedVelocity;
-      expectedVelocity = (expectedVelocity - 0.08) * (double) 0.98F;
-      h.controller.movementCorrection(user, correction);
-      h.send();
-      if (tick % 3 == 0) h.controller.onResendTimeout(user);
-      h.finish();
-      assertFalse(h.movement.lastOnGround(), "tick " + tick);
-      assertEquals(expectedY, h.movement.verifiedLastPositionY(), 1.0E-9, "tick " + tick);
-      assertEquals(expectedVelocity, h.movement.baseMotionY(), 1.0E-9, "tick " + tick);
+    try {
+      Harness h = new Harness(user);
+      h.movement.onGround = true;
+      h.movement.setLastOnGround(true);
+      h.movement.setJumpMotion((double) 0.42F);
+      h.movement.gravity = 0.08;
+      MovementConfiguration jumping = MovementConfiguration.blank().withJump();
+      double expectedY = START.getY();
+      double expectedVelocity = (double) 0.42F;
+      for (int tick = 0; tick < 30; tick++) {
+        Simulation simulation = h.movement.simulator().simulateTick(user,
+          h.movement.mutableBaseMotionCopy(), h.movement.immutableView(), jumping).reusableCopy();
+        MovementCorrection correction = simulation.setbackPosition(user, 0);
+        expectedY += expectedVelocity;
+        expectedVelocity = (expectedVelocity - 0.08) * (double) 0.98F;
+        h.controller.movementCorrection(user, correction);
+        h.send();
+        if (tick % 3 == 0) {
+          h.controller.onResendTimeout(user);
+        }
+        h.finish();
+        assertFalse(h.movement.lastOnGround(), "tick " + tick);
+        assertEquals(expectedY, h.movement.verifiedLastPositionY(), 1.0E-9, "tick " + tick);
+        assertEquals(expectedVelocity, h.movement.baseMotionY(), 1.0E-9, "tick " + tick);
+      }
+      assertTrue(h.movement.verifiedLastPositionY() < START.getY());
+    } finally {
+      UserRepository.unregisterUser(player);
     }
-    assertTrue(h.movement.verifiedLastPositionY() < START.getY());
   }
 
   @Test void invalidMovementCannotReachServerOrCommitEvenWithoutRecovery() {
