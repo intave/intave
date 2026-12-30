@@ -12,20 +12,26 @@
 package de.jpx3.intave.module.mitigate;
 
 import de.jpx3.intave.IntaveControl;
+import de.jpx3.intave.check.Check;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Module;
+import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.contract.immutable.ArmSwing;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
+import de.jpx3.intave.player.DamageModify;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.PunishmentMetadata;
 import de.jpx3.intave.user.meta.PunishmentMetadata.AttackNerfer;
 import de.jpx3.intave.user.storage.NerferStorage;
@@ -45,10 +51,14 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import org.bukkit.inventory.ItemStack;
 
 import static ac.intave.access.player.trust.TrustFactor.RED;
 import static ac.intave.access.player.trust.TrustFactor.BYPASS;
 import static de.jpx3.intave.module.mitigate.AttackNerfStrategy.RECEIVE_MORE_KNOCKBACK;
+import static org.bukkit.event.entity.EntityDamageEvent.DamageModifier.ARMOR;
+import static org.bukkit.event.entity.EntityDamageEvent.DamageModifier.BASE;
+import static org.bukkit.event.entity.EntityDamageEvent.DamageModifier.BLOCKING;
 
 public final class CombatMitigator extends Module {
 
@@ -155,7 +165,8 @@ public final class CombatMitigator extends Module {
       for (int i = 0; i < reduceTicks; i++) {
         ratio *= 0.6;
       }
-      packet.motion().multiplyXZByFactor(ratio);
+      AttackNerfer nerfer = otherUser.meta().punishment().nerferOfType(AttackNerfStrategy.APPLY_LESS_KNOCKBACK);
+      modifyKnockback(otherUser, nerfer, packet.motion(), ratio);
       return;
     }
 
@@ -171,8 +182,9 @@ public final class CombatMitigator extends Module {
       velocityAdd += ThreadLocalRandom.current().nextGaussian() * 0.333;
 
       double factor = 1 + MathHelper.minmax(0, velocityAdd, 0.6);
-      motion.multiplyXZByFactor(factor);
-      punishment.velocityIncreaseTokens--;
+      if (modifyKnockback(user, punishment.nerferOfType(RECEIVE_MORE_KNOCKBACK), motion, factor)) {
+        punishment.velocityIncreaseTokens--;
+      }
     }
 
     long lastVelocityIncreaseReset = punishment.lastVelocityIncreaseReset;
@@ -182,11 +194,21 @@ public final class CombatMitigator extends Module {
     punishment.lastVelocityIncreaseReset = System.currentTimeMillis();
   }
 
-  @BukkitEventSubscription(priority = EventPriority.LOWEST)
+  private boolean modifyKnockback(User user, AttackNerfer nerfer, Motion motion, double factor) {
+    if (factor == 1 || motion.horizontalLength() == 0) {
+      // The sampled mitigation still spends its token, but the packet is unchanged.
+      return true;
+    }
+    Correction correction = correction(nerfer, CorrectionType.KNOCKBACK_MODIFICATION);
+    return Modules.correctionProcessor().apply(user, correction, () -> motion.multiplyXZByFactor(factor));
+  }
+
+  @BukkitEventSubscription(priority = EventPriority.LOWEST, ignoreCancelled = true)
   public void receiveAttack(EntityDamageByEntityEvent event) {
     Entity attacker = event.getDamager();
     Entity attacked = event.getEntity();
-    if (!(attacker instanceof Player) || event.getCause() != EntityDamageEvent.DamageCause.ENTITY_ATTACK || !(event.getEntity() instanceof LivingEntity)) {
+    if (event.isCancelled() || !(attacker instanceof Player) || !(attacked instanceof LivingEntity)
+      || event.getCause() != EntityDamageEvent.DamageCause.ENTITY_ATTACK) {
       return;
     }
     Player player = (Player) attacker;
@@ -198,7 +220,7 @@ public final class CombatMitigator extends Module {
 
     for (AttackNerfer attackNerfer : punishmentData.allNerfers()) {
       if (attackNerfer.active() && !attackedHasRedTrust && !attackNerfer.inverseEvent()) {
-        attackNerfer.executor().accept(event);
+        applyMitigation(user, attackNerfer, event);
       }
     }
 
@@ -212,7 +234,7 @@ public final class CombatMitigator extends Module {
       }
     }
 
-    if (!(attacked instanceof Player)) {
+    if (event.isCancelled() || !(attacked instanceof Player)) {
       return;
     }
 
@@ -226,9 +248,140 @@ public final class CombatMitigator extends Module {
     punishmentData = attackedUser.meta().punishment();
     for (AttackNerfer attackNerfer : punishmentData.allNerfers()) {
       if (attackNerfer.active() && !attackerHasRedTrust && attackNerfer.inverseEvent()) {
-        attackNerfer.executor().accept(event);
+        applyMitigation(attackedUser, attackNerfer, event);
       }
     }
+  }
+
+  private Correction correction(AttackNerfer nerfer, CorrectionType type) {
+    Class<? extends Check> source = nerfer.source();
+    Correction.Builder builder = source == null ? Correction.forUnattributedMitigation() : Correction.builderFor(source);
+    return builder.withType(type).withReason(nerfer.name()).build();
+  }
+
+  private void applyMitigation(User user, AttackNerfer nerfer, EntityDamageByEntityEvent event) {
+    if (event.isCancelled()) {
+      return;
+    }
+    nerfer.markExecuted();
+    Player player = user.player();
+    Entity target = event.getEntity();
+    double damage = event.getDamage(BASE);
+    switch (nerfer.strategy()) {
+      case GARBAGE_HITS:
+        if (user.meta().protocol().combatUpdate() || allowHit(user.meta().punishment(), target.getEntityId())) {
+          return;
+        }
+        // Fall through to the same prevention as a full attack block.
+      case CANCEL:
+      case SHORT_CANCEL:
+      case HT_SPOOF:
+        Modules.correctionProcessor().apply(user, correction(nerfer, CorrectionType.ATTACK_PREVENTION), () -> event.setCancelled(true));
+        break;
+      case CRITICALS:
+        if (!user.meta().protocol().combatUpdate() && ThreadLocalRandom.current().nextDouble() > 0.5) {
+          double regular = DamageModify.attackDamageOf(player) + DamageModify.sharpnessDamageOf(user.meta().inventory().heldItem());
+          reduceDamage(user, nerfer, event, regular);
+        }
+        break;
+      case DMG_HIGH:
+        reduceDamage(user, nerfer, event, damage * 0.5);
+        break;
+      case DMG_MEDIUM:
+        double spread = armorSimilarity(player, target) > 0.75 ? 0.05 : 0.175;
+        double factor = Math.abs(ThreadLocalRandom.current().nextGaussian() * spread) + 0.77;
+        reduceDamage(user, nerfer, event, damage * factor);
+        break;
+      case DMG_LIGHT:
+        if (armorSimilarity(player, target) <= 0.75) {
+          reduceDamage(user, nerfer, event, damage * 0.83);
+        }
+        break;
+      case APPLY_LESS_KNOCKBACK:
+        user.meta().punishment().lastLowVelocityApplyId = target.getEntityId();
+        break;
+      case HT_LIGHT:
+        if (!user.meta().protocol().combatUpdate()) {
+          HurttimeModifier.applyHurtTimeChangeTo(player, (int) (PunishmentMetadata.DAMAGE_CANCEL_LIGHT_DURATION / 50), 0);
+        }
+        break;
+      case BLOCKING:
+        InventoryMetadata inventory = user.meta().inventory();
+        if (user.meta().protocol().combatUpdate() || holdsShield(inventory.heldItem()) || holdsShield(inventory.offhandItem())
+          || event.getDamage(BLOCKING) >= 0) {
+          return;
+        }
+        Modules.correctionProcessor().apply(user, correction(nerfer, CorrectionType.DAMAGE_INCREASE),
+          () -> DamageModify.withNewDamageApplier(event, BLOCKING, current -> -0d));
+        break;
+      case DMG_ARMOR:
+      case DMG_ARMOR_INEFFECTIVE:
+        modifyArmor(user, nerfer, event);
+        break;
+      default:
+        // Other strategies take effect on a velocity packet, a held attack or a combustion event.
+        break;
+    }
+  }
+
+  private void reduceDamage(User user, AttackNerfer nerfer, EntityDamageByEntityEvent event, double damage) {
+    if (damage >= event.getDamage(BASE)) {
+      return;
+    }
+    Modules.correctionProcessor().apply(user, correction(nerfer, CorrectionType.DAMAGE_REDUCTION), () -> {
+      event.setDamage(BASE, damage);
+      DamageModify.refreshModifiers(event);
+    });
+  }
+
+  private void modifyArmor(User user, AttackNerfer nerfer, EntityDamageByEntityEvent event) {
+    if (event.getDamage(ARMOR) >= -2) {
+      return;
+    }
+    boolean weaken = nerfer.strategy() == AttackNerfStrategy.DMG_ARMOR_INEFFECTIVE;
+    CorrectionType type = weaken ? CorrectionType.DAMAGE_INCREASE : CorrectionType.DAMAGE_REDUCTION;
+    Modules.correctionProcessor().apply(user, correction(nerfer, type), () ->
+      DamageModify.modifyDamageApplier(event, ARMOR, (damage, armor) -> {
+        if (armor >= -2) {
+          return armor;
+        }
+        double adjustment = (damage + armor) * 0.33;
+        return weaken ? Math.min(armor + Math.max(adjustment, 1), -1) : armor - Math.min(adjustment, 1);
+      }));
+  }
+
+  private boolean holdsShield(ItemStack item) {
+    return item != null && item.getType().name().contains("SHIELD");
+  }
+
+  private double armorSimilarity(Player attacker, Entity target) {
+    if (!(target instanceof Player)) {
+      return 0;
+    }
+    ItemStack[] first = attacker.getEquipment().getArmorContents();
+    ItemStack[] second = ((Player) target).getEquipment().getArmorContents();
+    int matches = 0;
+    for (int i = 0; i < first.length; i++) {
+      if (first[i] == null || second[i] == null) {
+        if (first[i] == second[i]) {
+          matches++;
+        }
+      } else if (first[i].getType() == second[i].getType()) {
+        matches++;
+      }
+    }
+    return matches / 4.0;
+  }
+
+  private boolean allowHit(PunishmentMetadata punishment, int target) {
+    long now = System.currentTimeMillis();
+    if (now - punishment.lastTimeValidHurttimeAttack.getOrDefault(target, 0L) < punishment.hitDelay) {
+      return false;
+    }
+    int random = ThreadLocalRandom.current().nextInt(-10, 10);
+    punishment.hitDelay = random < 0 ? 550 : random < 5 ? 600 : 650;
+    punishment.lastTimeValidHurttimeAttack.put(target, now);
+    return true;
   }
 
   @BukkitEventSubscription
@@ -254,7 +407,7 @@ public final class CombatMitigator extends Module {
   }
 
   @Deprecated
-  public void mitigate(User user, AttackNerfStrategy type, String checkId) {
+  public void mitigate(User user, AttackNerfStrategy type, Class<? extends Check> source, String checkId) {
     if (type == AttackNerfStrategy.BLOCKING && user.meta().protocol().combatUpdate()) {
       type = AttackNerfStrategy.HT_LIGHT;
     }
@@ -262,7 +415,7 @@ public final class CombatMitigator extends Module {
     Synchronizer.synchronize(user, () -> {
       AttackNerfer nerfer = user.meta().punishment().nerferOfType(finalType);
       boolean wasActive = nerfer.active();
-      nerfer.activate();
+      nerfer.activate(source);
       if (!wasActive) {
         notify(user, nerfer, checkId);
       }
@@ -270,11 +423,11 @@ public final class CombatMitigator extends Module {
   }
 
   @Deprecated
-  public void mitigateOnce(User user, AttackNerfStrategy type, String checkId) {
+  public void mitigateOnce(User user, AttackNerfStrategy type, Class<? extends Check> source, String checkId) {
     Synchronizer.synchronize(user, () -> {
       AttackNerfer nerfer = user.meta().punishment().nerferOfType(type);
       boolean wasActive = nerfer.active();
-      nerfer.activateOnce();
+      nerfer.activateOnce(source);
       if (!wasActive) {
         notify(user, nerfer, checkId);
       }
@@ -302,11 +455,11 @@ public final class CombatMitigator extends Module {
     });
   }
 
-  public void mitigatePermanently(User user, AttackNerfStrategy type, String checkId) {
+  public void mitigatePermanently(User user, AttackNerfStrategy type, Class<? extends Check> source, String checkId) {
     Synchronizer.synchronize(user, () -> {
       AttackNerfer nerfer = user.meta().punishment().nerferOfType(type);
       boolean wasActive = nerfer.active();
-      nerfer.activatePermanently();
+      nerfer.activatePermanently(source);
       if (!wasActive) {
         notify(user, nerfer, checkId);
       }
@@ -320,8 +473,10 @@ public final class CombatMitigator extends Module {
     }
     Player player = (Player) event.getEntity();
     User user = UserRepository.userOf(player);
-    if (user.meta().punishment().nerferOfType(AttackNerfStrategy.BURN_LONGER).active()) {
-      event.setDuration((int) (event.getDuration() * 1.3d));
+    AttackNerfer nerfer = user.meta().punishment().nerferOfType(AttackNerfStrategy.BURN_LONGER);
+    int duration = (int) (event.getDuration() * 1.3d);
+    if (!event.isCancelled() && nerfer.active() && duration > event.getDuration()) {
+      Modules.correctionProcessor().apply(user, correction(nerfer, CorrectionType.BURN_EXTENSION), () -> event.setDuration(duration));
     }
   }
 

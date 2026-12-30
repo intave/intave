@@ -24,6 +24,7 @@ import de.jpx3.intave.block.variant.BlockVariantNativeAccess;
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.block.fluid.FluidFlow;
 import de.jpx3.intave.block.inside.BlockInsideCheck;
+import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.movement.environment.Pose;
@@ -456,25 +457,40 @@ public interface User extends MessageRecipient {
    * Apply an {@link AttackNerfStrategy} to a player
    *
    * @param strategy the strategy to apply
+   * @param source the check activating the mitigation, if known
    * @param checkId  the check id (for debug purposes)
    */
-  void nerf(AttackNerfStrategy strategy, String checkId);
+  void nerf(AttackNerfStrategy strategy, @Nullable Class<? extends Check> source, String checkId);
+
+  default void nerf(AttackNerfStrategy strategy, String checkId) {
+    nerf(strategy, null, checkId);
+  }
 
   /**
    * Apply a one time use {@link AttackNerfStrategy} to a player
    *
    * @param strategy the strategy to apply
+   * @param source the check activating the mitigation, if known
    * @param checkId  the check id (for debug purposes)
    */
-  void nerfOnce(AttackNerfStrategy strategy, String checkId);
+  void nerfOnce(AttackNerfStrategy strategy, @Nullable Class<? extends Check> source, String checkId);
+
+  default void nerfOnce(AttackNerfStrategy strategy, String checkId) {
+    nerfOnce(strategy, null, checkId);
+  }
 
   /**
-   * Apply a one time use {@link AttackNerfStrategy} to a player
+   * Apply an {@link AttackNerfStrategy} permanently.
    *
    * @param strategy the strategy to apply
+   * @param source the check activating the mitigation, if known
    * @param checkId  the check id (for debug purposes)
    */
-  void nerfPermanently(AttackNerfStrategy strategy, String checkId);
+  void nerfPermanently(AttackNerfStrategy strategy, @Nullable Class<? extends Check> source, String checkId);
+
+  default void nerfPermanently(AttackNerfStrategy strategy, String checkId) {
+    nerfPermanently(strategy, null, checkId);
+  }
 
   /**
    * Retrieve a player's packet latency

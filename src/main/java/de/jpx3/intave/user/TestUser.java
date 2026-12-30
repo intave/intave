@@ -19,6 +19,7 @@ import de.jpx3.intave.block.fluid.FluidFlow;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.inside.BlockInsideCheck;
 import de.jpx3.intave.block.inside.BlockInsideChecks;
+import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.connect.customclient.CustomClientSupportConfig;
 import de.jpx3.intave.module.actionbar.DisplayType;
@@ -307,17 +308,17 @@ final class TestUser implements User {
   }
 
   @Override
-  public void nerf(AttackNerfStrategy strategy, String checkId) {
+  public void nerf(AttackNerfStrategy strategy, Class<? extends Check> source, String checkId) {
 
   }
 
   @Override
-  public void nerfOnce(AttackNerfStrategy strategy, String checkId) {
+  public void nerfOnce(AttackNerfStrategy strategy, Class<? extends Check> source, String checkId) {
 
   }
 
   @Override
-  public void nerfPermanently(AttackNerfStrategy strategy, String checkId) {
+  public void nerfPermanently(AttackNerfStrategy strategy, Class<? extends Check> source, String checkId) {
 
   }
 

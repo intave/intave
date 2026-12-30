@@ -27,6 +27,7 @@ import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.inside.BlockInsideCheck;
 import de.jpx3.intave.block.inside.BlockInsideChecks;
 import de.jpx3.intave.block.type.BlockTypeAccess;
+import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.gc.GarbageCollector;
 import de.jpx3.intave.connect.customclient.CustomClientSupportConfig;
@@ -405,27 +406,27 @@ final class PlayerUser implements User {
   }
 
   @Override
-  public void nerf(AttackNerfStrategy strategy, String checkId) {
+  public void nerf(AttackNerfStrategy strategy, Class<? extends Check> source, String checkId) {
     if (trustFactor().atLeast(TrustFactor.BYPASS)) {
       return;
     }
-    Modules.mitigate().combat().mitigate(this, strategy, checkId);
+    Modules.mitigate().combat().mitigate(this, strategy, source, checkId);
   }
 
   @Override
-  public void nerfOnce(AttackNerfStrategy strategy, String checkId) {
+  public void nerfOnce(AttackNerfStrategy strategy, Class<? extends Check> source, String checkId) {
     if (trustFactor().atLeast(TrustFactor.BYPASS)) {
       return;
     }
-    Modules.mitigate().combat().mitigateOnce(this, strategy, checkId);
+    Modules.mitigate().combat().mitigateOnce(this, strategy, source, checkId);
   }
 
   @Override
-  public void nerfPermanently(AttackNerfStrategy strategy, String checkId) {
+  public void nerfPermanently(AttackNerfStrategy strategy, Class<? extends Check> source, String checkId) {
     if (trustFactor().atLeast(TrustFactor.BYPASS)) {
       return;
     }
-    Modules.mitigate().combat().mitigatePermanently(this, strategy, checkId);
+    Modules.mitigate().combat().mitigatePermanently(this, strategy, source, checkId);
   }
 
   @Override

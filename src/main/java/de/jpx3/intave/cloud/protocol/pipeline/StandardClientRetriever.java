@@ -34,6 +34,7 @@ import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckService;
+import de.jpx3.intave.check.other.Cloud;
 import de.jpx3.intave.command.PlayerInfoCompletion;
 import de.jpx3.intave.cloud.Session;
 import de.jpx3.intave.diagnostic.timings.Timing;
@@ -179,11 +180,11 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 		if (scope != null && scope.isJsonPrimitive() && "network-ip".equals(scope.getAsString())) {
 			Modules.mitigate().combat().mitigateForIp(user, strat, packet.durationMillis());
 		} else if (packet.durationMillis() == 0L) {
-			user.nerfOnce(strat, "cc");
+			user.nerfOnce(strat, Cloud.class, "cc");
 		} else if (packet.durationMillis() < 0L) {
-			user.nerfPermanently(strat, "cc");
+			user.nerfPermanently(strat, Cloud.class, "cc");
 		} else {
-			user.nerf(strat, "cc");
+			user.nerf(strat, Cloud.class, "cc");
 		}
 	}
 
