@@ -56,12 +56,14 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 import static de.jpx3.intave.user.permission.IntavePermissions.ALERT_RECEIVE;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_BANS;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_CORRECTIONS;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_CPS;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DEBUG;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_RECORD;
@@ -244,8 +246,7 @@ public final class BaseStage extends CommandStage {
       user.sendTranslatedMessage("verbose.all");
       return;
     }
-    List<UUID> uniqueIds = Arrays.stream(selectedPlayers).map(Entity::getUniqueId).distinct().collect(Collectors.toList());
-    user.setChannelConstraint(MessageChannel.VIOLATION_FINE, player -> uniqueIds.contains(player.getUniqueId()));
+    filterPlayers(user, MessageChannel.VIOLATION_FINE, selectedPlayers);
     String names = describePlayerList(user, selectedPlayers);
     if (filterOnly) {
       ViolationVerboseMode mode = Modules.violationProcessor().verboseMode();
@@ -254,6 +255,34 @@ public final class BaseStage extends CommandStage {
     } else {
       user.sendTranslatedMessage("verbose.players", names);
     }
+  }
+
+  @SubCommand(
+    selectors = "corrects",
+    usage = "usage.players",
+    description = "help.corrects",
+    permission = COMMAND_CORRECTIONS
+  )
+  public void corrects(User user, @Optional Player[] selectedPlayers) {
+    MessageChannel channel = MessageChannel.CORRECTIONS;
+    boolean enabled = user.receives(channel);
+    if (selectedPlayers == null) {
+      user.toggleReceive(channel);
+      user.removeChannelConstraint(channel);
+      user.sendTranslatedMessage(enabled ? "corrects.off" : "corrects.all");
+      return;
+    }
+
+    filterPlayers(user, channel, selectedPlayers);
+    if (!enabled) {
+      user.toggleReceive(channel);
+    }
+    user.sendTranslatedMessage("corrects.players", describePlayerList(user, selectedPlayers));
+  }
+
+  private static void filterPlayers(User user, MessageChannel channel, Player[] players) {
+    Set<UUID> ids = Arrays.stream(players).map(Entity::getUniqueId).collect(Collectors.toSet());
+    user.setChannelConstraint(channel, player -> ids.contains(player.getUniqueId()));
   }
 
   private static String describePlayerList(User user, Player[] players) {

@@ -135,7 +135,7 @@ dependencies {
   // Bundled libraries.
   implementation("ac.intave:access:15.1.1") { isTransitive = false }
   implementation("ac.intave:samples:0.0.21") { isTransitive = false }
-  implementation("ac.intave:cloud-protocol:0.0.21") { isTransitive = false }
+  implementation("ac.intave:cloud-protocol:0.0.22") { isTransitive = false }
   implementation("it.unimi.dsi:fastutil:8.5.18")
   implementation("com.viaversion:nbt:5.4.1")
   implementation("net.bytebuddy:byte-buddy:1.18.2")
@@ -290,7 +290,7 @@ bukkit {
 
     node("staff", "Investigate player violations and view or remove bans.",
       "alert.receive", "command.version", "command.info", "command.cps", "command.history", "command.violations",
-      "command.bans", "command.unban", "command.language"
+      "command.corrections", "command.bans", "command.unban", "command.language"
     )
     node("admin", "Manage checks, cloud operations and server diagnostics.",
       "staff", "command", "command.verbose", "command.check", "command.cloud", "command.diagnostics",
@@ -306,6 +306,7 @@ bukkit {
     node("command.bans", "List active bans.")
     node("command.unban", "Remove a ban and its inherited entries.")
     node("command.violations", "Receive verbose violation output.")
+    node("command.corrections", "Watch corrections applied to players.")
     node("command.debug", "Toggle live debug channels and overlays.")
     node("command.check.enable", "Enable a check.")
     node("command.check.disable", "Temporarily disable a check.")

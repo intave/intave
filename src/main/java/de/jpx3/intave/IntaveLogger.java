@@ -171,6 +171,10 @@ public final class IntaveLogger extends PluginLogger {
     logToFile("(DET) " + violation);
   }
 
+  public void correction(String correction) {
+    logToFile("(COR) " + correction);
+  }
+
   public void commandExecution(String command) {
     if (ConsoleOutput.COMMAND_EXECUTION_DEBUG) {
       command = ChatColor.stripColor(command);

@@ -51,7 +51,7 @@ final class CommandPermissionsTest {
     assertEquals(Set.of(ADMIN, TRUST_GREEN), opDefaults);
     Set<String> staff = grants(nodes, STAFF);
     assertEquals(Set.of(STAFF, ALERT_RECEIVE, COMMAND_VERSION, COMMAND_INFO, COMMAND_CPS, COMMAND_HISTORY,
-      COMMAND_VIOLATIONS, COMMAND_BANS, COMMAND_UNBAN, COMMAND_LANGUAGE), staff);
+      COMMAND_VIOLATIONS, COMMAND_CORRECTIONS, COMMAND_BANS, COMMAND_UNBAN, COMMAND_LANGUAGE), staff);
     var player = sender(org.bukkit.entity.Player.class, staff, new ArrayList<>());
     CommandStage root = BaseStage.singletonInstance();
     assertTrue(root.tabComplete(player, "").containsAll(List.of("bans", "unban")));
@@ -72,6 +72,7 @@ final class CommandPermissionsTest {
       || node.equals(BYPASS) || node.equals(COMMAND_NOUPDATE)));
     assertEquals(Set.of(COMMAND_VERBOSE, COMMAND_VIOLATIONS, COMMAND_INFO, COMMAND_DEBUG), grants(nodes, COMMAND_VERBOSE));
     assertEquals(COMMAND_VIOLATIONS, MessageChannel.VIOLATION_FINE.permission());
+    assertEquals(COMMAND_CORRECTIONS, MessageChannel.CORRECTIONS.permission());
     assertEquals(COMMAND_DIAGNOSTICS_FLAGS, MessageChannel.DIAGNOSTIC_FLAGS.permission());
     assertEquals(COMMAND_DEBUG, MessageChannel.DEBUG_PACKETS.permission());
   }
@@ -90,6 +91,17 @@ final class CommandPermissionsTest {
       }
     }
     return granted;
+  }
+
+  @Test
+  void correctsHasAnIndependentPlayerPermission() {
+    CommandStage root = BaseStage.singletonInstance();
+    var permissions = Set.of(COMMAND_CORRECTIONS);
+    var staff = sender(org.bukkit.entity.Player.class, permissions, new ArrayList<>());
+    assertEquals(List.of("corrects"), root.tabComplete(staff, ""));
+    assertFalse(root.canSuggest(sender(ConsoleCommandSender.class, permissions, new ArrayList<>()), "corrects"));
+    var verbose = sender(org.bukkit.entity.Player.class, Set.of(COMMAND_VIOLATIONS), new ArrayList<>());
+    assertFalse(root.canSuggest(verbose, "corrects"));
   }
 
   @Test

@@ -17,6 +17,7 @@ import ac.intave.access.cloud.CloudCapability;
 import ac.intave.access.cloud.CloudUnavailableException;
 import ac.intave.access.player.UnknownPlayerException;
 import ac.intave.cloud.protocol.Identity;
+import ac.intave.cloud.protocol.packets.ServerboundCorrection;
 import ac.intave.cloud.protocol.packets.player.ClientboundRespondPlaytime;
 import ac.intave.cloud.protocol.packets.player.ClientboundViolationHistoryResponse;
 import ac.intave.cloud.protocol.packets.player.ServerboundRequestPlaytime;
@@ -65,6 +66,7 @@ import com.google.common.util.concurrent.MoreExecutors;
 import com.google.gson.JsonObject;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.accessbackend.IntaveAccessService;
+import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.cloud.protocol.Attestation;
 import de.jpx3.intave.cloud.protocol.Attestations;
 import de.jpx3.intave.cloud.protocol.CloudToken;
@@ -76,6 +78,9 @@ import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.command.PlayerInfoCompletion;
 import de.jpx3.intave.command.stages.BaseStage;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionProcessor;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.nayoro.Nayoro;
 import de.jpx3.intave.module.nayoro.OperationalMode;
@@ -1050,11 +1055,15 @@ final class CloudPlayerTest {
   }
 
   @Test
-  void flagDiagnosticsStayLocalAcrossChannelUpdatesAndEndAtLogout() {
+  void flagDiagnosticsAndCorrectionsStayLocalAcrossChannelUpdatesAndEndAtLogout() {
     var flags = MessageChannel.DIAGNOSTIC_FLAGS;
+    var corrections = MessageChannel.CORRECTIONS;
     user.toggleReceive(flags);
+    user.toggleReceive(corrections);
     channel.writeInbound(new ClientboundMessageChannels(PLAYER_ID, Set.of("violation_fine")));
     assertTrue(channels.active(flags));
+    assertTrue(channels.active(corrections));
+    assertTrue(corrections.receivers().contains(player));
     assertTrue(flags.receivers().contains(player));
     assertNull(channel.readOutbound());
 
@@ -1070,11 +1079,14 @@ final class CloudPlayerTest {
 
     channels.unregister();
     assertFalse(channels.active(flags));
+    assertFalse(channels.active(corrections));
+    assertFalse(corrections.receivers().contains(player));
     assertFalse(flags.receivers().contains(player));
     channels = new MessageChannelSubscriptions(user);
     channel.writeInbound(new ClientboundMessageChannels(PLAYER_ID, update.active()));
     assertTrue(channels.active(MessageChannel.VIOLATION_FINE));
     assertFalse(channels.active(flags));
+    assertFalse(channels.active(corrections));
   }
 
   @Test
@@ -1797,6 +1809,31 @@ final class CloudPlayerTest {
 
     assertNull(channel.readOutbound());
     assertEquals(requestId, report.requestId());
+  }
+
+  @Test
+  void onlyCompletedCorrectionsReachASupportingMonolith() throws ReflectiveOperationException {
+    var processor = new CorrectionProcessor(message -> {});
+    processor.setPlugin(pluginWithCloud());
+    var correction = Correction.builderFor(Movement.class)
+      .withType(CorrectionType.MOVEMENT_SETBACK)
+      .withReason("simulation_mismatch")
+      .withDetails("local details")
+      .build();
+    var pending = processor.processCorrection(user, correction);
+    assertNull(channel.readOutbound());
+    pending.applied();
+    pending.applied();
+    var packet = assertInstanceOf(ServerboundCorrection.class, channel.readOutbound());
+    assertEquals(PLAYER_ID, packet.playerId());
+    assertEquals("movement", packet.check());
+    assertEquals("MOVEMENT_SETBACK", packet.type());
+    assertEquals("simulation_mismatch", packet.reason());
+    assertNull(channel.readOutbound());
+
+    session.protocol().overrideAvailablePackets(SERVERBOUND, Set.of("VIOLATION"));
+    assertTrue(processor.apply(user, correction, () -> {}));
+    assertNull(channel.readOutbound());
   }
 
   @Test

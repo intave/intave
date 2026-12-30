@@ -19,6 +19,7 @@ import ac.intave.cloud.protocol.Identity;
 import ac.intave.cloud.protocol.Packet;
 import ac.intave.cloud.protocol.listener.Serverbound;
 import ac.intave.cloud.protocol.packets.ServerboundCommand;
+import ac.intave.cloud.protocol.packets.ServerboundCorrection;
 import ac.intave.cloud.protocol.packets.ServerboundRequestTrustfactor;
 import ac.intave.cloud.protocol.packets.base.ServerboundIncidentIdRequest;
 import ac.intave.cloud.protocol.packets.player.Ban;
@@ -52,6 +53,7 @@ import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Task;
 import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
 import de.jpx3.intave.player.PlayerKick;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
@@ -534,6 +536,24 @@ public final class Cloud {
 		Objects.requireNonNull(value, "value");
 		target.sendUserPacket(user, id -> new ServerboundPlayerStoreSet(id, key, value));
 		return true;
+	}
+
+	public void reportCorrection(Player player, Correction correction) {
+		Session target = session;
+		if (target == null || !target.canSend(ServerboundCorrection.class)) {
+			return;
+		}
+		User user = UserRepository.userOf(player);
+		if (!user.hasPlayer() || user.player() != player) {
+			return;
+		}
+		try {
+			target.sendUserReport(user, id -> new ServerboundCorrection(
+				id, correction.checkName(), correction.type().name(), correction.reason()
+			));
+		} catch (RuntimeException exception) {
+			IntaveLogger.logger().warn("Failed to report correction to cloud: " + Session.describeFailure(exception));
+		}
 	}
 
 	public void reportCommandExecution(User user, String rawCommand, String command, String check, String threshold) {

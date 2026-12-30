@@ -16,6 +16,7 @@ import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckService;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.CorrectionProcessor;
 import de.jpx3.intave.module.feedback.analysis.FeedbackEvent;
 import de.jpx3.intave.module.feedback.analysis.FeedbackPosition;
 import de.jpx3.intave.module.feedback.analysis.FeedbackStatus;
@@ -85,6 +86,7 @@ public final class NativeFeedbackTestSupport implements AutoCloseable {
 		modules = (Map<Class<? extends Module>, Module>) mappings.get(pool);
 		savedModules = new HashMap<>(modules);
 		modules.put(PhysicsTestRecorder.class, new PhysicsTestRecorder());
+		register(new CorrectionProcessor(message -> {}));
 		FeedbackReceiver receiver = (FeedbackReceiver) ReflectionFactory.getReflectionFactory()
 			.newConstructorForSerialization(FeedbackReceiver.class, Object.class.getConstructor()).newInstance();
 		linker.linkSubscriptionsIn(receiver);

@@ -12,8 +12,8 @@
 package de.jpx3.intave.module.event;
 
 import com.google.common.collect.Maps;
-import de.jpx3.intave.module.event.*;
 import de.jpx3.intave.module.Module;
+import de.jpx3.intave.module.Modules;
 
 import java.util.Map;
 import java.util.function.Consumer;
@@ -41,13 +41,16 @@ public final class CustomEvents extends Module {
   public <T extends IntaveEvent> T invokeEvent(Class<T> eventClass, Consumer<T> applier) {
     T eventInstance = activeInstanceOf(eventClass);
     applier.accept(eventInstance);
-    callEvent(eventInstance);
-    eventInstance.referenceInvalidate();
-    return eventInstance;
+    return invokeEvent(eventInstance);
   }
 
-  private void callEvent(IntaveEvent event) {
-    plugin.eventLinker().fireEvent(event);
+  public <T extends IntaveEvent> T invokeEvent(T eventInstance) {
+    try {
+      Modules.linker().bukkitEvents().fireEvent(eventInstance);
+      return eventInstance;
+    } finally {
+      eventInstance.referenceInvalidate();
+    }
   }
 
   private <T extends IntaveEvent> T activeInstanceOf(Class<T> eventClass) {

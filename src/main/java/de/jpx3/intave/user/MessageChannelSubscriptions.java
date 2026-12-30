@@ -9,7 +9,7 @@ import java.util.Set;
 
 public final class MessageChannelSubscriptions {
   private static final long NOT_LOADED = -1;
-  private static final Set<MessageChannel> SESSION_ONLY = EnumSet.of(MessageChannel.DIAGNOSTIC_FLAGS);
+  private static final Set<MessageChannel> SESSION_ONLY = EnumSet.of(MessageChannel.DIAGNOSTIC_FLAGS, MessageChannel.CORRECTIONS);
 
   private final User user;
   private final Set<MessageChannel> pending = EnumSet.noneOf(MessageChannel.class);

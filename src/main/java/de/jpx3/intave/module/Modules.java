@@ -13,6 +13,7 @@ package de.jpx3.intave.module;
 
 import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.module.actionbar.ActionBarDisplayer;
+import de.jpx3.intave.module.correction.CorrectionProcessor;
 import de.jpx3.intave.module.debug.DebugBoxRenderer;
 import de.jpx3.intave.module.event.CustomEvents;
 import de.jpx3.intave.module.feedback.FeedbackReceiver;
@@ -74,6 +75,10 @@ public final class Modules {
 
   public static ViolationProcessor violationProcessor() {
     return find(ViolationProcessor.class);
+  }
+
+  public static CorrectionProcessor correctionProcessor() {
+    return find(CorrectionProcessor.class);
   }
 
   public static CustomEvents eventInvoker() {

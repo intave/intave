@@ -18,6 +18,7 @@ import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckConfiguration;
 import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.CorrectionProcessor;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.linker.OneForAll;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
@@ -88,6 +89,7 @@ abstract class ProtocolPacketTestBase {
   private World world;
   private Map<Class<?>, Object> modules;
   private Object savedProcessor;
+  private Object savedCorrections;
   private Object savedRecorder;
   private Object savedLogging;
   private Object savedTrustFactors;
@@ -113,6 +115,7 @@ abstract class ProtocolPacketTestBase {
     savedTrustFactors = modules.get(TrustFactorService.class);
     savedRecorder = modules.put(PhysicsTestRecorder.class, new PhysicsTestRecorder());
     savedProcessor = modules.put(ViolationProcessor.class, new ViolationProcessor());
+    savedCorrections = modules.put(CorrectionProcessor.class, new CorrectionProcessor(message -> {}));
     savedLogging = modules.put(PacketLogging.class, new PacketLogging() {
       @Override
       public void logSystemMessage(User target, Supplier<String> message) {
@@ -146,6 +149,7 @@ abstract class ProtocolPacketTestBase {
       if (modules != null) {
         restoreModule(PhysicsTestRecorder.class, savedRecorder);
         restoreModule(ViolationProcessor.class, savedProcessor);
+        restoreModule(CorrectionProcessor.class, savedCorrections);
         restoreModule(PacketLogging.class, savedLogging);
         restoreModule(TrustFactorService.class, savedTrustFactors);
       }

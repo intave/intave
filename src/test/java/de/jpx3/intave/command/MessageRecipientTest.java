@@ -286,7 +286,7 @@ final class MessageRecipientTest {
     var channels = EnumSet.noneOf(MessageChannel.class);
     List<String> chat = new ArrayList<>();
     UUID id = UUID.randomUUID();
-    var permissions = Set.of(ALERT_RECEIVE, COMMAND_VIOLATIONS, COMMAND_INFO);
+    var permissions = Set.of(ALERT_RECEIVE, COMMAND_VIOLATIONS, COMMAND_CORRECTIONS, COMMAND_INFO);
     Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
       (proxy, method, args) -> switch (method.getName()) {
         case "getUniqueId" -> id;
@@ -322,6 +322,12 @@ final class MessageRecipientTest {
       tracker.receiveClientOptions(user, packet);
       commands.execute(player, "verbose");
       assertTrue(chat.remove(0).endsWith("Verbose ist für alle Spieler aktiv."));
+      commands.execute(player, "corrects");
+      assertTrue(chat.remove(0).endsWith("Korrekturen für alle Spieler werden angezeigt."));
+      assertTrue(channels.contains(MessageChannel.CORRECTIONS));
+      commands.execute(player, "corrects");
+      assertTrue(chat.remove(0).endsWith("Korrekturmeldungen deaktiviert."));
+      assertFalse(channels.contains(MessageChannel.CORRECTIONS));
       assertTrue(channels.contains(MessageChannel.VIOLATION_FINE));
       commands.execute(player, "alerts");
       assertTrue(chat.remove(0).endsWith("Alerts aktiviert."));

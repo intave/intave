@@ -21,7 +21,11 @@ import de.jpx3.intave.check.combat.killaura.CivbreakHeuristic;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.interaction.InteractionTestSupport;
 import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.module.CorrectionTestExtension;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.module.correction.CorrectionListener;
+import de.jpx3.intave.module.correction.CorrectionType;
+import de.jpx3.intave.module.correction.CorrectionProcessor;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.module.violation.ViolationProcessor;
 import de.jpx3.intave.packet.contract.Packet;
@@ -74,6 +78,7 @@ import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Field;
@@ -96,6 +101,7 @@ import static de.jpx3.intave.share.PlayerDigAction.*;
 import static de.jpx3.intave.version.MinecraftVersions.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+@ExtendWith(CorrectionTestExtension.class)
 final class BreakSpeedPacketTest {
   private static final BlockPosition TARGET = new BlockPosition(3, 64, -2);
   private final PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();

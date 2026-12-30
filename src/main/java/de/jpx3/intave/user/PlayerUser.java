@@ -100,7 +100,7 @@ final class PlayerUser implements User {
 	private final MetadataBundle metadata;
   private final PermissionCache permissionCache;
   private final MessageChannelSubscriptions subscriptions;
-  private final Map<MessageChannel, Predicate<Player>> channelConstraints = Maps.newEnumMap(MessageChannel.class);
+  private final Map<MessageChannel, Predicate<Player>> channelConstraints = Maps.newConcurrentMap();
   private final Map<Material, Material> typeTranslations = Maps.newEnumMap(Material.class);
   private final BlockCache blockStateAccess;
   private final long birth = System.currentTimeMillis();

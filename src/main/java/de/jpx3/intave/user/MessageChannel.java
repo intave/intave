@@ -20,6 +20,7 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 
 import static de.jpx3.intave.user.permission.IntavePermissions.ALERT_RECEIVE;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_CORRECTIONS;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DEBUG;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_FLAGS;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_VIOLATIONS;
@@ -53,6 +54,7 @@ public enum MessageChannel {
 	DEBUG_REACH(COMMAND_DEBUG),
 	DEBUG_TELEPORT(COMMAND_DEBUG),
 	DIAGNOSTIC_FLAGS(COMMAND_DIAGNOSTICS_FLAGS),
+	CORRECTIONS(COMMAND_CORRECTIONS),
 	VIOLATION_FINE(COMMAND_VIOLATIONS),
 	VIOLATION_SIMPLE(COMMAND_VIOLATIONS),
 	ALERTS(ALERT_RECEIVE);
