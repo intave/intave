@@ -15,6 +15,8 @@ import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
@@ -28,6 +30,11 @@ import org.bukkit.ChatColor;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 
 public final class InvalidRelease extends CheckPart<Protocol> {
+	private static final Correction RESET_ITEM = Correction.builderFor(Protocol.class)
+		.withType(CorrectionType.ITEM_USE_PREVENTION)
+		.withReason("invalid_release")
+		.build();
+
 	public InvalidRelease(Protocol parentCheck) {
 		super(parentCheck);
 	}
@@ -49,7 +56,7 @@ public final class InvalidRelease extends CheckPart<Protocol> {
 				Modules.violationProcessor().processViolation(violation);
 				InventoryMetadata inventory = user.meta().inventory();
 				inventory.lastFoodConsumptionBlockRequest = System.currentTimeMillis();
-				inventory.releaseItemNextTick();
+				inventory.releaseItemNextTick(RESET_ITEM);
 				if (user.receives(MessageChannel.DEBUG_ITEM_USE)) {
 					user.sendMessage(IntavePlugin.prefix() + "Requesting item usage reset because of " + ChatColor.RED + "an invalid release packet");
 				}

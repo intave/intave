@@ -95,6 +95,9 @@ public final class FeedbackTestClient implements AutoCloseable {
         }
         if (args[0] instanceof PositionMoveRotation change) {
           teleports.add(change.position());
+          if (args.length == 3 && args[2] instanceof Runnable onSent) {
+            onSent.run();
+          }
           return null;
         }
       }

@@ -15,6 +15,8 @@ import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerRotation;
@@ -24,6 +26,11 @@ import static de.jpx3.intave.packet.ListenerPriority.EARLY;
 import static de.jpx3.intave.packet.ListenerStage.MUTABLE;
 
 public final class InvalidPitch extends CheckPart<Protocol> {
+  private static final Correction INVALID_PITCH = Correction.builderFor(Protocol.class)
+    .withType(CorrectionType.ROTATION_MODIFICATION)
+    .withReason("invalid_pitch")
+    .build();
+
   public InvalidPitch(Protocol parentCheck) {
     super(parentCheck);
   }
@@ -33,7 +40,7 @@ public final class InvalidPitch extends CheckPart<Protocol> {
     if (user.meta().movement().ignoresMovement(packet)) return;
     float rotationPitch = packet.pitch();
     if (Math.abs(rotationPitch) > 90.000001f) {
-      packet.setPitch(0f);
+      Modules.correctionProcessor().apply(user, INVALID_PITCH, () -> packet.setPitch(0f));
       String details = "pitch at " + MathHelper.formatDouble(rotationPitch, 4);
       Violation violation = Violation.builderFor(Protocol.class)
         .forUser(user).withTranslatedMessage("violation.invalidRotation").withDetails(details)

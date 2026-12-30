@@ -14,6 +14,9 @@ package de.jpx3.intave.check.network.protocol;
 import de.jpx3.intave.check.CheckPart;
 import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.math.Hypot;
+import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.packet.contract.immutable.ClientSettingsPacket;
 import de.jpx3.intave.share.Cancellable;
@@ -23,6 +26,11 @@ import de.jpx3.intave.user.meta.MovementMetadata;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 
 public final class SkinBlinker extends CheckPart<Protocol> {
+  private static final Correction SKIN_BLINK = Correction.builderFor(Protocol.class)
+    .withType(CorrectionType.PACKET_CANCELLATION)
+    .withReason("skin_blink")
+    .build();
+
   public SkinBlinker(Protocol parentCheck) {
     super(parentCheck);
   }
@@ -40,7 +48,7 @@ public final class SkinBlinker extends CheckPart<Protocol> {
       return;
     }
     if ((keyForward != 0 || keyStrafe != 0) && distanceMoved > 0.1) {
-      cancellable.setCancelled(true);
+      Modules.correctionProcessor().apply(user, SKIN_BLINK, () -> cancellable.setCancelled(true));
     }
   }
 }

@@ -186,14 +186,14 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
             if (meta.violationLevel > 10) {
               meta.violationLevel = Math.min(12, meta.violationLevel);
               if (meta.mitigationLevel > 8) {
-                user.nerf(CANCEL, "TBX2");
-                user.nerf(DMG_MEDIUM, "TBX2");
-                user.nerf(DMG_ARMOR_INEFFECTIVE, "TBX2");
-                user.nerf(CRITICALS, "TBX2");
+                user.nerf(CANCEL, Timer.class, "TBX2");
+                user.nerf(DMG_MEDIUM, Timer.class, "TBX2");
+                user.nerf(DMG_ARMOR_INEFFECTIVE, Timer.class, "TBX2");
+                user.nerf(CRITICALS, Timer.class, "TBX2");
               }
             }
             if (meta.mitigationLevel > 8) {
-              user.nerf(SHORT_CANCEL, "TBX2");
+              user.nerf(SHORT_CANCEL, Timer.class, "TBX2");
             }
           }
         }
@@ -220,14 +220,14 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
           if (meta.violationLevel > 10) {
             meta.violationLevel = Math.min(12, meta.violationLevel);
             if (meta.mitigationLevel > 15) {
-              user.nerf(CANCEL, "TBX1");
-              user.nerf(DMG_MEDIUM, "TBX1");
-              user.nerf(DMG_ARMOR_INEFFECTIVE, "TBX1");
-              user.nerf(CRITICALS, "TBX1");
+              user.nerf(CANCEL, Timer.class, "TBX1");
+              user.nerf(DMG_MEDIUM, Timer.class, "TBX1");
+              user.nerf(DMG_ARMOR_INEFFECTIVE, Timer.class, "TBX1");
+              user.nerf(CRITICALS, Timer.class, "TBX1");
             }
           }
           if (meta.mitigationLevel > 15) {
-            user.nerf(SHORT_CANCEL, "TBX1");
+            user.nerf(SHORT_CANCEL, Timer.class, "TBX1");
           }
         }
       } else {

@@ -19,6 +19,9 @@ import de.jpx3.intave.check.MetaCheckPart;
 import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.executor.task.Tasks;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionContext;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.feedback.EmptyFeedbackCallback;
 import de.jpx3.intave.module.feedback.FeedbackOptions;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
@@ -33,6 +36,9 @@ import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.Position;
+import de.jpx3.intave.share.PositionMoveRotation;
+import de.jpx3.intave.share.Relative;
+import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.AbilityMetadata;
@@ -262,15 +268,18 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
     }
 
     timer.lastTimerFlag = System.currentTimeMillis();
-    if (!fromClientTickEnd) {
-      user.meta().movement().invalidMovement = true;
-    }
     statisticApply(user, CheckStatistics::increaseFails);
     if (!user.meta().movement().isInVehicle()) {
-      user.teleport(setbackPosition);
+      setback(user, setbackPosition, "timer", !fromClientTickEnd);
+    } else if (!fromClientTickEnd) {
+      Correction correction = Correction.builderFor(Timer.class)
+        .withType(CorrectionType.PACKET_CANCELLATION)
+        .withReason("timer")
+        .build();
+      Modules.correctionProcessor().apply(user, correction, () -> user.meta().movement().invalidMovement = true);
     }
     if (context.violationLevelAfter() > 50) {
-      user.nerfPermanently(AttackNerfStrategy.DMG_HIGH, "timer");
+      user.nerfPermanently(AttackNerfStrategy.DMG_HIGH, Timer.class, "timer");
     }
   }
 
@@ -291,51 +300,66 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
       .build();
     Modules.violationProcessor().processViolation(violation);
     if (!user.meta().movement().isInVehicle()) {
-      user.teleport(setbackPosition);
+      setback(user, setbackPosition, "blink", false);
     }
   }
 
-  @BukkitEventSubscription
-  public void receiveItemConsume(PlayerItemConsumeEvent event) {
-    cancelOnPacketOverflow(event.getPlayer(), event);
-  }
-
-  @BukkitEventSubscription
-  public void receiveBowShoot(EntityShootBowEvent event) {
-    cancelOnPacketOverflow(event.getEntity(), event);
-  }
-
-  @BukkitEventSubscription
-  public void receiveHealthUpdate(EntityRegainHealthEvent event) {
-    cancelOnPacketOverflow(event.getEntity(), event);
-  }
-
-  @BukkitEventSubscription
-  public void receiveAttackUpdate(EntityDamageByEntityEvent event) {
-    Entity damager = event.getDamager();
-    if (!(damager instanceof Player) || event.getCause() != EntityDamageEvent.DamageCause.ENTITY_ATTACK) {
+  private void setback(User user, Position position, String reason, boolean invalidateMovement) {
+    Correction correction = Correction.builderFor(Timer.class)
+      .withType(CorrectionType.MOVEMENT_SETBACK)
+      .withReason(reason)
+      .build();
+    CorrectionContext context = Modules.correctionProcessor().processCorrection(user, correction);
+    if (context.isCancelled()) {
       return;
     }
-    Player player = (Player) damager;
-    int threshold = trustFactorSetting("act", player);
-    int delay = trustFactorSetting("acl", player);
-    cancelOnPacketOverflow(player, event, threshold, delay);
-    if (System.currentTimeMillis() - metaOf(player).lastTimerFlag < ATTACK_CANCEL_MILLIS) {
-      event.setCancelled(true);
+    if (invalidateMovement) {
+      user.meta().movement().invalidMovement = true;
+    }
+    user.teleport(PositionMoveRotation.withoutMotion(position, Rotation.zero()), Relative.RELATIVE_ROTATION, context::applied);
+  }
+
+  @BukkitEventSubscription(ignoreCancelled = true)
+  public void receiveItemConsume(PlayerItemConsumeEvent event) {
+    cancelOnPacketOverflow(event.getPlayer(), event, CorrectionType.ITEM_USE_PREVENTION, "consume");
+  }
+
+  @BukkitEventSubscription(ignoreCancelled = true)
+  public void receiveBowShoot(EntityShootBowEvent event) {
+    cancelOnPacketOverflow(event.getEntity(), event, CorrectionType.ITEM_USE_PREVENTION, "bow");
+  }
+
+  @BukkitEventSubscription(ignoreCancelled = true)
+  public void receiveHealthUpdate(EntityRegainHealthEvent event) {
+    cancelOnPacketOverflow(event.getEntity(), event, CorrectionType.HEALING_PREVENTION, "healing");
+  }
+
+  @BukkitEventSubscription(ignoreCancelled = true)
+  public void receiveAttackUpdate(EntityDamageByEntityEvent event) {
+    if (event.getCause() == EntityDamageEvent.DamageCause.ENTITY_ATTACK) {
+      cancelOnPacketOverflow(event.getDamager(), event, CorrectionType.ATTACK_PREVENTION, "attack");
     }
   }
 
-  private void cancelOnPacketOverflow(Entity entity, Cancellable event) {
-    if (entity instanceof Player) {
-      cancelOnPacketOverflow((Player) entity, event, DEFAULT_CANCEL_THRESHOLD, DEFAULT_CANCEL_MILLIS);
+  private void cancelOnPacketOverflow(Entity entity, Cancellable event, CorrectionType type, String reason) {
+    if (!(entity instanceof Player) || event.isCancelled()) {
+      return;
     }
-  }
-
-  private void cancelOnPacketOverflow(Player player, Cancellable event, long threshold, long delayMillis) {
+    Player player = (Player) entity;
     User user = userOf(player);
+    boolean attack = type == CorrectionType.ATTACK_PREVENTION;
+    long threshold = attack ? trustFactorSetting("act", player) : DEFAULT_CANCEL_THRESHOLD;
+    long delay = attack ? trustFactorSetting("acl", player) : DEFAULT_CANCEL_MILLIS;
     long sinceFlag = System.currentTimeMillis() - metaOf(user).lastTimerFlag;
-    if (sinceFlag < delayMillis && violationLevelOf(user) > threshold) {
-      event.setCancelled(true);
+    boolean overflow = sinceFlag < delay && violationLevelOf(user) > threshold;
+    if (!overflow && !(attack && sinceFlag < ATTACK_CANCEL_MILLIS)) {
+      return;
+    }
+    Correction correction = Correction.builderFor(Timer.class)
+      .withType(type)
+      .withReason(reason)
+      .build();
+    if (Modules.correctionProcessor().apply(user, correction, () -> event.setCancelled(true)) && overflow) {
       player.updateInventory();
     }
   }

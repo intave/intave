@@ -15,6 +15,9 @@ import de.jpx3.intave.check.CheckStatistics;
 import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.CorrectionListener;
+import de.jpx3.intave.module.correction.CorrectionProcessor;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.FeedbackTestClient;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
@@ -42,6 +45,7 @@ import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
+import java.util.ArrayList;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.junit.jupiter.api.AfterEach;
@@ -163,6 +167,26 @@ final class PlayerTimeClientTickEndTest {
       client.receiveClientTickEnd();
       assertEquals(2, reports);
       assertEquals(List.of(beforeMove, afterMove), client.teleports);
+    }
+  }
+
+  @Test
+  void vetoedTimerSetbackPreservesMovementAndStillReportsTheViolation() throws Exception {
+    var applied = new ArrayList<String>();
+    feedback.register(new CorrectionProcessor(applied::add));
+    try (var client = new FeedbackTestClient(47); var listener = new CorrectionListener(feedback, event -> {
+      assertEquals(CorrectionType.MOVEMENT_SETBACK, event.correction().type());
+      event.setCancelled(true);
+    })) {
+      var timer = metaOf(client);
+      timer.gameJoinReceived = true;
+      timer.time = now + TimeUnit.MILLISECONDS.toNanos(500);
+      timer.queuedLimit = timer.time - TICK_NANOS;
+      check.receiveMovement(client.user);
+      assertEquals(1, reports);
+      assertFalse(client.user.meta().movement().invalidMovement);
+      assertTrue(client.teleports.isEmpty());
+      assertTrue(applied.isEmpty());
     }
   }
 

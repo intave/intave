@@ -25,6 +25,8 @@ import de.jpx3.intave.check.network.protocol.constraints.ScreenHistory;
 import de.jpx3.intave.check.network.protocol.constraints.ScreenHistory.Menu;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.feedback.FeedbackRequest;
 import de.jpx3.intave.module.feedback.key.KeyGenerator;
 import de.jpx3.intave.module.feedback.key.KeyGenerators;
@@ -312,20 +314,26 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   public void receiveResourcePack(User user, Cancellable cancellable, ResourcePackStatusPacket packet) {
     String hash = packet.hash();
     if (hash != null && !packOffers.receive(hash, packet.action())) {
-      rejectPacket(user, cancellable, packet, "resource pack status " + packet.action() + " does not match an outstanding offer");
+      rejectPacket(user, cancellable, packet, "unexpected_pack_status", "resource pack status " + packet.action() + " does not match an outstanding offer");
     }
   }
 
   @OnReceive(state = PLAY)
   public void receiveSpectateTeleport(User user, Cancellable cancellable, SpectatePacket packet) {
     if (!user.meta().abilities().maySendSpectatorAction()) {
-      rejectPacket(user, cancellable, packet, "spectator teleport outside spectator mode");
+      rejectPacket(user, cancellable, packet, "unexpected_spectate", "spectator teleport outside spectator mode");
     }
   }
 
-  private void rejectPacket(User user, Cancellable cancellable, Packet packet, String reason) {
-    cancellable.setCancelled(true);
-    Modules.violationProcessor().processViolation(buildRejectedPacketViolation(user, packet, reason));
+  private void rejectPacket(User user, Cancellable cancellable, Packet packet, String reason, String details) {
+    CorrectionType type = packet instanceof EntityUsePacket ? CorrectionType.ATTACK_PREVENTION : CorrectionType.PACKET_CANCELLATION;
+    Correction correction = Correction.builderFor(Protocol.class)
+      .withType(type)
+      .withReason(reason)
+      .withDetails(packet.type().lookupName() + " " + details)
+      .build();
+    Modules.correctionProcessor().apply(user, correction, () -> cancellable.setCancelled(true));
+    Modules.violationProcessor().processViolation(buildRejectedPacketViolation(user, packet, details));
   }
 
   Violation buildRejectedPacketViolation(User user, Packet packet, String reason) {
@@ -446,7 +454,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
       return;
     }
     if (user.meta().inventory().inventoryOpen() && user.meta().inventory().forceInventoryOnClickOpen) {
-      rejectPacket(user, cancellable, packet, "attack while inventory is open");
+      rejectPacket(user, cancellable, packet, "inventory_attack", "attack while inventory is open");
     }
   }
 
@@ -466,7 +474,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     BlockPosition expected = user.protocolVersion() == VER_1_7_10 ? BYTE_Y_AIR_USE : AIR_USE;
     RawVector3d cursor = packet.hitPosition();
     if (!expected.equals(packet.blockPosition()) || cursor == null || cursor.lengthSqr() != 0.0) {
-      rejectPacket(user, cancellable, packet, "invalid target or cursor for use in air");
+      rejectPacket(user, cancellable, packet, "invalid_air_use", "invalid target or cursor for use in air");
     }
   }
 
@@ -653,7 +661,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
     }
     String reason = legacyActions.receive(packet.playerAction(), user.meta());
     if (reason != null) {
-      rejectPacket(user, cancellable, packet, reason);
+      rejectPacket(user, cancellable, packet, "legacy_action_order", reason);
     }
   }
 
@@ -722,7 +730,7 @@ public final class Constraints extends PlayerCheckPart<Protocol> {
   public void filterVehicleInput(User user, Cancellable cancellable, PlayerInputPacket packet) {
     // The client can start steering before we receive the mount acknowledgement.
     if (!packet.hasDigitalInput() && user.meta().movement().pendingVehicleMounts.get() == 0 && canTrackLegacyActions(user)) {
-      rejectPacket(user, cancellable, packet, "vehicle input while on foot");
+      rejectPacket(user, cancellable, packet, "unexpected_vehicle_input", "vehicle input while on foot");
     }
   }
 

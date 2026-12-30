@@ -14,6 +14,8 @@ package de.jpx3.intave.check.network.protocol;
 import de.jpx3.intave.check.PlayerCheckPart;
 import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.module.Modules;
+import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
@@ -34,6 +36,11 @@ import static de.jpx3.intave.packet.contract.PacketType.Client.POSITION_LOOK;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_2;
 
 public final class MoveTickLimit extends PlayerCheckPart<Protocol> {
+  private static final Correction TOO_MANY_MOVES = Correction.builderFor(Protocol.class)
+    .withType(CorrectionType.PACKET_CANCELLATION)
+    .withReason("movement_tick_limit")
+    .build();
+
   private final int violationLevel;
   private int movementPacketsSinceTickEnd;
   private long pendingPositionPacketNumber;
@@ -49,7 +56,7 @@ public final class MoveTickLimit extends PlayerCheckPart<Protocol> {
       return;
     }
     if (countUnconfirmedPosition(user)) {
-      cancellable.setCancelled(true);
+      Modules.correctionProcessor().apply(user, TOO_MANY_MOVES, () -> cancellable.setCancelled(true));
       return;
     }
     if (user.meta().movement().ignoresMovement(packet) || packet.isVehicleMove()) {
@@ -57,7 +64,9 @@ public final class MoveTickLimit extends PlayerCheckPart<Protocol> {
     }
     if (event.packetId() == POSITION_LOOK && Boolean.FALSE.equals(packet.onGround())
       && Boolean.FALSE.equals(packet.horizontalCollision()) && handleTeleportPosition(user, event.incomingPacketNumber())) return;
-    if (countMovement(user)) cancellable.setCancelled(true);
+    if (countMovement(user)) {
+      Modules.correctionProcessor().apply(user, TOO_MANY_MOVES, () -> cancellable.setCancelled(true));
+    }
   }
 
   private boolean handleTeleportPosition(User user, long packetNumber) {
