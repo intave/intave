@@ -137,7 +137,7 @@ check:
 
     speed-limit:
       enabled: true
-      max-cps: 20
+      max-cps: 30
       thresholds:
         50: "intave internals staffalert &c%name% &e%checkname%"
         100:
