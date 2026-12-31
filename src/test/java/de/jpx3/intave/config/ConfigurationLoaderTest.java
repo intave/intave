@@ -85,6 +85,26 @@ final class ConfigurationLoaderTest {
   }
 
   @Test
+  void labyModBlockbuildPermissionRequiresOptInThroughAdvancedSettings() {
+    var loader = new ConfigurationLoader(directory);
+    var simple = file("config.yml");
+    String key = "compatibility.disable-labymod-blockbuild";
+    assertFalse(loader.fetchConfiguration().getBoolean(key));
+    assertFalse(ConfigSection.readText(simple).contains("disable-labymod-blockbuild"));
+
+    simple.write("config: THIS\ndisable-labymod-blockbuild: true\n");
+    assertFalse(loader.fetchConfiguration().getBoolean(key));
+
+    simple.write("config: ADVANCED\ndisable-labymod-blockbuild: true\n");
+    assertEquals(false, loader.fetchConfiguration().get(key));
+    var advanced = file("advanced.yml");
+    advanced.write("compatibility:\n  disable-labymod-blockbuild: true\n");
+    assertTrue(loader.fetchConfiguration().getBoolean(key));
+    advanced.write("compatibility:\n  crystal-optimizers: ALLOW\n");
+    assertFalse(loader.fetchConfiguration().getBoolean(key));
+  }
+
+  @Test
   void generatedSettingsHaveBlankLinesBeforeTheirCommentsAndKeepCommandsTogether() {
     var loader = new ConfigurationLoader(directory);
     loader.fetchConfiguration();
@@ -99,7 +119,8 @@ final class ConfigurationLoaderTest {
     simple.write(yaml.replace("config: THIS", "config: ADVANCED"));
     loader.fetchConfiguration();
     String advanced = ConfigSection.readText(file("advanced.yml"));
-    assertTrue(advanced.contains("crystal-optimizers: DETECT_AND_BLOCK\n\n  # Enabling"));
+    assertTrue(advanced.contains("crystal-optimizers: DETECT_AND_BLOCK\n\n  # Ask LabyMod 3"));
+    assertTrue(advanced.contains("disable-labymod-blockbuild: false\n\n  # Enabling"));
     assertTrue(advanced.contains("layout:\n  " + verbose + "\n\n  verbose-rtl: ''"));
     assertTrue(advanced.contains("&e%checkname%\n      500: intave internals storelog"));
     assertTrue(advanced.contains("&7(banned)\n      - intave ban {player} 12h"));

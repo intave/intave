@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.connect.customclient;
 
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.injection.Binding;
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
+import java.util.function.Consumer;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT_STRING;
@@ -37,15 +39,23 @@ import static de.jpx3.intave.packet.contract.PacketType.Server.CUSTOM_PAYLOAD_OU
 import static org.junit.jupiter.api.Assertions.*;
 
 final class CustomClientSupportServiceTest {
+  private static final String LABYMOD_CHANNEL = "labymod3:main";
+  private static final String CLIENT_INFO = "{\"version\":\"3.9.62\"}";
   private final PacketPerfectSubscriptionLinker linker = new PacketPerfectSubscriptionLinker();
-  private final EmbeddedChannel channel = new EmbeddedChannel();
+  private EmbeddedChannel channel;
   private Binding binding;
   private MetadataBundle metadata;
   private CustomClientSupportConfig config;
   private String kickReason;
 
   @BeforeEach
-  void connect() throws Exception {
+  void setUp() throws Exception {
+    connect(777);
+    linker.linkSubscriptionsIn(new CustomClientSupportService(new ConfigSection()));
+  }
+
+  private void connect(int protocol) throws Exception {
+    channel = new EmbeddedChannel();
     channel.pipeline().addLast("decoder", new ChannelInboundHandlerAdapter());
     channel.pipeline().addLast("encoder", new ChannelOutboundHandlerAdapter());
     binding = Binding.bind(channel);
@@ -63,15 +73,93 @@ final class CustomClientSupportServiceTest {
     metadata.connection().lastCCCInfoMessageSent = Long.MAX_VALUE;
     setBindingField("user", user);
     setBindingField("connectionState", PLAY);
-    setBindingField("protocolVersion", 777);
-    linker.linkSubscriptionsIn(new CustomClientSupportService());
+    setBindingField("protocolVersion", protocol);
   }
 
   @AfterEach
-  void disconnect() {
+  void tearDown() {
     linker.disable();
+    disconnect();
+  }
+
+  private void disconnect() {
     binding.close();
     channel.finishAndReleaseAll();
+  }
+
+  @Test
+  void leavesLabyModPermissionsAloneByDefault() throws Exception {
+    setBindingField("protocolVersion", 47);
+    receive(LABYMOD_CHANNEL, "INFO", CLIENT_INFO);
+    assertNull(channel.readOutbound());
+    assertNull(config);
+    assertNull(kickReason);
+  }
+
+  @Test
+  void sendsOnlyTheBlockbuildPermissionOncePerConnection() throws Exception {
+    enableLabyModIntegration();
+    setBindingField("protocolVersion", 47);
+    receive("LMC", "INFO", CLIENT_INFO);
+    assertNull(channel.readOutbound());
+    String info = "{\"version\":\"3.9.62\",\"mods\":[{\"name\":\"" + "a".repeat(150) + "\"}]}";
+    receive(LABYMOD_CHANNEL, "INFO", info);
+    assertPayload(LABYMOD_CHANNEL, "PERMISSIONS", "{\"BLOCKBUILD\":false}");
+    receive(LABYMOD_CHANNEL, "INFO", CLIENT_INFO);
+    receive("LMC", "INFO", CLIENT_INFO);
+    assertNull(channel.readOutbound());
+    assertNull(config);
+    assertNull(kickReason);
+
+    receive("intave", "clientconfig", "{\"legacySneakHeight\":true}");
+    assertTrue(config.isLegacySneakHeight());
+    assertAcknowledgement("minecraft:intave");
+    assertAcknowledgement("intave:customclient");
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void sendsThePermissionAgainAfterReconnecting() throws Exception {
+    enableLabyModIntegration();
+    setBindingField("protocolVersion", 47);
+    receive(LABYMOD_CHANNEL, "INFO", CLIENT_INFO);
+    assertPayload(LABYMOD_CHANNEL, "PERMISSIONS", "{\"BLOCKBUILD\":false}");
+    disconnect();
+
+    connect(47);
+    receive(LABYMOD_CHANNEL, "INFO", CLIENT_INFO);
+    assertPayload(LABYMOD_CHANNEL, "PERMISSIONS", "{\"BLOCKBUILD\":false}");
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void ignoresOtherProtocolsAndMalformedOrUnrelatedLabyModMessages() throws Exception {
+    enableLabyModIntegration();
+    receive(LABYMOD_CHANNEL, "INFO", CLIENT_INFO);
+    setBindingField("protocolVersion", 47);
+    receive("other:main", "INFO", CLIENT_INFO);
+    receive(LABYMOD_CHANNEL, "clientconfig", "{}");
+    receive(LABYMOD_CHANNEL, "INFO", null);
+    receive(LABYMOD_CHANNEL, "INFO", "");
+    receive(LABYMOD_CHANNEL, frame -> frame.writeByte(0x80));
+    receive(LABYMOD_CHANNEL, frame -> {
+      VARINT_STRING.encode(frame, "INFO");
+      VARINT.encode(frame, 1000);
+      frame.writeByte('{');
+    });
+    assertNull(config);
+    assertNull(kickReason);
+    assertNull(channel.readOutbound());
+
+    receive(LABYMOD_CHANNEL, "INFO", CLIENT_INFO);
+    assertPayload(LABYMOD_CHANNEL, "PERMISSIONS", "{\"BLOCKBUILD\":false}");
+    assertNull(channel.readOutbound());
+  }
+
+  private void enableLabyModIntegration() {
+    linker.disable();
+    var settings = ConfigSection.parse("compatibility:\n  disable-labymod-blockbuild: true\n");
+    linker.linkSubscriptionsIn(new CustomClientSupportService(settings));
   }
 
   @Test
@@ -114,29 +202,43 @@ final class CustomClientSupportServiceTest {
   }
 
   private void receive(String tag, String key, String content) {
+    receive(tag, frame -> {
+      VARINT_STRING.encode(frame, key);
+      if (content != null) {
+        VARINT_STRING.encode(frame, content);
+      }
+    });
+  }
+
+  private void receive(String tag, Consumer<ByteBuf> payload) {
     ConnectionState state = binding.connectionState();
     ByteBuf frame = Unpooled.buffer();
     VARINT.encode(frame, PacketTypeRegistries.serverbound().idOf(state, CUSTOM_PAYLOAD_IN, binding.protocolVersion()));
     VARINT_STRING.encode(frame, tag);
-    VARINT_STRING.encode(frame, key);
-    if (content != null) VARINT_STRING.encode(frame, content);
+    payload.accept(frame);
     channel.writeInbound(frame);
     ByteBuf forwarded = channel.readInbound();
     try {
       assertSame(frame, forwarded, "A read-only subscription must forward the original frame");
     } finally {
-      if (forwarded != null) forwarded.release();
+      if (forwarded != null) {
+        forwarded.release();
+      }
     }
   }
 
   private void assertAcknowledgement(String tag) {
+    assertPayload(tag, "clientconfig", "received");
+  }
+
+  private void assertPayload(String tag, String key, String content) {
     ByteBuf frame = channel.readOutbound();
     assertNotNull(frame);
     try {
       assertEquals(PacketTypeRegistries.clientbound().idOf(PLAY, CUSTOM_PAYLOAD_OUT, binding.protocolVersion()), VARINT.decode(frame));
       assertEquals(tag, VARINT_STRING.decode(frame));
-      assertEquals("clientconfig", VARINT_STRING.decode(frame));
-      assertEquals("received", VARINT_STRING.decode(frame));
+      assertEquals(key, VARINT_STRING.decode(frame));
+      assertEquals(content, VARINT_STRING.decode(frame));
       assertFalse(frame.isReadable());
     } finally {
       frame.release();

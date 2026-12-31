@@ -106,6 +106,7 @@ public final class ConnectionMetadata {
   }
 
   public long lastCCCInfoMessageSent = 0;
+  public boolean labyModBlockbuildPermissionSent;
   public boolean reportedViaVersionProxy;
   public final CrystalOptimizers.State crystalOptimizers = new CrystalOptimizers.State();
   public boolean sendAsyncMessage = false;

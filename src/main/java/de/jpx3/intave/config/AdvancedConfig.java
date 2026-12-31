@@ -107,10 +107,19 @@ public interface AdvancedConfig {
     }
 
     @Comments({
+      "Ask LabyMod 3 on Minecraft 1.8 to disable Old Blockbuild for this connection.",
+      "Leave this off if another plugin manages LabyMod permissions. Interaction checks stay active."
+    })
+    @ConfigOrder(2)
+    default boolean disableLabymodBlockbuild() {
+      return false;
+    }
+
+    @Comments({
       "Enabling will have no security impact, but may make",
       "Intave more visible to cheaters debugging network traffic"
     })
-    @ConfigOrder(2)
+    @ConfigOrder(3)
     default boolean noTransactionObfuscation() {
       return false;
     }

@@ -13,6 +13,8 @@ package de.jpx3.intave.connect.customclient;
 
 import com.google.gson.JsonParser;
 import de.jpx3.intave.IntaveLogger;
+import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.packet.PacketSender;
@@ -25,16 +27,39 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
 import static de.jpx3.intave.packet.contract.PacketType.Server.CUSTOM_PAYLOAD_OUT;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
 
 public final class CustomClientSupportService extends Module {
   private static final JsonParser jsonParser = new JsonParser();
   private static final String MINECRAFT_CHANNEL = "minecraft:intave";
   private static final String CUSTOM_CLIENT_CHANNEL = "intave:customclient";
+  private static final String LABYMOD_CHANNEL = "labymod3:main";
   private static final byte[] ACKNOWLEDGEMENT = LabyModChannelHelper.getBytesToSend("clientconfig", "received");
+  private static final byte[] BLOCKBUILD_PERMISSION = LabyModChannelHelper.getBytesToSend("PERMISSIONS", "{\"BLOCKBUILD\":false}");
+  private final boolean disableLabyModBlockbuild;
+
+  public CustomClientSupportService(IntavePlugin plugin) {
+    this(plugin.settings());
+  }
+
+  CustomClientSupportService(ConfigSection settings) {
+    disableLabyModBlockbuild = settings.getBoolean("compatibility.disable-labymod-blockbuild");
+  }
 
   @OnReceive
   public void receivePayloadPacket(User user, PayloadInPacket packet) {
     String tag = packet.tag();
+    if (disableLabyModBlockbuild && LABYMOD_CHANNEL.equals(tag)) {
+      if (user.protocolVersion() != VER_1_8 || !user.binding().isActivePlayConnection()) {
+        return;
+      }
+      ConnectionMetadata connection = user.meta().connection();
+      if (!connection.labyModBlockbuildPermissionSent && LabyModChannelHelper.isInfo(packet.copyPayload())) {
+        connection.labyModBlockbuildPermissionSent = true;
+        sendPayload(user, LABYMOD_CHANNEL, BLOCKBUILD_PERMISSION);
+      }
+      return;
+    }
     if (!"intave".equalsIgnoreCase(tag) && !MINECRAFT_CHANNEL.equalsIgnoreCase(tag)) {
       return;
     }
@@ -63,14 +88,14 @@ public final class CustomClientSupportService extends Module {
       IntaveLogger.logger().info(user.name() + " has sent a custom client configuration (client has special Intave support)");
       connectionData.lastCCCInfoMessageSent = now;
     }
-    sendAcknowledgement(user, MINECRAFT_CHANNEL);
-    sendAcknowledgement(user, CUSTOM_CLIENT_CHANNEL);
+    sendPayload(user, MINECRAFT_CHANNEL, ACKNOWLEDGEMENT);
+    sendPayload(user, CUSTOM_CLIENT_CHANNEL, ACKNOWLEDGEMENT);
   }
 
-  private void sendAcknowledgement(User user, String channel) {
+  private void sendPayload(User user, String channel, byte[] payload) {
     MutablePayloadOutPacket packet = WirePackets.createPlayPacket(CUSTOM_PAYLOAD_OUT, user.protocolVersion());
     packet.setTag(channel);
-    packet.setPayload(ACKNOWLEDGEMENT);
+    packet.setPayload(payload);
     PacketSender.send(user, packet);
   }
 }

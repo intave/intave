@@ -20,6 +20,22 @@ import java.nio.charset.StandardCharsets;
 
 public class LabyModChannelHelper {
 
+  static boolean isInfo(byte[] payload) {
+    ByteBuf buffer = Unpooled.wrappedBuffer(payload);
+    try {
+      if (!"INFO".equals(readString(buffer, 4))) {
+        return false;
+      }
+      // Check the message framing without decoding the client's mod and addon lists.
+      int length = readVarIntFromBuffer(buffer);
+      return length > 0 && length == buffer.readableBytes();
+    } catch (RuntimeException invalidPayload) {
+      return false;
+    } finally {
+      buffer.release();
+    }
+  }
+
   /**
    * Gets the bytes that are required to send the given message
    *
