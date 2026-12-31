@@ -31,6 +31,7 @@ import de.jpx3.intave.check.movement.branch.MovementSearchBranchers;
 import de.jpx3.intave.check.movement.branch.MovementSearchInput;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.environment.MoveMetric;
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.evaluation.DefaultSimulationEvaluator;
 import de.jpx3.intave.check.movement.evaluation.EvaluationTag;
 import de.jpx3.intave.check.movement.search.TickSearch;
@@ -105,6 +106,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class MovementValidationTest {
   private static final double FIRST_FALL_Y = -0.08D * 0.98F;
+  private static final double JUMP_Y = 0.42F;
+  private static final Input JUMP = Input.none().withKeysSetTo(0, 0, true, false, false);
 
   private final IntavePlugin previousPlugin = IntavePlugin.singletonInstance();
   private final List<String> messages = new ArrayList<>();
@@ -399,6 +402,137 @@ final class MovementValidationTest {
     if (rejected) {
       var correction = corrections.getLast();
       movement.applyTeleportMovement(correction.change(), correction.onGround());
+    }
+  }
+
+  private void prepareGroundJump(Position start) throws Exception {
+    MinecraftVersion.setCurrent(new MinecraftVersion("1.8.8"));
+    createUser(ProtocolVersions.VER_26_3);
+    enableMovementReports("AGGRESSIVE");
+    var movement = user.meta().movement();
+    movement.setPosition(start);
+    movement.setVerifiedPosition(start);
+    movement.setVerifiedLastPosition(start, "standing on floor");
+    movement.resetPositionReport();
+    movement.setOnGround(true);
+    movement.setLastOnGround(true);
+    movement.setBaseMotion(0, FIRST_FALL_Y, 0);
+  }
+
+  @Test
+  void towerPlacementBesideThePlayerCannotIncreaseJumpHeight() throws Exception {
+    Position start = Position.of(4.71, 64, 4.5);
+    prepareGroundJump(start);
+    var movement = user.meta().movement();
+    movement.input = JUMP;
+    // The new block overlaps the edge of both boxes, with clear headroom.
+    cache.setStone(5, 64, 4);
+    movement.activeTick(MoveMetric.BLOCK_PLACEMENT);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      var reports = modules.captureReports();
+      movement.updateMovement(start.add(0, JUMP_Y + 0.5D, 0), null);
+      check.receiveMovement(user, true, false);
+      assertEquals(JUMP_Y, movement.simulationResult().offsetMotion().motionY(), 1.0E-6);
+      assertEquals(List.of(user.id()), reports);
+      assertEquals(1, corrections.size());
+      assertTrue(movement.invalidMovement);
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  @Test
+  void repeatedTowerJumpsCanLandOnEachNewBlock() throws Exception {
+    prepareGroundJump(Position.of(4.5, 64, 4.5));
+    var movement = user.meta().movement();
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      var reports = modules.captureReports();
+      for (int floor = 64; floor < 67; floor++) {
+        double velocity = JUMP_Y;
+        double feet = floor;
+        boolean placed = false;
+        for (int tick = 0; tick < 10; tick++) {
+          movement.input = tick == 0 ? JUMP : Input.none();
+          if (!placed && feet >= floor + 1) {
+            cache.setStone(4, floor, 4);
+            movement.activeTick(MoveMetric.BLOCK_PLACEMENT);
+            placed = true;
+          }
+          feet = Math.max(feet + velocity, placed ? floor + 1 : floor);
+          moveAtSpawn(Position.of(4.5, feet, 4.5));
+          assertEquals(0, user.meta().violationLevel().physicsOffset);
+          assertEquals(0, user.meta().violationLevel().physicsVL);
+          velocity = (velocity - 0.08D) * 0.98F;
+        }
+        assertEquals(floor + 1, movement.verifiedLastPositionY());
+        assertTrue(movement.onGround());
+      }
+      assertTrue(reports.isEmpty());
+      assertTrue(corrections.isEmpty());
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  private void crouchUnderCeiling(Position start) {
+    cache.horizontalFill(66);
+    var movement = user.meta().movement();
+    movement.setSneaking(true);
+    movement.input = Input.none().withKeysSetTo(0, 0, false, true, false);
+    moveAtSpawn(start);
+    assertEquals(Pose.CROUCHING, movement.pose());
+    movement.input = Input.none().withKeysSetTo(0, 0, true, true, false);
+  }
+
+  @Test
+  void crouchingCannotReachTheCeilingOnTheFirstJumpTick() throws Exception {
+    Position start = Position.of(4.5, 64, 4.5);
+    prepareGroundJump(start);
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      modules.captureReports();
+      crouchUnderCeiling(start);
+      moveAtSpawn(start.add(0, 0.5D, 0));
+      assertTrue(user.meta().violationLevel().physicsOffset > 0);
+      assertTrue(user.meta().violationLevel().physicsVL > 0);
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  @Test
+  void releasingSneakDuringAJumpKeepsThePlayerCrouchedUntilTheyFit() throws Exception {
+    Position start = Position.of(4.5, 64, 4.5);
+    prepareGroundJump(start);
+    var movement = user.meta().movement();
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      var reports = modules.captureReports();
+      crouchUnderCeiling(start);
+      moveAtSpawn(start.add(0, JUMP_Y, 0));
+      movement.setSneaking(false);
+      movement.input = Input.none();
+      moveAtSpawn(start.add(0, 0.5D, 0));
+      assertTrue(movement.collidedVertically());
+      assertEquals(Pose.CROUCHING, movement.pose());
+
+      double height = 0.5D;
+      double velocity = FIRST_FALL_Y;
+      while (height > 0) {
+        height = Math.max(0, height + velocity);
+        moveAtSpawn(start.add(0, height, 0));
+        assertEquals(height > 2.0D - 1.8F ? Pose.CROUCHING : Pose.STANDING, movement.pose());
+        velocity = (velocity - 0.08D) * 0.98F;
+      }
+      assertTrue(movement.onGround());
+      assertEquals(0, user.meta().violationLevel().physicsOffset);
+      assertEquals(0, user.meta().violationLevel().physicsVL);
+      assertTrue(reports.isEmpty());
+      assertTrue(corrections.isEmpty());
+    } finally {
+      UserRepository.unregisterUser(user.player());
     }
   }
 

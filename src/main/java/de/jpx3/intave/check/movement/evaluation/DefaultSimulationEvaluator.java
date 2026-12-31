@@ -149,33 +149,6 @@ public final class DefaultSimulationEvaluator implements SimulationEvaluator {
         }
       }
 
-      // spamming sneak under blocks
-      // not a good solution, but it works (sometimes)
-      if (protocol.applyModernCollider()) {
-        double crouchingHeightGap = 1 - user.sizeOf(Pose.CROUCHING).height() % 1;
-        double standingHeightGap = 1 - user.sizeOf(Pose.STANDING).height() % 1;
-        boolean scuffed = false;
-        // case 1: very likely to collide with block above
-        if (abs(motionY - crouchingHeightGap) < 0.01 || abs(motionY - standingHeightGap) < 0.01) {
-          scuffed = true;
-
-          // case 2: jumping when Intave thinks it's not possible
-        } else if (abs(motionY - movement.jumpMotion()) < 0.01 && abs(motionY - crouchingHeightGap) < 0.1) {
-          scuffed = true;
-
-          // case 3: I don't actually know what this is, it seems to work
-        } else if (abs(abs(motionY - crouchingHeightGap) - movement.jumpMotion()) < 0.01) {
-          scuffed = true;
-        }
-        boolean collides = Collision.present(user, movement, BoundingBox.fromPosition(user, movement, movement.positionX(), movement.positionY() + 0.0001, movement.positionZ())
-          .expand(motionX, abs(motionY + 0.1), motionZ));
-//      player.sendMessage(scuffed + " " + movement.isSneaking() + " " + Math.abs(motionY - crouchingHeightGap) + " " + Math.abs(motionY - standingHeightGap));
-        if (scuffed && collides) {
-          motionYDifference = 0;
-          tags.add(EvaluationTag.CROUCHING_BOX);
-        }
-      }
-
       if (movement.receivedFlyingPacketIn(3) && motionYDifference > 0.001 && movement.ticksPast(BLOCK_PLACEMENT) > 10) {
         boolean verticalInLiquid = movement.ticksPast(IN_WATER) <= 10 || movement.inLava();
         int allowedPackets = Hypot.fast(motionX, motionZ) < 0.03 ? 3 : 1;
