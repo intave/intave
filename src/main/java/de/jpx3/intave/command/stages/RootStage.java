@@ -23,8 +23,6 @@ import de.jpx3.intave.command.Forward;
 import de.jpx3.intave.command.Optional;
 import de.jpx3.intave.command.SubCommand;
 import de.jpx3.intave.diagnostic.*;
-import de.jpx3.intave.diagnostic.timings.Timing;
-import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.math.Occurrences;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.nayoro.Nayoro;
@@ -38,11 +36,9 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
 import java.text.CharacterIterator;
-import java.text.DecimalFormat;
 import java.text.StringCharacterIterator;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.stream.Collectors;
 
 import static de.jpx3.intave.diagnostic.ShapeAccessFlowStudy.*;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
@@ -65,11 +61,6 @@ public final class RootStage extends CommandStage {
     plugin = IntavePlugin.singletonInstance();
   }
 
-  public static String largeNumberFormat(double value) {
-    DecimalFormat df = new DecimalFormat("###,###,###");
-    return df.format(value);
-  }
-
   // stolen from https://stackoverflow.com/questions/3758606/how-can-i-convert-byte-size-into-a-human-readable-format-in-java
   private static String humanReadableByteCount(long bytes) {
     if (-1000 < bytes && bytes < 1000) {
@@ -88,81 +79,6 @@ public final class RootStage extends CommandStage {
       singletonInstance = new RootStage();
     }
     return singletonInstance;
-  }
-
-  @SubCommand(
-    selectors = "timings",
-    usage = "",
-    description = "Output timing data",
-    permission = "sibyl"
-  )
-  public void timingsCommand(User user, @Optional String[] specifier) {
-    String fullSpecifier = specifier != null ? Arrays.stream(specifier).map(s -> s + " ").collect(Collectors.joining()).trim().toLowerCase(Locale.ROOT) : "";
-
-    Player player = user.player();
-    user.sendMessage(ChatColor.RED + "Loading timings...");
-    List<Timing> timings = new ArrayList<>(Timings.timingPool());
-    timings.sort(Timing::compareTo);
-
-    timings.forEach(timing -> {
-      if (timing.isPacketEventTiming() || timing.isBukkitEventTiming()) {
-        return;
-      }
-      boolean suspicious = timing.averageCallDurationInMillis() > 0.5d;
-      boolean dumping = timing.averageCallDurationInMillis() > 1.5d;
-      String message;
-      ChatColor outputColor = suspicious ? (dumping ? ChatColor.RED : ChatColor.YELLOW) : ChatColor.GREEN;
-      message = String.format(
-        "%s: %s::%s%s (%s&f %s/c, p99 %sns)",
-        timing.coloredName(),
-        timing.recordedCalls(),
-        formatDouble(timing.totalDurationMillis() / 1000d, 2),
-        "s",
-        outputColor + "" + largeNumberFormat((long) timing.averageCallDurationInNanos()),
-        "ns",
-        largeNumberFormat(timing.p99CallDurationInNanos())
-      );
-      if (!fullSpecifier.isEmpty() && !"ns".equals(fullSpecifier) && !timing.name().toLowerCase(Locale.ROOT).contains(fullSpecifier)) {
-        message = IntavePlugin.defaultColor() + ChatColor.stripColor(message);
-      }
-      TimingChatOutput.sendSelectableTiming(player, timing, message, commandPath() + "histogram ");
-    });
-  }
-
-  @SubCommand(
-    selectors = "eventtimings",
-    usage = "",
-    description = "Output timing data",
-    permission = "sibyl"
-  )
-  public void eventTimingsCommand(User user, @Optional String[] specifier) {
-    String fullSpecifier = specifier != null ? Arrays.stream(specifier).map(s -> s + " ").collect(Collectors.joining()).trim().toLowerCase(Locale.ROOT) : "";
-
-    Player player = user.player();
-    user.sendMessage(ChatColor.RED + "Loading timings...");
-
-    List<Timing> timings = new ArrayList<>(Timings.timingPool());
-    timings.sort(Timing::compareTo);
-
-    timings.forEach(timing -> {
-      if (!timing.isBukkitEventTiming()) return;
-      boolean suspicious = timing.averageCallDurationInMillis() > 0.5d;
-      boolean dumping = timing.averageCallDurationInMillis() > 1.5d;
-      String message = String.format(
-        "%s: %s::%sms (%s ms/c, p99 %sms)",
-        timing.coloredName(),
-        timing.recordedCalls(),
-        formatDouble(timing.totalDurationMillis(), 4),
-        (suspicious ? (dumping ? ChatColor.RED : ChatColor.YELLOW) : ChatColor.GREEN) + "" +
-          formatDouble(timing.averageCallDurationInMillis(), 8)
-          + ChatColor.WHITE,
-        formatDouble(timing.p99CallDurationInMillis(), 8)
-      );
-      if (!fullSpecifier.isEmpty() && !timing.name().toLowerCase(Locale.ROOT).contains(fullSpecifier)) {
-        message = IntavePlugin.defaultColor() + ChatColor.stripColor(message);
-      }
-      TimingChatOutput.sendSelectableTiming(player, timing, message, commandPath() + "histogram ");
-    });
   }
 
   @SubCommand(
@@ -198,52 +114,6 @@ public final class RootStage extends CommandStage {
     User targetUser = target != null ? UserRepository.userOf(target) : user;
     Nayoro nayoro = Modules.nayoro();
     nayoro.instantPlayback(targetUser);
-  }
-
-  @SubCommand(
-    selectors = "packettimings",
-    usage = "",
-    description = "Output timing data",
-    permission = "sibyl"
-  )
-  public void packetTimingsCommand(User user, @Optional String[] specifier) {
-    String fullSpecifier = specifier != null ? Arrays.stream(specifier).map(s -> s + " ").collect(Collectors.joining()).trim().toLowerCase(Locale.ROOT) : "";
-
-    Player player = user.player();
-    user.sendMessage(ChatColor.RED + "Loading timings...");
-
-    List<Timing> timings = new ArrayList<>(Timings.timingPool());
-    timings.sort(Timing::compareTo);
-
-    timings.forEach(timing -> {
-      if (!timing.isPacketEventTiming()) return;
-      boolean suspicious = timing.averageCallDurationInMillis() > 0.5d;
-      boolean dumping = timing.averageCallDurationInMillis() > 1.5d;
-      String message = String.format(
-        "%s: %s::%sms (%s&f ms/c, p99 %sms)",
-        timing.coloredName(),
-        timing.recordedCalls(),
-        formatDouble(timing.totalDurationMillis(), 4),
-        (suspicious ? (dumping ? ChatColor.RED : ChatColor.YELLOW) : ChatColor.GREEN) + "" +
-          formatDouble(timing.averageCallDurationInMillis(), 8),
-        formatDouble(timing.p99CallDurationInMillis(), 8)
-      );
-      if (!fullSpecifier.isEmpty() && !timing.name().toLowerCase(Locale.ROOT).contains(fullSpecifier)) {
-        message = IntavePlugin.defaultColor() + ChatColor.stripColor(message);
-      }
-      TimingChatOutput.sendSelectableTiming(player, timing, message, commandPath() + "histogram ");
-    });
-  }
-
-  @SubCommand(
-    selectors = "histogram",
-    usage = "<timing>",
-    description = "Output the duration histogram for a timing",
-    permission = "sibyl",
-    hideInHelp = true
-  )
-  public void histogramCommand(User user, String[] timingName) {
-    TimingChatOutput.sendHistogram(user, timingName);
   }
 
   @SubCommand(

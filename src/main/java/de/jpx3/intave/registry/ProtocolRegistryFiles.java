@@ -16,6 +16,10 @@ import com.google.gson.stream.JsonWriter;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.resource.Resources;
 
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -23,7 +27,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
-import static de.jpx3.intave.codec.JsonStreamCodecs.*;
+import static de.jpx3.intave.codec.JsonStreamCodecs.INTEGER;
+import static de.jpx3.intave.codec.JsonStreamCodecs.stringMapCodec;
 
 /**
  * Loads tables from {@code registry/<name>/}. The index maps each supported wire
@@ -56,6 +61,13 @@ public final class ProtocolRegistryFiles<R> {
 	}
 
 	private <T> T read(String file, StreamCodec<JsonReader, JsonWriter, T> codec) {
-		return decodeFromString(codec, Resources.resourceFromJarOrBuild(directory + file).readAsString());
+		String path = directory + file;
+		try (JsonReader reader = new JsonReader(new InputStreamReader(
+			Resources.resourceFromJarOrBuild(path).read(), StandardCharsets.UTF_8
+		))) {
+			return codec.decode(reader);
+		} catch (IOException exception) {
+			throw new UncheckedIOException("Failed to read " + path, exception);
+		}
 	}
 }

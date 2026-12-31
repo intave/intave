@@ -13,20 +13,14 @@ package de.jpx3.intave.block;
 
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.shape.BlockShape;
-import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.math.SinusCache;
-import de.jpx3.intave.share.Axis;
-import de.jpx3.intave.share.AxisDirection;
 import de.jpx3.intave.share.BlockPosition;
-import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.World;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 
 import static de.jpx3.intave.block.shape.BlockShapes.box;
@@ -68,7 +62,7 @@ public final class LadderBlock extends Block {
 			Direction facing = context.face.axis().isHorizontal() ? context.face : context.horizontalDirection().getOpposite();
 			return state.withProperty(HORIZONTAL_FACING, facing);
 		}
-		if (!context.replacingClicked && clickedSide.axis().isHorizontal() && canAttachTo(context, clickedSide)) {
+		if (!context.replacingClicked && clickedSide.axis().isHorizontal() && context.canAttachTo(clickedSide)) {
 			return state.withProperty(HORIZONTAL_FACING, context.face);
 		}
 
@@ -82,44 +76,11 @@ public final class LadderBlock extends Block {
 		Direction first = xFirst ? axisX : axisZ;
 		Direction second = xFirst ? axisZ : axisX;
 		for (Direction side : new Direction[]{first, second, second.getOpposite(), first.getOpposite()}) {
-			if ((context.replacingClicked || side != clickedSide) && canAttachTo(context, side)) {
+			if ((context.replacingClicked || side != clickedSide) && context.canAttachTo(side)) {
 				return state.withProperty(HORIZONTAL_FACING, side.getOpposite());
 			}
 		}
 		return null;
-	}
-
-	private boolean canAttachTo(BlockPlaceContext context, Direction side) {
-		BlockState neighbor = context.neighbor(side);
-		Block block = neighbor.block();
-		if (neighbor.material().isAir() || block instanceof LeavesBlock || block instanceof ChorusFlowerBlock) {
-			return false;
-		}
-		if (block instanceof HoneyBlock || block instanceof SoulSandBlock || neighbor.material() == Material.MUD) {
-			return true;
-		}
-		BlockPosition position = context.position.offset(side);
-		World world = context.user.blocks();
-		BlockShape shape = block instanceof SnowLayerBlock ? neighbor.outlineShape(context.user, world, position)
-			: neighbor.collisionShape(context.user, world, position);
-		if (shape.isEmpty()) {
-			return false;
-		}
-		if (shape.isCubic()) {
-			return true;
-		}
-		// Project the touching boxes onto the wall so a stair's full back can support a ladder.
-		Axis axis = side.axis();
-		double slice = side.axisDirection() == AxisDirection.POSITIVE ? 1.0E-7 : 1.0 - 1.0E-7;
-		List<BoundingBox> face = new ArrayList<>();
-		for (BoundingBox box : shape.elementaryBoxes()) {
-			if (box.min(axis) <= slice && box.max(axis) > slice) {
-				face.add(axis == Axis.X_AXIS
-					? BoundingBox.fromLocalBounds(0, box.minY, box.minZ, 1, box.maxY, box.maxZ)
-					: BoundingBox.fromLocalBounds(box.minX, box.minY, 0, box.maxX, box.maxY, 1));
-			}
-		}
-		return BlockShapes.optimizedMerge(face).isCubic();
 	}
 
 	@Override

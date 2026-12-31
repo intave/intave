@@ -12,6 +12,8 @@
 package de.jpx3.intave.user.i18n;
 
 import ac.intave.cloud.protocol.packets.player.KickReasons;
+import com.google.common.base.Supplier;
+import com.google.common.base.Suppliers;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.resource.Resources;
@@ -71,23 +73,32 @@ public enum Language {
   private static final Map<String, Language> BY_CODE = new HashMap<>();
   private final String locale;
   private final String[] aliases;
-  private final Properties templates;
+  private final Supplier<Properties> templates;
 
   static {
     for (Language language : values()) {
       BY_CODE.put(language.locale.toLowerCase(Locale.ROOT), language);
-      for (String alias : language.aliases) BY_CODE.put(alias, language);
+      for (String alias : language.aliases) {
+        BY_CODE.put(alias, language);
+      }
     }
   }
 
   Language(Language fallback, String locale, String... aliases) {
     this.locale = locale;
     this.aliases = aliases;
-    templates = new Properties(fallback == null ? null : fallback.templates);
+    templates = Suppliers.memoize(() -> loadTemplates(fallback));
+  }
+
+  private Properties loadTemplates(Language fallback) {
+    Properties translations = new Properties(fallback == null ? null : fallback.templates.get());
     String resource = resourcePath();
     try (InputStream stream = Resources.resourceFromJar(resource.substring(1)).read()) {
-      if (stream == null) throw new IllegalStateException("Missing " + resource);
-      templates.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
+      if (stream == null) {
+        throw new IllegalStateException("Missing " + resource);
+      }
+      translations.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
+      return translations;
     } catch (IOException failure) {
       throw new IllegalStateException("Cannot load " + resource, failure);
     }
@@ -193,7 +204,7 @@ public enum Language {
     result.setClickEvent(translation.getClickEvent());
     result.setHoverEvent(translation.getHoverEvent());
     String name = key.substring(KickReasons.INTAVE_PREFIX.length());
-    String template = templates.getProperty(name, name)
+    String template = templates.get().getProperty(name, name)
       .replace("{command}", IntavePlugin.command().path())
       .replace("{prefix}", IntavePlugin.prefix()).replace("{color}", IntavePlugin.defaultColor());
     for (BaseComponent part : TextComponent.fromLegacyText(template)) {
@@ -237,7 +248,7 @@ public enum Language {
   }
 
   public String text(String key, Object... args) {
-    String template = templates.getProperty(key, key);
+    String template = templates.get().getProperty(key, key);
     if (template.indexOf('{') < 0) return template;
     Matcher matcher = PLACEHOLDER.matcher(template);
     StringBuffer result = new StringBuffer();

@@ -39,6 +39,25 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class EventSubscriptionLinkerTest {
   @Test
+  void listenersSharingAnInheritedHandlerListCanBeRemovedIndependently() {
+    var linker = new BukkitEventSubscriptionLinker(null);
+    var first = new ChildListener();
+    var second = new ChildListener();
+    HandlerList handlers = TestEvent.getHandlerList();
+    try {
+      linker.registerEventsIn(first);
+      linker.registerEventsIn(second);
+      assertEquals(2, handlers.getRegisteredListeners().length);
+      linker.unregisterEventsIn(first);
+      assertEquals(1, handlers.getRegisteredListeners().length);
+      assertSame(second, handlers.getRegisteredListeners()[0].getListener());
+    } finally {
+      linker.unregisterEventsIn(first);
+      linker.unregisterEventsIn(second);
+    }
+  }
+
+  @Test
   void bukkitResolvesTheReceiverOnEachDispatch() throws Exception {
     var server = Bukkit.class.getDeclaredField("server");
     server.setAccessible(true);
@@ -136,7 +155,7 @@ final class EventSubscriptionLinkerTest {
     assertEquals(0, nayoro.totalLoaded());
   }
 
-  private static final class TestEvent extends PlayerEvent {
+  private static class TestEvent extends PlayerEvent {
     private static final HandlerList HANDLERS = new HandlerList();
 
     private TestEvent() {
@@ -150,6 +169,15 @@ final class EventSubscriptionLinkerTest {
     @Override
     public HandlerList getHandlers() {
       return HANDLERS;
+    }
+  }
+
+  private static final class ChildEvent extends TestEvent {
+  }
+
+  private static final class ChildListener implements BukkitEventSubscriber {
+    @BukkitEventSubscription
+    void on(ChildEvent event) {
     }
   }
 

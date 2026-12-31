@@ -2,6 +2,7 @@ package de.jpx3.intave.security;
 
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
+import de.jpx3.intave.executor.BackgroundExecutors;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
@@ -22,12 +23,13 @@ import javax.crypto.spec.SecretKeySpec;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
 public final class PlayerListService extends Module {
-  private final Resource blacklistResource = Resources.localServiceCacheResource("blacklist", "abx-blacklist", TimeUnit.DAYS.toMillis(7));
-  private final Resource graylistResource = Resources.localServiceCacheResource("graylist", "xgl-graylist", TimeUnit.DAYS.toMillis(7));
+  private final CompletableFuture<HashList> pendingBlacklist = loadList("blacklist", "abx-blacklist");
+  private final CompletableFuture<HashList> pendingGraylist = loadList("graylist", "xgl-graylist");
   private final Resource graylistKnowledgeResource = Resources.fileCache("gaf-graylist-log");
   private final Resource bluelistKnowledgeResource = Resources.fileCache("rax-bluelist-log");
   private final List<String> bluelistKnowledge = new ArrayList<>();
@@ -46,7 +48,8 @@ public final class PlayerListService extends Module {
       kickMessage = plugin.settings().getString("blacklist.kick-message", "&cYou are on an anti-cheat blacklist and can't join this server");
       kickMessage = ChatColor.translateAlternateColorCodes('&', kickMessage);
       messageInChat = plugin.settings().getBoolean("blacklist.message-in-chat", false);
-      loadFilterList();
+      blackList = pendingBlacklist.join();
+      grayList = pendingGraylist.join();
       applyFilterToOnline();
     } catch (Exception exception) {
       IntaveLogger.report("Failed to initialize player lists", exception);
@@ -148,9 +151,9 @@ public final class PlayerListService extends Module {
     bluelistKnowledgeResource.write(strings);
   }
 
-  private void loadFilterList() {
-    blackList = HashList.from(blacklistResource);
-    grayList = HashList.from(graylistResource);
+  private CompletableFuture<HashList> loadList(String path, String identifier) {
+    Resource resource = Resources.localServiceCacheResource(path, identifier, TimeUnit.DAYS.toMillis(7));
+    return CompletableFuture.supplyAsync(() -> HashList.from(resource), BackgroundExecutors::execute);
   }
 
   private void applyFilterToOnline() {

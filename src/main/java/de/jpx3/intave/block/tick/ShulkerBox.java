@@ -26,11 +26,18 @@ public final class ShulkerBox {
 	private final boolean opening;
 	private final Direction direction;
 	private final float progress;
+	private final BoundingBox shape;
 
 	private ShulkerBox(boolean opening, Direction direction, float progress) {
 		this.opening = opening;
 		this.direction = Objects.requireNonNull(direction, "direction");
 		this.progress = progress;
+		float expansion = 0.5F * progress;
+		this.shape = FULL_BLOCK.expand(
+			expansion * direction.offsetX(),
+			expansion * direction.offsetY(),
+			expansion * direction.offsetZ()
+		);
 	}
 
 	public ShulkerBox open() {
@@ -71,11 +78,13 @@ public final class ShulkerBox {
 	}
 
 	public BlockShape originShape() {
-		float expansion = 0.5F * progress;
-		return FULL_BLOCK.expand(
-			expansion * direction.offsetX(),
-			expansion * direction.offsetY(),
-			expansion * direction.offsetZ()
+		return shape;
+	}
+
+	public boolean intersectsAt(int x, int y, int z, BoundingBox query) {
+		return query.intersectsWith(
+			x + shape.minX, y + shape.minY, z + shape.minZ,
+			x + shape.maxX, y + shape.maxY, z + shape.maxZ
 		);
 	}
 

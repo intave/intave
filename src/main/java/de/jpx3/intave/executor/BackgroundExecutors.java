@@ -3,6 +3,7 @@ package de.jpx3.intave.executor;
 import com.google.common.collect.Maps;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.diagnostic.timings.Timing;
 import de.jpx3.intave.diagnostic.timings.Timings;
 
@@ -55,7 +56,7 @@ public final class BackgroundExecutors {
   private static Runnable wrapTask(Runnable runnable, ExecutorType type) {
     String typeName = "\"" + type.name().toLowerCase().replace("_", "-") + "\"";
     ExecutorService service = executorServices.get(type);
-    Timing timings = type.timing();
+    Timing timing = type.timing();
     boolean dropAllowed = type.allowDrop();
 
     Reference<Runnable> softReference;
@@ -73,8 +74,8 @@ public final class BackgroundExecutors {
     };
 
     return () -> {
+      long start = timing == null ? 0L : Timings.start();
       try {
-        timings.start();
         Runnable task = runnableAccess.call();
         if (task != null) {
           task.run();
@@ -85,7 +86,9 @@ public final class BackgroundExecutors {
         }
         IntaveLogger.logger().error("Failed to execute background task " + runnable + " in " + typeName + " executor", throwable);
       } finally {
-        timings.stop();
+        if (timing != null) {
+          timing.recordSince(start);
+        }
       }
     };
   }
@@ -123,23 +126,22 @@ public final class BackgroundExecutors {
   }
 
   public enum ExecutorType {
-    IN_TIME(Timings.EXE_BACKGROUND_PRIMARY, false, TimeUnit.MILLISECONDS),
-    SCHEDULED(Timings.EXE_BACKGROUND_TERTIARY, false, TimeUnit.SECONDS),
-    NO_TIME_REQUIREMENT(Timings.EXE_BACKGROUND_SECONDARY, false, TimeUnit.DAYS),
-    NO_TIME_AND_EXECUTION_REQUIREMENT(Timings.EXE_BACKGROUND_SECONDARY, true, TimeUnit.DAYS)
-    ;
+    IN_TIME(Timings.BACKGROUND_PRIMARY, false, TimeUnit.MILLISECONDS),
+    SCHEDULED(null, false, TimeUnit.SECONDS),
+    NO_TIME_REQUIREMENT(Timings.BACKGROUND_SECONDARY, false, TimeUnit.DAYS),
+    NO_TIME_AND_EXECUTION_REQUIREMENT(Timings.BACKGROUND_SECONDARY, true, TimeUnit.DAYS);
 
-    final Timing timing;
+    final @Nullable Timing timing;
     final boolean allowDrop;
     final TimeUnit suggestedExecutionScale;
 
-    ExecutorType(Timing timing, boolean allowDrop, TimeUnit suggestedExecutionScale) {
+    ExecutorType(@Nullable Timing timing, boolean allowDrop, TimeUnit suggestedExecutionScale) {
       this.timing = timing;
       this.allowDrop = allowDrop;
       this.suggestedExecutionScale = suggestedExecutionScale;
     }
 
-    public Timing timing() {
+    public @Nullable Timing timing() {
       return timing;
     }
 

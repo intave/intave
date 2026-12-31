@@ -601,8 +601,7 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 		Predicate<Simulation> earlyStop,
 		BiConsumer<MovementSearchBranch, Simulation> optionalBnSConsumer
 	) {
-		Timings.CHECK_PHYSICS_PROC_ITR.start();
-		Timings.CHECK_PHYSICS_PROC_ITR_BUILD_CONFIGS.start();
+		long searchStart = Timings.start();
 		Set<MovementSearchBranch> possibleConfigs = TICK_SEARCHER.searchConfigurationsFor(
 			MovementSearchInput.forTick(
 				user, simulator, environment.immutableView(), detectNoSlowdown
@@ -611,7 +610,7 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 		List<MovementSearchBranch> sortedConfigs = sortByFrequency(
 			user, environment, possibleConfigs
 		);
-		Timings.CHECK_PHYSICS_PROC_ITR_BUILD_CONFIGS.stop();
+		Timings.MOVEMENT_CONFIGURATIONS.recordSince(searchStart);
 
 		C container = collector.supplier().get();
 		Function<C, R> finisher = collector.finisher();
@@ -643,7 +642,7 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 			}
 			simulation.expire();
 		}
-		Timings.CHECK_PHYSICS_PROC_ITR.stop();
+		Timings.MOVEMENT_SEARCH.recordSince(searchStart);
 		return finisher.apply(container);
 	}
 

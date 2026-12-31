@@ -23,6 +23,7 @@ import com.google.common.hash.Hashing;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.stream.JsonWriter;
+import de.jpx3.intave.diagnostic.timings.Timings;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -50,6 +51,10 @@ final class PluginSnapshotTest {
 
   @Test
   void diagnosticsIncludeRuntimeAndBoundedTimingsWithoutAPluginScan() {
+    Timings.SERVER.recordDuration(10);
+    Timings.BACKGROUND_PRIMARY.recordDuration(20);
+    Timings.BACKGROUND_SECONDARY.recordDuration(30);
+    Timings.ENTITY_RAYTRACE.recordDuration(40);
     UUID id = UUID.randomUUID();
     ClientboundDiagnosticsRequest request = new ClientboundDiagnosticsRequest(id, Arrays.asList("stats", "timings"), 3, 8192);
     ServerboundDiagnosticsResponse response = StandardClientRetriever.collectDiagnostics(request,
@@ -60,7 +65,7 @@ final class PluginSnapshotTest {
     assertEquals(19.87, data.getAsJsonObject("stats").get("tps").getAsDouble());
     assertEquals(3, data.getAsJsonArray("timings").size());
     JsonObject timing = data.getAsJsonArray("timings").get(0).getAsJsonObject();
-    assertTrue(timing.has("recordedCalls"));
+    assertTrue(timing.get("recordedCalls").getAsLong() > 0);
     assertTrue(timing.has("totalDurationMillis"));
     assertTrue(timing.has("averageCallDurationMillis"));
     assertTrue(timing.has("p99CallDurationMillis"));

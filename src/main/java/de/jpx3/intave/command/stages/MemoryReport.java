@@ -13,7 +13,6 @@ package de.jpx3.intave.command.stages;
 
 import com.sun.management.OperatingSystemMXBean;
 import de.jpx3.intave.block.Blocks;
-import de.jpx3.intave.diagnostic.timings.TimingData;
 import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.share.PalettedContainer;
@@ -116,7 +115,7 @@ final class MemoryReport {
     sizes.put("memory.containers", containers);
     sizes.put("memory.sections", sections);
     sizes.put("memory.layers", layers);
-    sizes.put("memory.timings", (long) Timings.timingPool().size() * TimingData.HISTOGRAM_BYTES);
+    sizes.put("memory.timings", Timings.histogramBytes());
     // Sampled on HotSpot with compressed references, including property maps and each entity's fixed storage.
     sizes.put("memory.blocks", 228L * Blocks.globalStateCount());
     long entityBytes = 0;

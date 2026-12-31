@@ -35,6 +35,8 @@ import java.util.function.BiConsumer;
 
 public final class PacketPerfectSubscriptionLinker extends Module {
 	private final Map<PacketEventSubscriber, List<PacketSubscription>> subscriptions = new IdentityHashMap<>();
+	private final Map<Class<?>, PacketType.Client[]> clientTypes = new HashMap<>();
+	private final Map<Class<?>, PacketType.Server[]> serverTypes = new HashMap<>();
 
 	@Override
 	public void enable() {
@@ -47,6 +49,8 @@ public final class PacketPerfectSubscriptionLinker extends Module {
 			registered.forEach(PacketEventBus::removeListener);
 		}
 		subscriptions.clear();
+		clientTypes.clear();
+		serverTypes.clear();
 	}
 
 	public synchronized void linkSubscriptionsIn(PacketEventSubscriber subscriber) {
@@ -111,12 +115,13 @@ public final class PacketPerfectSubscriptionLinker extends Module {
 			}
 		}
 		PacketSubscription subscription = createSubscription(provider, executor, annotation.priority(), annotation.stage(), annotation.cancellationPolicy());
-		Set<PacketType.Client> applicableTypes = matchingTypes(executor.nativeTargetType(), WirePackets.registeredClientPackets());
-		if (applicableTypes.isEmpty()) {
+		PacketType.Client[] applicableTypes = clientTypes.computeIfAbsent(executor.nativeTargetType(),
+			type -> matchingTypes(type, WirePackets.registeredClientPackets()).toArray(new PacketType.Client[0]));
+		if (applicableTypes.length == 0) {
 			IntaveLogger.logger().warning("No registered client packets match @OnReceive subscription method " + method
 				+ "; this handler will never be called for incoming packets.");
 		}
-		PacketEventBus.addListener(subscription, applicableTypes.toArray(new PacketType.Client[0]));
+		PacketEventBus.addListener(subscription, applicableTypes);
 		return subscription;
 	}
 
@@ -131,12 +136,13 @@ public final class PacketPerfectSubscriptionLinker extends Module {
 			}
 		}
 		PacketSubscription subscription = createSubscription(provider, executor, annotation.priority(), annotation.stage(), annotation.cancellationPolicy());
-		Set<PacketType.Server> applicableTypes = matchingTypes(executor.nativeTargetType(), WirePackets.registeredServerPackets());
-		if (applicableTypes.isEmpty()) {
+		PacketType.Server[] applicableTypes = serverTypes.computeIfAbsent(executor.nativeTargetType(),
+			type -> matchingTypes(type, WirePackets.registeredServerPackets()).toArray(new PacketType.Server[0]));
+		if (applicableTypes.length == 0) {
 			IntaveLogger.logger().warning("No registered server packets match @OnSend subscription method " + method
 				+ "; this handler will never be called for outgoing packets.");
 		}
-		PacketEventBus.addListener(subscription, applicableTypes.toArray(new PacketType.Server[0]));
+		PacketEventBus.addListener(subscription, applicableTypes);
 		return subscription;
 	}
 
@@ -181,12 +187,13 @@ public final class PacketPerfectSubscriptionLinker extends Module {
 		return PacketSubscription.of(stage, priority, cancellationPolicy, event -> listener.accept(event, null));
 	}
 
-	private <T extends PacketType> Set<T> matchingTypes(Class<?> target, Map<T, List<Class<?>>> registeredPackets) {
-		Set<T> matchingTypes = new HashSet<>();
+	private <T extends PacketType> List<T> matchingTypes(Class<?> target, Map<T, List<Class<?>>> registeredPackets) {
+		List<T> matchingTypes = new ArrayList<>();
 		for (Map.Entry<T, List<Class<?>>> entry : registeredPackets.entrySet()) {
 			for (Class<?> packetClass : entry.getValue()) {
 				if (target.isAssignableFrom(packetClass)) {
 					matchingTypes.add(entry.getKey());
+					break;
 				}
 			}
 		}

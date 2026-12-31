@@ -17,23 +17,20 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.atomic.LongAdder;
 
-public class TimingData implements Cloneable {
+public final class TimingData {
   private static final int DURATION_BUCKET_PRECISION_BITS = 5;
   private static final int DURATION_BUCKETS_PER_POWER_OF_TWO = 1 << DURATION_BUCKET_PRECISION_BITS;
   private static final int DURATION_BUCKET_COUNT =
     (Long.SIZE - DURATION_BUCKET_PRECISION_BITS) * DURATION_BUCKETS_PER_POWER_OF_TWO;
-  public static final int HISTOGRAM_BYTES = DURATION_BUCKET_COUNT * Long.BYTES;
+  static final int HISTOGRAM_BYTES = DURATION_BUCKET_COUNT * Long.BYTES;
 
-  private LongAdder totalDuration = new LongAdder();
-  private LongAdder calls = new LongAdder();
-  private AtomicLongArray durationHistogram = new AtomicLongArray(DURATION_BUCKET_COUNT);
+  private final LongAdder totalDuration = new LongAdder();
+  private final LongAdder calls = new LongAdder();
+  private final AtomicLongArray durationHistogram = new AtomicLongArray(DURATION_BUCKET_COUNT);
 
   public void addDuration(long durationToAdd) {
     totalDuration.add(durationToAdd);
     durationHistogram.incrementAndGet(durationBucketIndex(durationToAdd));
-  }
-
-  public void increaseCallCount() {
     calls.increment();
   }
 
@@ -46,19 +43,15 @@ public class TimingData implements Cloneable {
   }
 
   public long p99Duration() {
-    long[] histogramSnapshot = durationHistogramSnapshot();
-    long sampleCount = 0;
-    for (long bucketSize : histogramSnapshot) {
-      sampleCount += bucketSize;
-    }
+    long sampleCount = calls();
     if (sampleCount == 0L) {
       return 0;
     }
 
-    long targetRank = (long) Math.ceil(sampleCount * 0.99d);
+    long targetRank = sampleCount - sampleCount / 100;
     long seenSamples = 0;
-    for (int i = 0; i < histogramSnapshot.length; i++) {
-      seenSamples += histogramSnapshot[i];
+    for (int i = 0; i < DURATION_BUCKET_COUNT; i++) {
+      seenSamples += durationHistogram.get(i);
       if (seenSamples >= targetRank) {
         return durationBucketUpperBound(i);
       }
@@ -153,24 +146,6 @@ public class TimingData implements Cloneable {
 
     public long samples() {
       return samples;
-    }
-  }
-
-  @Override
-  public TimingData clone() {
-    try {
-      TimingData clone = (TimingData) super.clone();
-      clone.totalDuration = new LongAdder();
-      clone.totalDuration.add(totalDuration());
-      clone.calls = new LongAdder();
-      clone.calls.add(calls());
-      clone.durationHistogram = new AtomicLongArray(DURATION_BUCKET_COUNT);
-      for (int i = 0; i < DURATION_BUCKET_COUNT; i++) {
-        clone.durationHistogram.set(i, durationHistogram.get(i));
-      }
-      return clone;
-    } catch (CloneNotSupportedException e) {
-      throw new Error(e);
     }
   }
 }

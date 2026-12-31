@@ -23,6 +23,8 @@ import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.user.User;
 
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_5;
+
 final class BlockPlacement {
   final BlockPosition position;
   final BlockState state;
@@ -33,6 +35,10 @@ final class BlockPlacement {
   }
 
   static @Nullable BlockPlacement resolve(User user, Material item, BlockPosition target, Direction face, float hitY) {
+    return resolve(user, item, target, face, hitY, false);
+  }
+
+  static @Nullable BlockPlacement resolve(User user, Material item, BlockPosition target, Direction face, float hitY, boolean inside) {
     BlockView blocks = user.blocks();
     if (item.isAir() || !item.isBlock() || !Blocks.supportedProtocolVersions().contains(user.protocolVersion())
       || !blocks.isChunkLoaded(target.getX() >> 4, target.getZ() >> 4) || !blocks.heightBounds().contains(target.getY())) {
@@ -53,12 +59,18 @@ final class BlockPlacement {
     if (!replace && !present.block().canReplace(present, block, null, hitY)) {
       return null;
     }
-    BlockPlaceContext context = new BlockPlaceContext(user, position, present, replace, face, hitY);
+    BlockPlaceContext context = block.updatePlacementContext(new BlockPlaceContext(user, position, present, replace, face, hitY), inside);
+    if (context == null) {
+      return null;
+    }
     BlockState state = block.stateForPlacement(context);
-    return state == null ? null : new BlockPlacement(position, state);
+    return state == null ? null : new BlockPlacement(context.position, state);
   }
 
   boolean intersectsPlayer(User user) {
+    if (state.material() == Material.SCAFFOLDING && user.protocolVersion() >= VER_1_21_5) {
+      return false;
+    }
     return Collision.playerInImaginaryBlock(user, user.meta().movement(), position, state);
   }
 }

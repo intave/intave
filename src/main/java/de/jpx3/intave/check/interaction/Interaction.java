@@ -447,7 +447,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
       return;
     }
     if (correct && !abort) {
-      if (placement.collidesAtRaycast(user, hit, interaction.itemTypeInHand())) {
+      if (placement.collidesAtRaycast(user, hit, interaction)) {
         if (preventHeldInteraction(user, interaction, "placement_collision")) {
           restoreTarget(user, interaction);
         }

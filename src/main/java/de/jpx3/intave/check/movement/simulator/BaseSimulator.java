@@ -391,8 +391,7 @@ class BaseSimulator extends Simulator {
     SimulationEnvironment environment,
     MovementConfiguration configuration
   ) {
-    Timings.CHECK_PHYSICS_SIMULATOR.start();
-    Timings.CHECK_PHYSICS_SIMULATOR_BASE.start();
+    long simulationStart = Timings.start();
     // guessed movement configuration
     float forward = configuration.forward() * 0.98f;
     float strafe = configuration.strafe() * 0.98f;
@@ -486,15 +485,14 @@ class BaseSimulator extends Simulator {
       );
     }
 
-    Timings.CHECK_PHYSICS_SIMULATOR_BASE_COLLIDER.start();
+    long collisionStart = Timings.start();
     SimulationResult collisionResult = Colliders.collision(user, environment, motion, environment.inWeb(), positionX, positionY, positionZ);
     RiptideSpin spin = environment.riptideSpin();
     if (spin != null && spin.launching(environment.currentTick())) {
       collisionResult = collisionResult.withVerticalOffset(spin.lift(environment.currentTick()));
     }
-    Timings.CHECK_PHYSICS_SIMULATOR_BASE_COLLIDER.stop();
-    Timings.CHECK_PHYSICS_SIMULATOR_BASE.stop();
-    Timings.CHECK_PHYSICS_SIMULATOR.stop();
+    Timings.BASE_COLLISION.recordSince(collisionStart);
+    Timings.BASE_SIMULATION.recordSince(simulationStart);
     return Simulation.of(user, configuration, environment, collisionResult);
   }
 

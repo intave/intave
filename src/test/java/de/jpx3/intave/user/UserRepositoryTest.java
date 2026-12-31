@@ -12,6 +12,8 @@
 package de.jpx3.intave.user;
 
 import de.jpx3.intave.module.linker.bukkit.OneBukkitEventForOne;
+import de.jpx3.intave.user.storage.PlayerStorage;
+import de.jpx3.intave.user.storage.PlaytimeStorage;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.entity.Player;
@@ -27,6 +29,25 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 
 class UserRepositoryTest {
+
+  @Test
+  void fallbackContextsAndStorageAreReusedOnlyWithinTheirUser() {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
+    User fallback = UserRepository.fallback();
+    User other = UserFactory.createFallback();
+    assertSame(fallback, UserRepository.userOf((Player) null));
+    assertSame(fallback.userContext(), fallback.userContext());
+    assertSame(fallback.playerContext(), fallback.playerContext());
+    assertNotSame(fallback.userContext(), other.userContext());
+    assertTrue(fallback.userContext().replacements().isEmpty());
+
+    PlaytimeStorage playtime = fallback.storageOf(PlaytimeStorage.class);
+    PlayerStorage storage = assertInstanceOf(PlayerStorage.class, fallback.mainStorage());
+    assertNotNull(playtime);
+    assertSame(storage, fallback.mainStorage());
+    assertSame(playtime, storage.storageOf(PlaytimeStorage.class));
+    assertNotSame(playtime, other.storageOf(PlaytimeStorage.class));
+  }
 
   @Test
   void perPlayerBlockPlacementOnlyReachesThePlacingUser() {

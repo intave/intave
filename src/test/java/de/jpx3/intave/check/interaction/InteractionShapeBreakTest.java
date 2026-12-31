@@ -170,6 +170,40 @@ final class InteractionShapeBreakTest {
   }
 
   @Test
+  void legacyPlacementHitsTheSouthFaceOfDirtThroughWater() throws ReflectiveOperationException {
+    var target = new BlockPosition(-236, 63, 322);
+    var obstruction = new BlockPosition(-235, 63, 323);
+    setup(target, Material.DIRT, ProtocolVersions.VER_1_8);
+    PacketTerrain.put(user, obstruction, Material.WATER);
+    var origin = new PositionAndRotation(-233.125, 64, 325.125, 135, 35);
+    var placement = new BlockInteraction(1, null, user, target, Direction.SOUTH.getIndex(),
+      InteractionType.PLACE, Material.STONE, null, PlayerHand.MAIN_HAND, null,
+      Float.NaN, Float.NaN, Float.NaN, 1);
+
+    var hit = check.singleRaytrace(user, placement, origin);
+    assertEquals(target, hit.raycastBlock());
+    assertEquals(Direction.SOUTH, hit.raycastResult().sideHit);
+    assertTrue(hit.isValid());
+
+    PacketTerrain.put(user, obstruction, Material.STONE);
+    var blocked = check.singleRaytrace(user, placement, origin);
+    assertEquals(obstruction, blocked.raycastBlock());
+    assertEquals(Direction.UP, blocked.raycastResult().sideHit);
+    assertTrue(blocked.isInvalid());
+  }
+
+  @Test
+  void placementThroughFlowingLavaStillHitsAWaterloggedSlab() throws ReflectiveOperationException {
+    var target = new BlockPosition(0, 65, 3);
+    setup(target, Material.OAK_SLAB, ProtocolVersions.VER_1_13_2);
+    PacketTerrain.put(user, target, user.blocks().stateAt(target).withProperty(BlockStateProperties.WATERLOGGED, true));
+    var lava = Blocks.forProtocol(user.protocolVersion()).get(Material.LAVA).defaultBlockState();
+    PacketTerrain.put(user, target.north(), lava.withProperty(BlockStateProperties.LEVEL, 1));
+
+    assertEquals(RaytracePreprocessResult.OK, click(target, 0.5, 0.5, 0, 7, InteractionType.PLACE));
+  }
+
+  @Test
   void legacyPlacementsRespectSurvivalAndCreativeReach() throws ReflectiveOperationException {
     var target = new BlockPosition(0, 65, 6);
     setup(target, Material.STONE, ProtocolVersions.VER_1_8);

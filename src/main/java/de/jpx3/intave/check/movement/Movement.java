@@ -117,7 +117,7 @@ public final class Movement extends Check {
 
     movementData.treatThisFlyPacketAsMovePacket = false;
 
-    Timings.CHECK_PHYSICS_PROC.start();
+    long processingStart = Timings.start();
     TickSearch tickSearch = simulationSearch.greedyFuzzyTickSearch(user, movementData.mutableView(), simulator);
     Simulation simulation = tickSearch.simulation();
 
@@ -131,7 +131,7 @@ public final class Movement extends Check {
     KeyPressStudy.enterKeyPressFrom(simulation.configuration());
     double flyingLimit = user.meta().protocol().flyingPacketUncertaintyRadius();
     if (!withMovement && !simulationEnvironment.tryMoveReinterpretation(simulation, flyingLimit)) {
-      Timings.CHECK_PHYSICS_PROC.stop();
+      Timings.MOVEMENT_PROCESSING.recordSince(processingStart);
       advancePositionlessTick(user, simulation, previousBaseMotion);
       return;
     }
@@ -139,11 +139,11 @@ public final class Movement extends Check {
     simulationEnvironment.commitTo(movementData);
     movementData.assumeOccurred(simulation);
 
-    Timings.CHECK_PHYSICS_EVAL.start();
+    long evaluationStart = Timings.start();
     boolean physicsFlag = validation.validate(user, tickSearch);
     checkNoSlowdownState(user, tickSearch, physicsFlag);
-    Timings.CHECK_PHYSICS_EVAL.stop();
-    Timings.CHECK_PHYSICS_PROC.stop();
+    Timings.MOVEMENT_EVALUATION.recordSince(evaluationStart);
+    Timings.MOVEMENT_PROCESSING.recordSince(processingStart);
 
     if (withRotation) {
       if (movementData.rotationYaw != movementData.lastRotationYaw || movementData.rotationPitch != movementData.lastRotationPitch) {

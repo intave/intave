@@ -15,6 +15,8 @@ import ac.intave.access.UnsupportedFallbackOperationException;
 import ac.intave.access.player.trust.TrustFactor;
 import ac.intave.cloud.protocol.Packet;
 import ac.intave.cloud.protocol.listener.Serverbound;
+import com.google.common.base.Supplier;
+import com.google.common.base.Suppliers;
 import de.jpx3.intave.block.fluid.FluidFlow;
 import de.jpx3.intave.block.fluid.Fluids;
 import de.jpx3.intave.block.inside.BlockInsideCheck;
@@ -69,10 +71,9 @@ final class FallbackUser implements User {
   private final Map<Pose, HitboxSize> poseSizes;
   private final BlockView blockStateAccess;
 
-  private final UserContext userContext = new UserContext(this);
-  private final PlayerContext playerContext = PlayerContext.empty();
-
-  private final PlayerStorage storage = Storages.emptyPlayerStorageFor(UUID.randomUUID());
+  private final Supplier<UserContext> userContext = Suppliers.memoize(() -> new UserContext(this));
+  private final Supplier<PlayerContext> playerContext = Suppliers.memoize(PlayerContext::empty);
+  private final Supplier<PlayerStorage> storage = Suppliers.memoize(() -> Storages.emptyPlayerStorageFor(UUID.randomUUID()));
 
   FallbackUser() {
     this.metadata = new MetadataBundle(null, this);
@@ -167,7 +168,7 @@ final class FallbackUser implements User {
 
   @Override
   public Storage mainStorage() {
-    return storage;
+    return storage.get();
   }
 
   @Override
@@ -182,7 +183,7 @@ final class FallbackUser implements User {
 
   @Override
   public <T extends Storage> T storageOf(Class<T> storageClass) {
-    return storage.storageOf(storageClass);
+    return storage.get().storageOf(storageClass);
   }
 
   @Override
@@ -212,12 +213,12 @@ final class FallbackUser implements User {
 
   @Override
   public PlayerContext playerContext() {
-    return playerContext;
+    return playerContext.get();
   }
 
   @Override
   public UserContext userContext() {
-    return userContext;
+    return userContext.get();
   }
 
   @Override

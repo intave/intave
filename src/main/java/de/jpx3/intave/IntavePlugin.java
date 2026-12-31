@@ -25,8 +25,10 @@ import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.connect.IntaveDomains;
 import de.jpx3.intave.diagnostic.ConsoleOutput;
+import de.jpx3.intave.diagnostic.StartupTimings;
 import de.jpx3.intave.entity.type.EntityTypeDataAccessor;
 import de.jpx3.intave.executor.BackgroundExecutors;
+import de.jpx3.intave.executor.IntaveThreadFactory;
 import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.executor.StartupTasks;
 import de.jpx3.intave.executor.Synchronizer;
@@ -41,6 +43,7 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriptionLinker;
 import de.jpx3.intave.module.trustfactor.TrustFactorService;
 import de.jpx3.intave.packet.injection.InjectionService;
+import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.player.FaultKicks;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.reflect.access.ReflectiveAccess;
@@ -55,6 +58,7 @@ import de.jpx3.intave.user.storage.LongTermViolationStorage;
 import de.jpx3.intave.version.IntaveVersion;
 import de.jpx3.intave.version.IntaveVersionList;
 import de.jpx3.intave.version.JavaVersion;
+import de.jpx3.intave.version.ProtocolVersionConverter;
 import de.jpx3.intave.world.permission.WorldPermission;
 import org.bukkit.ChatColor;
 import org.bukkit.command.PluginCommand;
@@ -73,6 +77,7 @@ import java.security.CodeSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -80,17 +85,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static de.jpx3.intave.user.meta.ProtocolMetadata.VERSION_DETAILS;
 
 public final class IntavePlugin extends JavaPlugin {
+  private static final long CLASS_INIT_START = System.nanoTime();
   private static final String JAR_HASH = computeJarHash();
   private static IntavePlugin singletonInstance;
   private static String version = "UNKNOWN";
   private static String prefix = ChatColor.translateAlternateColorCodes('&', "&8[&c&lIntave&8]&7 ");
   private static String defaultColor = ChatColor.getLastColors(prefix);
   private static IntaveCommand command = IntaveCommand.DEFAULT;
-	private static boolean successfullyBooted = false;
-
-  static {
-    // stage 1 (unused)
-  }
+  private static boolean successfullyBooted = false;
+  private static final long CLASS_INIT_NANOS = System.nanoTime() - CLASS_INIT_START;
 
   private IntaveLogger logger;
   private Cloud cloud;
@@ -100,6 +103,15 @@ public final class IntavePlugin extends JavaPlugin {
   private IntaveVersionList versions;
   private IntaveAccessService accessService;
   private InjectionService clientPacketInjection;
+  private final FutureTask<StartupTimings> packetSetup = new FutureTask<>(() -> {
+    StartupTimings timings = new StartupTimings();
+    PacketTypeRegistries.setup();
+    timings.record("packet IDs");
+    // Both directions and their codecs are initialized together on first access.
+    WirePackets.registeredClientPackets();
+    timings.record("wire packets and codecs");
+    return timings;
+  });
   // only the first shutdown pass runs, repeats are ignored quietly
   private final AtomicBoolean shutdownStarted = new AtomicBoolean(false);
 
@@ -111,6 +123,7 @@ public final class IntavePlugin extends JavaPlugin {
   }
 
   public void stage2() {
+    StartupTimings timings = new StartupTimings();
     singletonInstance = this;
     version = getDescription().getVersion();
     createDataFolder();
@@ -121,9 +134,11 @@ public final class IntavePlugin extends JavaPlugin {
     Modules.proceedBoot(BootSegment.STAGE_2);
     redirectPluginLogger();
     checkClassLoaderAvailability();
+    timings.record("bootstrap");
 
     Libraries.setupLibraries(message -> logger.info(message));
     logger.checkColorAvailability();
+    timings.record("libraries");
 
     configService = new ConfigurationService();
     configService.init();
@@ -131,26 +146,29 @@ public final class IntavePlugin extends JavaPlugin {
     // preload
     prefix = configService.configuration().getString("layout.prefix", prefix);
     prefix = ChatColor.translateAlternateColorCodes('&', prefix);
+    timings.record("configuration");
+    timings.report(logger, "construction");
+    StartupTimings.report(logger, "class initialization", CLASS_INIT_NANOS);
   }
 
   @Override
   public void onLoad() {
+    StartupTimings timings = new StartupTimings();
     // stage 3
     Modules.proceedBoot(BootSegment.STAGE_3);
+    IntaveThreadFactory.ofPriority(Thread.NORM_PRIORITY).newThread(packetSetup).start();
+    timings.report(logger, "onLoad");
   }
 
   @Override
   public void onEnable() {
+    StartupTimings timings = new StartupTimings();
     // re-arm for this enable, a reused instance may carry a finished shutdown
     shutdownStarted.set(false);
     logger.info("Please stand by..");
 
     // stage 4
     Modules.proceedBoot(BootSegment.STAGE_4);
-
-    PacketTypeRegistries.setup();
-
-    IntaveDomains.setup();
 
     prefix = ChatColor.translateAlternateColorCodes('&', prefix);
 
@@ -169,6 +187,7 @@ public final class IntavePlugin extends JavaPlugin {
       // version mambo jumbo
       // stage 5
       Modules.proceedBoot(BootSegment.STAGE_5);
+      timings.record("command and cloud config");
 
       Tasks.addShutdownHook();
       Locate.setup();
@@ -181,10 +200,18 @@ public final class IntavePlugin extends JavaPlugin {
       Synchronizer.setup();
 
       EntityTypeDataAccessor.setup();
-
+      timings.record("server bindings");
 
       cloud.init();
+      timings.record("cloud initialization");
 
+      IntaveDomains.setup();
+      timings.record("domains");
+
+      // FutureTask runs only once, even if a loader skips onLoad or the worker is still running.
+      packetSetup.run();
+      StartupTimings packetTimings = packetSetup.get();
+      timings.record("packet setup wait");
       clientPacketInjection = new InjectionService();
 
       // stage 6
@@ -192,20 +219,34 @@ public final class IntavePlugin extends JavaPlugin {
 
       // we need to put this here
       BackgroundExecutors.start();
+      BackgroundExecutors.executeWhenever(() -> {
+        StartupTimings protocolTimings = new StartupTimings();
+        ProtocolVersionConverter.preload();
+        protocolTimings.report(logger, "background protocol versions");
+      });
 
       FriendlyByteBuf.setup();
+      timings.record("injection and executors");
 
       VERSION_DETAILS |= 0x100;
       VERSION_DETAILS |= 0x200;
 
       // stage 7
-      Modules.proceedBoot(BootSegment.STAGE_7);
+      StartupTimings trackerTimings = new StartupTimings();
+      Modules.proceedBoot(BootSegment.STAGE_7, trackerTimings);
+      timings.record("trackers and listener registration");
+      packetTimings.report(logger, "background packet setup");
+      trackerTimings.report(logger, "tracker setup");
 
+      ProtocolVersionConverter.preload();
+      timings.record("protocol version wait");
       UserRepository.setup();
+      timings.record("user repository");
 
       ViaVersionAdapter.setup();
       WorldPermission.setup();
       ItemProperties.setup();
+      timings.record("adapters and items");
 
       versions = new IntaveVersionList();
       try {
@@ -213,6 +254,7 @@ public final class IntavePlugin extends JavaPlugin {
       } catch (Exception | Error exception) {
         logger.error("Something went wrong checking version", exception);
       }
+      timings.record("version index");
 
 	    // load config
 
@@ -224,20 +266,24 @@ public final class IntavePlugin extends JavaPlugin {
 
       // Trust factors must be ready before exposing the API and loading checks.
       Modules.proceedBoot(BootSegment.STAGE_8);
+      timings.record("services");
       checkService = new CheckService(this);
 
       getCommand(command.label()).setExecutor(new CommandForwarder());
 
       checkService.setup();
+      timings.record("checks");
 
       // Apply player lists once checks have linked their listeners.
       Modules.proceedBoot(BootSegment.STAGE_9);
+      timings.record("player list wait and activation");
 
       try {
         cloud.connectMasterShard();
       } catch (Exception exception) {
         logger.info("Unable to connect to cloud: " + exception.getMessage());
       }
+      timings.record("cloud connection");
     } catch (InvalidDependencyException exception) {
       logger.error(exception.getMessage());
       getServer().getPluginManager().disablePlugin(this);
@@ -253,6 +299,7 @@ public final class IntavePlugin extends JavaPlugin {
 
     // stage 10
     Modules.proceedBoot(BootSegment.STAGE_10);
+    timings.record("late modules");
 
     try {
       ViaVersionAdapter.patchConfiguration();
@@ -292,17 +339,23 @@ public final class IntavePlugin extends JavaPlugin {
     }
 
     displayVersionInformation();
+    timings.record("maintenance and storage");
     randomExitMessages = Resources.localServiceCacheResource("exitmessages", "exitmessages", TimeUnit.DAYS.toMillis(7)).readLines();
+    timings.record("exit messages");
     accessService = new IntaveAccessService(this);
     IntaveAccessor.register(accessService);
     successfullyBooted = true;
+    timings.record("API");
+    timings.report(logger, "onEnable");
     logger.info("Intave booted successfully");
 
     Synchronizer.synchronize(() -> {
+      StartupTimings firstTick = new StartupTimings();
       // stage 11
       Modules.proceedBoot(BootSegment.STAGE_11);
 
       StartupTasks.runAll();
+      firstTick.report(logger, "first tick tasks");
     });
   }
 

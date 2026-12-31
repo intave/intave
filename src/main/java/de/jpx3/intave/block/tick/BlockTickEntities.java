@@ -28,7 +28,7 @@ public final class BlockTickEntities {
 		Position position,
 		Motion motion
 	) {
-		Timings.CHECK_PHYSICS_SIMULATOR_BLOCK_TICK_ENTITIES.start();
+		long start = Timings.start();
 		try {
 			Motion result = PistonSlimePhysics.applyAfterPlayerTick(
 				user, environment, position, motion
@@ -40,7 +40,7 @@ public final class BlockTickEntities {
 				user, environment, environment.position(), result
 			);
 		} finally {
-			Timings.CHECK_PHYSICS_SIMULATOR_BLOCK_TICK_ENTITIES.stop();
+			Timings.BLOCK_TICK_ENTITIES.recordSince(start);
 		}
 	}
 }

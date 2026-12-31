@@ -14,6 +14,7 @@ package de.jpx3.intave.check.interaction;
 import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.CheckViolationLevelDecrementer;
 import de.jpx3.intave.check.interaction.scaffold.*;
+import de.jpx3.intave.check.interaction.scaffold.clicking.FastPlace;
 import de.jpx3.intave.check.interaction.scaffold.clicking.Stability;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
 import de.jpx3.intave.share.BlockPosition;
@@ -38,6 +39,7 @@ public final class Scaffold extends Check {
     boolean useTimings = configuration().settings().boolBy("check-timings", configuration().settings().boolBy("check_timings", true));
     appendPlayerCheckPart(Constraint.class);
     appendPlayerCheckPart(SmartSpeed.class);
+    appendPlayerCheckPart(FastPlace.class);
 
     boolean enterprise = (ProtocolMetadata.VERSION_DETAILS & 0x200) != 0;
 

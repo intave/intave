@@ -16,6 +16,7 @@ import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.collision.entity.StaticEntityCollisions;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.state.property.BlockStateProperties;
+import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
@@ -52,6 +53,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -157,6 +160,58 @@ class PacketWorldCollisionTest {
       StaticEntityCollisions.enterEntityDespawn(user, shulker);
     }
     assertTrue(Collision.nonePresent(user, user.meta().movement(), box));
+  }
+
+  @Test
+  void shulkerLidsCollideInTheNeighboringBlockOnEveryFace() {
+    var position = new BlockPosition(0, 64, 0);
+    var cube = BoundingBox.fromBounds(0, 64, 0, 1, 65, 1);
+    for (int protocol : new int[]{ProtocolVersions.VER_1_11, Blocks.LATEST_PROTOCOL}) {
+      var user = PacketTerrain.client(protocol);
+      var movement = user.meta().movement();
+      var state = Blocks.forProtocol(protocol).get(Material.PURPLE_SHULKER_BOX).defaultBlockState();
+      for (Direction facing : Direction.values()) {
+        PacketTerrain.put(user, position, state.withProperty(BlockStateProperties.FACING, facing));
+        int x = facing.offsetX();
+        int y = facing.offsetY();
+        int z = facing.offsetZ();
+        var pastHalfway = cube.offset(1.25 * x, 1.25 * y, 1.25 * z);
+        var beyond = cube.offset(1.5 * x, 1.5 * y, 1.5 * z);
+        String context = protocol + " " + facing;
+
+        assertEquals(List.of(cube), user.blocks().outlineShapeAt(position).elementaryBoxes(), context);
+        assertTrue(Collision.nonePresent(user, movement, pastHalfway), context);
+        var animation = ShulkerBox.opening(facing);
+        for (int tick = 1; tick <= 20; tick++) {
+          if (tick == 11) {
+            animation = animation.close();
+          }
+          animation = animation.tick();
+          movement.setShulkerBoxes(Map.of(position, animation));
+          int steps = Math.min(tick, 20 - tick);
+          double extension = 0.5 * animation.progress();
+          assertEquals(0.05 * steps, extension, 1E-7, context);
+          var expected = List.of(cube.expand(extension * x, extension * y, extension * z));
+          assertEquals(expected, user.blocks().outlineShapeAt(position).elementaryBoxes(), context);
+          assertEquals(expected, Collision.shape(user, movement, cube.grow(0.5)).elementaryBoxes(), context);
+          assertEquals(steps > 5, Collision.present(user, movement, pastHalfway), context);
+          assertTrue(Collision.nonePresent(user, movement, beyond), context);
+        }
+        movement.setShulkerBoxes(Map.of());
+      }
+    }
+  }
+
+  @Test
+  void supportingBlockUsesTheSimulatedShulkerLid() {
+    var user = PacketTerrain.client(Blocks.LATEST_PROTOCOL);
+    var position = new BlockPosition(0, 64, 0);
+    PacketTerrain.put(user, position, Material.SHULKER_BOX);
+    var simulation = new MockSimulationEnvironment(user);
+    simulation.setShulkerBoxes(Map.of(position, ShulkerBox.closing(Direction.UP)));
+    var feet = BoundingBox.fromBounds(0.2, 65.499999, 0.2, 0.8, 65.5, 0.8);
+    assertEquals(position, simulation.findSupportingBlock(user, feet));
+    assertNull(user.meta().movement().findSupportingBlock(user, feet));
   }
 
   @Test

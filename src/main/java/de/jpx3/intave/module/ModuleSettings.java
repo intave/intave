@@ -12,15 +12,18 @@
 package de.jpx3.intave.module;
 
 final class ModuleSettings {
+  private final BootSegment loadSegment;
   private final BootSegment bootSegment;
   private final Requirement requirement;
   private final boolean linkSubscriptions;
 
   private ModuleSettings(
+    BootSegment loadSegment,
     BootSegment bootSegment,
     Requirement requirement,
     boolean linkSubscriptions
   ) {
+    this.loadSegment = loadSegment;
     this.bootSegment = bootSegment;
     this.requirement = requirement;
     this.linkSubscriptions = linkSubscriptions;
@@ -39,7 +42,7 @@ final class ModuleSettings {
   }
 
   public boolean readyToLoad(BootSegment segment) {
-    return segment.equals(bootSegment()) && requirementsFulfilled();
+    return segment == loadSegment && requirementsFulfilled();
   }
 
   public boolean readyForEnable(BootSegment segment) {
@@ -55,6 +58,7 @@ final class ModuleSettings {
   }
 
   public static class Builder {
+    private BootSegment loadSegment;
     private BootSegment bootSegment;
     private Requirement requirement;
     private boolean linkSubscriptions = true;
@@ -92,6 +96,11 @@ final class ModuleSettings {
       return this;
     }
 
+    public Builder loadAt(BootSegment loadSegment) {
+      this.loadSegment = loadSegment;
+      return this;
+    }
+
     public Builder bootAt(BootSegment bootSegment) {
       this.bootSegment = bootSegment;
       return this;
@@ -109,7 +118,11 @@ final class ModuleSettings {
       if (requirement == null) {
         requirement = Requirements.none();
       }
-      return new ModuleSettings(bootSegment, requirement, linkSubscriptions);
+      BootSegment load = loadSegment == null ? bootSegment : loadSegment;
+      if (load.compareTo(bootSegment) > 0) {
+        throw new IllegalStateException("Cannot load a module after its boot segment");
+      }
+      return new ModuleSettings(load, bootSegment, requirement, linkSubscriptions);
     }
   }
 }

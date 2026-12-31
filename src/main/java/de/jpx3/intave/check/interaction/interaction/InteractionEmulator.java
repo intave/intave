@@ -121,7 +121,8 @@ public final class InteractionEmulator implements EventProcessor {
 
     Material itemTypeInHand = interaction.itemTypeInHand();
 
-    BlockPlacement result = BlockPlacement.resolve(user, itemTypeInHand, target, interaction.targetDirection(), interaction.facingY());
+    BlockPlacement result = BlockPlacement.resolve(user, itemTypeInHand, target, interaction.targetDirection(),
+      interaction.facingY(), interaction.inside());
     if (result == null || result.intersectsPlayer(user)) {
       return EmulationResult.FAILED_NON_CRITICAL;
     }

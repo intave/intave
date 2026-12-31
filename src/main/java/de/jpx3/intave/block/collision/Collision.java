@@ -24,6 +24,7 @@ import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.block.state.BlockState;
+import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.block.view.BlockView;
@@ -41,6 +42,7 @@ import de.jpx3.intave.world.section.SectionView;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.function.*;
 import java.util.stream.Collector;
 import java.util.stream.Collectors;
@@ -119,6 +121,20 @@ public final class Collision {
     int maxY = floor(box.maxY);
     int minZ = floor(box.minZ);
     int maxZ = floor(box.maxZ);
+    // Include the block owning a protruding lid. The row below is already scanned.
+    for (Map.Entry<BlockPosition, ShulkerBox> entry : environment.shulkerBoxes().entrySet()) {
+      BlockPosition position = entry.getKey();
+      int x = position.getX();
+      int y = position.getY();
+      int z = position.getZ();
+      if (entry.getValue().intersectsAt(x, y, z, box)) {
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        maxY = Math.max(maxY, y);
+        minZ = Math.min(minZ, z);
+        maxZ = Math.max(maxZ, z);
+      }
+    }
     if (minY > maxY) {
       return result;
     }

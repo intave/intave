@@ -81,14 +81,18 @@ public final class ViolationProcessor extends Module {
     }
   }
 
+  private boolean diagnosticsOnly(Violation violation) {
+    return !useExperimentalDetections && violation.flagSet(EXPERIMENTAL);
+  }
+
   public ViolationContext processViolation(Violation violation) {
     ViolationContext violationContext = ViolationContext.of(violation);
-    boolean cloudOnly = !useExperimentalDetections && violation.flagSet(EXPERIMENTAL);
-    if (!cloudOnly && !violation.findPlayer().isPresent()) {
+    boolean diagnosticsOnly = diagnosticsOnly(violation);
+    if (!diagnosticsOnly && !violation.findPlayer().isPresent()) {
       return violationContext.counterThreatBecause("Player is not present").complete();
     }
     User user = UserRepository.userOf(violation.playerId());
-    if (cloudOnly && (!user.hasPlayer() || user.justJoined())) {
+    if (diagnosticsOnly && (!user.hasPlayer() || user.justJoined())) {
       return violationContext.ignoreThreatBecause("Player just joined or is not reachable").complete();
     }
     if (user.trustFactor().atLeast(TrustFactor.BYPASS)) {
@@ -99,10 +103,17 @@ public final class ViolationProcessor extends Module {
       return violationContext.ignoreThreatBecause("Check is disabled").complete();
     }
     String checkName = check.name().toLowerCase(Locale.ROOT);
-    if (cloudOnly) {
+    if (diagnosticsOnly) {
       double currentVL = user.meta().violationLevel().violationLevel
         .getOrDefault(checkName, Collections.emptyMap()).getOrDefault(violation.threshold(), 0d);
       sendViolationToCloud(user, violation, checkName, currentVL);
+      if (!MessageChannel.DIAGNOSTIC_FLAGS.receivers().isEmpty()) {
+        // Show the unchanged level without affecting the caller's prevention decision.
+        ViolationContext display = ViolationContext.of(violation);
+        display.setViolationLevelBefore(currentVL);
+        display.setViolationLevelAfter(currentVL);
+        broadcastVerbose(user.player(), display);
+      }
       return violationContext.ignoreThreatBecause("Experimental detections are disabled").complete();
     }
     if (user.justJoined() || !user.hasPlayer()) {
@@ -375,7 +386,8 @@ public final class ViolationProcessor extends Module {
   }
 
   List<User> verboseReceivers(Player target, ViolationContext context) {
-    boolean normalVerbose = verboseMode.doVerbose(context) || context.violation().flagSet(DISPLAY_IN_ALL_VERBOSE_MODES);
+    boolean normalVerbose = !diagnosticsOnly(context.violation())
+      && (verboseMode.doVerbose(context) || context.violation().flagSet(DISPLAY_IN_ALL_VERBOSE_MODES));
     Set<Player> candidates = MessageChannel.DIAGNOSTIC_FLAGS.receivers();
     if (normalVerbose) {
       Set<Player> subscribers = MessageChannel.VIOLATION_FINE.receivers();

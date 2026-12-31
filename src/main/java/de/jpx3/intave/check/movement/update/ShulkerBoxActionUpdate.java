@@ -57,6 +57,12 @@ public final class ShulkerBoxActionUpdate extends TickAmbiguousUpdate {
 		return causalConstraint;
 	}
 
+	@Override
+	public boolean expired(SimulationEnvironment environment) {
+		return environment.activeSequence() >= causalConstraint.sequenceNumber()
+			|| environment.currentTick() > causalConstraint.notAfter();
+	}
+
 	public void canNotRunAfterThisTick(SimulationEnvironment environment) {
 		causalConstraint = causalConstraint.notAfter(environment.currentTick());
 	}

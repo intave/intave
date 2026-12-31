@@ -141,15 +141,15 @@ public final class Synchronizer {
 
   private static Runnable wrapped(Runnable runnable) {
     return () -> {
+      long start = Timings.start();
       try {
-        Timings.EXE_SERVER.start();
         runnable.run();
       } catch (UnsupportedFallbackOperationException fallbackOp) {
         IntaveLogger.logger().info("Task " + runnable + " failed because the associated player logged off already");
       } catch (Exception | Error throwable) {
         IntaveLogger.logger().error("Failed to execute server task " + runnable, throwable);
       } finally {
-        Timings.EXE_SERVER.stop();
+        Timings.SERVER.recordSince(start);
       }
     };
   }

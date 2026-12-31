@@ -64,8 +64,7 @@ public final class BoatSimulator extends BaseSimulator {
     SimulationEnvironment environment,
     MovementConfiguration configuration
   ) {
-    Timings.CHECK_PHYSICS_SIMULATOR.start();
-    Timings.CHECK_PHYSICS_SIMULATOR_BOAT.start();
+    long simulationStart = Timings.start();
 
     double waterEntryOffset = 0;
     if (enteringWater(environment)) {
@@ -85,8 +84,7 @@ public final class BoatSimulator extends BaseSimulator {
       collision = collision.withVerticalOffset(waterEntryOffset);
     }
 
-    Timings.CHECK_PHYSICS_SIMULATOR_BOAT.stop();
-    Timings.CHECK_PHYSICS_SIMULATOR.stop();
+    Timings.BOAT_SIMULATION.recordSince(simulationStart);
     return Simulation.of(user, configuration, environment, collision);
   }
 

@@ -87,6 +87,11 @@ public final class LiquidBlock extends Block {
 	}
 
 	@Override
+	public boolean canCollideCheck(BlockState state, boolean hitIfLiquid) {
+		return hitIfLiquid && state.property(LEVEL) == 0;
+	}
+
+	@Override
 	public BlockShape outlineShape(User user, BlockState state, World world, BlockPosition position) {
 		int protocol = user.protocolVersion();
 		if (protocol >= VER_1_14) {

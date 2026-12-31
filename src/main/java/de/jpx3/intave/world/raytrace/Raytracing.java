@@ -240,7 +240,7 @@ public final class Raytracing {
     double prevPosX, double prevPosY, double prevPosZ, float prevYaw, float pitch,
     double boundingBoxExpansion, EntityRaytraceBlockConstraint rayTraceBlocks, double attackReachDistance, EyeHeights eyes
   ) {
-    Timings.SERVICE_RAYTRACER_ENTITY.start();
+    long start = Timings.start();
     double traceDistance = Math.max(6.0D, attackReachDistance);
     double lastReach = Raytrace.MISS_DISTANCE;
     RawVector3d lastHitVec = null;
@@ -297,7 +297,7 @@ public final class Raytracing {
       }
     }
 
-    Timings.SERVICE_RAYTRACER_ENTITY.stop();
+    Timings.ENTITY_RAYTRACE.recordSince(start);
     return Raytrace.ofNative(lastEyeVector, lastHitVec, lastReach);
   }
 
@@ -347,11 +347,11 @@ public final class Raytracing {
   }
 
   public static MovingObjectPosition blockRayTrace(User user, RawVector3d eyes, RawVector3d target) {
+    long start = Timings.start();
     try {
-      Timings.SERVICE_RAYTRACER_BLOCK.start();
       return RAYTRACER.raytrace(user, eyes, target);
     } finally {
-      Timings.SERVICE_RAYTRACER_BLOCK.stop();
+      Timings.BLOCK_RAYTRACE.recordSince(start);
     }
   }
 

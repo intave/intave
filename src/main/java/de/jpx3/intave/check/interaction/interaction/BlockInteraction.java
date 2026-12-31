@@ -52,6 +52,7 @@ public final class BlockInteraction {
   private final PlayerHand hand;
   private final PlayerDigAction digType;
   private final float facingX, facingY, facingZ;
+  private final boolean inside;
   private boolean entered = false;
 
   private boolean sendPacket = true;
@@ -79,6 +80,15 @@ public final class BlockInteraction {
     float facingX, float facingY, float facingZ,
     int sequenceNumber
   ) {
+    this(interactionId, replay, user, targetBlock, targetDirection, type, itemTypeInHand, itemInHand,
+      hand, digType, facingX, facingY, facingZ, sequenceNumber, false);
+  }
+
+  BlockInteraction(
+    long interactionId, HeldPacket replay, User user, BlockPosition targetBlock, int targetDirection,
+    InteractionType type, Material itemTypeInHand, @Nullable ItemStack itemInHand, PlayerHand hand, PlayerDigAction digType,
+    float facingX, float facingY, float facingZ, int sequenceNumber, boolean inside
+  ) {
     this.interactionId = interactionId;
     this.replay = replay;
     this.user = user;
@@ -93,6 +103,7 @@ public final class BlockInteraction {
     this.facingX = facingX;
     this.facingY = facingY;
     this.facingZ = facingZ;
+    this.inside = inside;
     this.sequenceNumber = sequenceNumber;
   }
 
@@ -274,6 +285,10 @@ public final class BlockInteraction {
 
   public float facingZ() {
     return facingZ;
+  }
+
+  public boolean inside() {
+    return inside;
   }
 
   // The next movement can resolve a held click, but its position flag belongs to a later tick.

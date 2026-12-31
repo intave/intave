@@ -19,6 +19,7 @@ import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.block.collision.Collision;
 import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.tick.ShulkerBox;
+import de.jpx3.intave.block.tick.ShulkerBoxPhysics;
 import de.jpx3.intave.block.tick.piston.PistonSlimeMovement;
 import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.block.type.Material;
@@ -160,6 +161,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   public PistonTick pistonTick = PistonTick.EMPTY;
   private PistonTick simulatedPistonTick;
   private Map<BlockPosition, ShulkerBox> shulkerBoxes = Collections.emptyMap();
+  private boolean simulatedShulkerTick;
   public double endMotionXOverride = Double.NaN, endMotionYOverride = Double.NaN, endMotionZOverride = Double.NaN;
   public int highestLocalRiptideLevel = 0;
   private MountInterpolation mountInterpolation;
@@ -909,6 +911,7 @@ public final class MovementMetadata implements SimulationEnvironment {
   @Override
   public void assumeOccurred(Simulation simulation) {
     SimulationResult collider = simulation.result();
+    simulatedShulkerTick = !shulkerBoxes.isEmpty();
     if (pistonTick != PistonTick.EMPTY && user.meta().protocol().sendsMovementAfterBlockEntities()) {
       simulatedPistonTick = pistonTick;
     }
@@ -2370,6 +2373,10 @@ public final class MovementMetadata implements SimulationEnvironment {
       pistonTick.finish(this, simulatedPistonTick == pistonTick);
     }
     simulatedPistonTick = null;
+    if (!shulkerBoxes.isEmpty() || !tickAmbiguousUpdates.isEmpty()) {
+      ShulkerBoxPhysics.finishTick(this, simulatedShulkerTick);
+    }
+    simulatedShulkerTick = false;
     tickComplete(tickHadPosition, tickHadRotation, true);
     tickHadMovement = false;
     tickHadPosition = false;

@@ -13,11 +13,15 @@ package de.jpx3.intave.module.dispatch;
 
 import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.state.property.BlockStateProperties;
+import de.jpx3.intave.block.tick.ShulkerBoxPhysics;
 import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.block.view.MockFullBlockStaticPlane;
+import de.jpx3.intave.check.movement.config.MovementConfiguration;
+import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.update.PistonActionUpdate;
+import de.jpx3.intave.check.movement.update.SetOrAddMotion;
 import de.jpx3.intave.check.movement.update.ShulkerBoxActionUpdate;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.packet.contract.Packet;
@@ -26,9 +30,12 @@ import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.player.collider.complex.SimulationResult;
+import de.jpx3.intave.share.Axis;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -275,6 +282,89 @@ final class BlockActionFeedbackTest {
         }
       }
     }
+  }
+
+  @Test
+  void acknowledgedCloseRetractsTheHitboxWhileThePlayerIsIdle() throws Exception {
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      feedback.linker.linkSubscriptionsIn(new MovementDispatcher());
+      User user = client(777, null);
+      var movement = user.meta().movement();
+      movement.setPosition(2, 64, 0.5);
+      PacketTerrain.put(user, POSITION, PURPLE_SHULKER_BOX);
+      var state = user.blocks().stateAt(POSITION);
+      var open = PacketEventBus.dispatch(action(user, PURPLE_SHULKER_BOX, 1, 1));
+      acknowledge(user, open.get(0));
+      acknowledge(user, open.get(2));
+      for (int tick = 0; tick < 10; tick++) {
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777)));
+      }
+      assertEquals(65.5, user.blocks().playerCollisionShapeAt(state, POSITION).max(Axis.Y_AXIS));
+
+      var close = PacketEventBus.dispatch(action(user, PURPLE_SHULKER_BOX, 1, 0));
+      acknowledge(user, close.get(0));
+      acknowledge(user, close.get(2));
+      for (int tick = 1; tick <= 10; tick++) {
+        PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777)));
+        assertEquals(65.5 - tick * 0.05, user.blocks().playerCollisionShapeAt(state, POSITION).max(Axis.Y_AXIS), 1E-7);
+      }
+      assertTrue(movement.shulkerBoxes().isEmpty());
+      assertTrue(user.blocks().outlineShapeAt(POSITION).isCubic());
+      assertTrue(movement.tickAmbiguousUpdates.isEmpty());
+    }
+  }
+
+  @Test
+  void aShulkerTicksOnceAcrossIdleAndSimulatedTicks() throws Exception {
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      feedback.linker.linkSubscriptionsIn(new MovementDispatcher());
+      User user = client(768, null);
+      var movement = user.meta().movement();
+      movement.setPosition(2, 64, 0.5);
+      PacketTerrain.put(user, POSITION, PURPLE_SHULKER_BOX);
+      var sent = PacketEventBus.dispatch(action(user, PURPLE_SHULKER_BOX, 1, 1));
+      acknowledge(user, sent.get(0));
+      acknowledge(user, sent.get(2));
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 768)));
+      assertTrue(movement.shulkerBoxes().containsKey(POSITION));
+      assertEquals(0.1F, movement.shulkerBoxes().get(POSITION).progress());
+
+      var result = SimulationResult.untouched(Motion.newEmpty());
+      movement.assumeOccurred(Simulation.of(user, MovementConfiguration.blank(), movement, result));
+      var branch = movement.mutableView();
+      ShulkerBoxPhysics.applyAfterPlayerTick(user, branch, branch.position(), branch.mutableBaseMotionCopy());
+      branch.commitTo(movement);
+      movement.recordTickMovement(true, false);
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 768)));
+      assertEquals(0.2F, movement.shulkerBoxes().get(POSITION).progress());
+
+      movement.recordTickMovement(false, true);
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 768)));
+      assertEquals(0.3F, movement.shulkerBoxes().get(POSITION).progress());
+    }
+  }
+
+  @Test
+  void idleShulkerPushWaitsForItsDeadlineAndPreservesEarlierVelocity() {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
+    User user = client(768, null);
+    PacketTerrain.put(user, POSITION, PURPLE_SHULKER_BOX);
+    var movement = user.meta().movement();
+    movement.setPosition(0.5, 65, 0.5);
+    movement.setVerifiedLastPosition(movement.position(), "Standing on the box");
+    var velocity = SetOrAddMotion.replacement(new Motion(0.1, 0.2, 0), movement);
+    movement.queueTickAmbiguousUpdate(velocity);
+    var open = ShulkerBoxActionUpdate.openEnded(POSITION, Direction.UP, true, movement);
+    open.setRunNotAfter(movement.currentTick() + 1);
+    movement.queueTickAmbiguousUpdate(open);
+
+    movement.completeClientTick();
+    assertTrue(movement.shulkerBoxes().isEmpty());
+    assertEquals(65, movement.positionY());
+    movement.completeClientTick();
+    assertEquals(65 + (double) 0.1F + 0.01, movement.positionY(), 1E-12);
+    assertEquals(movement.position(), movement.verifiedLastPosition());
+    assertEquals(List.of(velocity), movement.possibleTickAmbiguousUpdates());
   }
 
   @Test

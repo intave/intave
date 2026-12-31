@@ -15,6 +15,10 @@ import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
 public interface UseItemOnPacket extends Packet, ItemUseRequest {
+	default boolean inside() {
+		return false;
+	}
+
 	@Override
 	default PacketType type() {
 		return PacketType.Client.USE_ITEM_ON;

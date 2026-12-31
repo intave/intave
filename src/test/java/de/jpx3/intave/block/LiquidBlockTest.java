@@ -22,9 +22,22 @@ import java.util.Set;
 import static de.jpx3.intave.block.state.property.BlockStateProperties.LEVEL;
 import static de.jpx3.intave.block.state.property.BlockStateProperties.WATERLOGGED;
 import static de.jpx3.intave.block.type.Material.*;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class LiquidBlockTest {
+	@Test
+	void legacyRaysOnlyHitLiquidSourcesWhenRequested() {
+		BlockRegistry registry = Blocks.forProtocol(VER_1_8);
+		for (Material material : new Material[]{WATER, LAVA}) {
+			Block block = registry.get(material);
+			for (BlockState state : block.states()) {
+				assertFalse(block.canCollideCheck(state, false), state::toString);
+				assertEquals(state.fluid().isSource(), block.canCollideCheck(state, true), state::toString);
+			}
+		}
+	}
+
 	@Test
 	void sourceFlowingAndFallingLevelsMatchProtocol754() {
 		BlockRegistry registry = Blocks.forProtocol(754);

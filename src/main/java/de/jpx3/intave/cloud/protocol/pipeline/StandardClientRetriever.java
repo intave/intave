@@ -348,12 +348,10 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 	}
 
 	private static JsonArray timingsDiagnostics(int maxEntries) {
-		List<Timing> timings = new ArrayList<>(Timings.timingPool());
-		timings.removeIf(timing -> timing.isPacketEventTiming() || timing.isBukkitEventTiming());
-		timings.sort(Timing::compareTo);
+		List<Timing.Snapshot> timings = Timings.recorded(Timing.Type.GENERAL);
 		JsonArray values = new JsonArray();
 		for (int i = 0; i < timings.size() && i < maxEntries; i++) {
-			Timing timing = timings.get(i);
+			Timing.Snapshot timing = timings.get(i);
 			JsonObject entry = new JsonObject();
 			entry.addProperty("name", timing.name());
 			entry.addProperty("recordedCalls", timing.recordedCalls());

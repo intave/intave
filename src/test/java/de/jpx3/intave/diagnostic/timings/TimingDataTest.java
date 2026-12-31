@@ -58,24 +58,24 @@ final class TimingDataTest {
   }
 
   @Test
-  void cloneHasIndependentHistogram() {
-    TimingData original = new TimingData();
-    original.addDuration(1);
-    TimingData clone = original.clone();
+  void snapshotKeepsItsOriginalDistributionAndTotalsAfterMoreCalls() {
+    Timing timing = new Timing("Check/Test", Timing.Type.GENERAL, null);
+    timing.recordDuration(1);
+    Timing.Snapshot snapshot = timing.snapshot();
 
-    original.addDuration(1_000_000);
+    timing.recordDuration(1_000_000);
 
-    assertEquals(1, clone.p99Duration());
-    assertEquals(1, clone.totalDuration());
+    assertEquals(1, snapshot.p99CallDurationInNanos());
+    assertEquals(1, snapshot.totalDurationNanos());
+    assertEquals(1, snapshot.recordedCalls());
+    assertEquals(2, timing.recordedCalls());
+    assertTrue(timing.snapshot().p99CallDurationInNanos() >= 1_000_000);
   }
 
   @Test
   void countsConcurrentSamplesFromMultipleConnections() {
     TimingData data = new TimingData();
-    IntStream.range(0, 20_000).parallel().forEach(i -> {
-      data.addDuration(3);
-      data.increaseCallCount();
-    });
+    IntStream.range(0, 20_000).parallel().forEach(i -> data.addDuration(3));
     assertEquals(20_000, data.calls());
     assertEquals(60_000, data.totalDuration());
     assertEquals(20_000, data.durationHistogram(1).get(0).samples());

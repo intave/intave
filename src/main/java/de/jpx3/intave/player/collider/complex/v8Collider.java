@@ -92,11 +92,11 @@ public final class v8Collider implements Collider {
         edgeSneak = true;
       }
     }
-    Timings.CHECK_PHYSICS_SIMULATOR_BASE_COLLIDER_SHAPE_LOOKUP.start();
+    long lookupStart = Timings.start();
     BlockShape collisionShape = Collision.shape(
       user, environment, environment.boundingBox().expand(offsetMotion.motionX, offsetMotion.motionY, offsetMotion.motionZ)
     );
-    Timings.CHECK_PHYSICS_SIMULATOR_BASE_COLLIDER_SHAPE_LOOKUP.stop();
+    Timings.SHAPE_LOOKUP.recordSince(lookupStart);
     BoundingBox startBoundingBox = environment.boundingBox();
     BoundingBox entityBoundingBox = environment.boundingBox();
     offsetMotion.motionY = collisionShape.allowedOffset(Y_AXIS, entityBoundingBox, offsetMotion.motionY);
@@ -113,9 +113,9 @@ public final class v8Collider implements Collider {
       BoundingBox axisalignedbb3 = entityBoundingBox;
       entityBoundingBox = startBoundingBox;
       offsetMotion.motionY = environment.stepHeight();
-      Timings.CHECK_PHYSICS_SIMULATOR_BASE_COLLIDER_SHAPE_LOOKUP.start();
+      long stepLookupStart = Timings.start();
       BlockShape shape = Collision.shape(user, environment, entityBoundingBox.expand(edgeSneakMotionX, offsetMotion.motionY, edgeSneakMotionZ));
-      Timings.CHECK_PHYSICS_SIMULATOR_BASE_COLLIDER_SHAPE_LOOKUP.stop();
+      Timings.SHAPE_LOOKUP.recordSince(stepLookupStart);
       double rise = shape.allowedOffset(Y_AXIS, startBoundingBox, offsetMotion.motionY);
       entityBoundingBox = startBoundingBox.offset(0.0D, rise, 0.0D);
       offsetMotion.motionX = shape.allowedOffset(X_AXIS, entityBoundingBox, edgeSneakMotionX);

@@ -14,6 +14,7 @@ package de.jpx3.intave.world.raytrace;
 import de.jpx3.intave.block.shape.BlockRaytrace;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.shape.BlockShapes;
+import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
@@ -53,6 +54,7 @@ public class UniversalRaytracer implements Raytracer {
   private MovingObjectPosition performRaytrace(User user, boolean requireLoaded, Position eyePosition, Position targetPosition, int hops) {
     BlockView blocks = user.blocks();
     ProtocolMetadata protocol = user.meta().protocol();
+    int protocolVersion = protocol.protocolVersion();
     Position contextPosition = eyePosition;
     int targetX = floor(targetPosition.getX());
     int targetY = floor(targetPosition.getY());
@@ -62,14 +64,14 @@ public class UniversalRaytracer implements Raytracer {
     int contextZ = floor(contextPosition.getZ());
 
     while (true) {
-      BlockShape shape = shapeAt(blocks, requireLoaded, contextX, contextY, contextZ);
+      BlockShape shape = shapeAt(blocks, protocolVersion, requireLoaded, contextX, contextY, contextZ);
       if (shape == null) return stoppedAt(contextPosition);
       if (!shape.isEmpty()) {
         BlockPosition block = new BlockPosition(contextX, contextY, contextZ);
         MovingObjectPosition hit;
-        if (protocol.protocolVersion() >= ProtocolVersions.VER_1_13) {
+        if (protocolVersion >= ProtocolVersions.VER_1_13) {
           hit = shape.clip(eyePosition, targetPosition, block, protocol.oppositeBlockVectorBehavior());
-          if (hit != null && !shape.isCubic() && protocol.protocolVersion() >= ProtocolVersions.VER_1_14) {
+          if (hit != null && !shape.isCubic() && protocolVersion >= ProtocolVersions.VER_1_14) {
             applyInteractionFace(user, blocks, eyePosition, targetPosition, hit);
           }
         } else {
@@ -182,14 +184,21 @@ public class UniversalRaytracer implements Raytracer {
     return hit != null && hit.typeOfHit == MovingObjectType.BLOCK ? hit : null;
   }
 
-  private BlockShape shapeAt(BlockView blocks, boolean requireLoaded, int x, int y, int z) {
+  private BlockShape shapeAt(BlockView blocks, int protocolVersion, boolean requireLoaded, int x, int y, int z) {
     if (!blocks.heightBounds().contains(y)) {
       return BlockShapes.emptyShape();
     }
     if (requireLoaded && !blocks.isChunkLoaded(x >> 4, z >> 4)) {
       return null;
     }
-    return blocks.outlineShapeAt(x, y, z);
+    if (protocolVersion >= ProtocolVersions.VER_1_14) {
+      return blocks.outlineShapeAt(x, y, z);
+    }
+    BlockState state = blocks.stateAt(x, y, z);
+    if (!state.block().canCollideCheck(state, false)) {
+      return BlockShapes.emptyShape();
+    }
+    return blocks.outlineShapeAt(state, x, y, z);
   }
 
   private boolean includesInvalidCoordinate(RawVector3d rawVector3D) {

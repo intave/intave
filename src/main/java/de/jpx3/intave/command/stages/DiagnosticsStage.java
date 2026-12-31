@@ -32,7 +32,6 @@ import de.jpx3.intave.command.Optional;
 import de.jpx3.intave.command.SubCommand;
 import de.jpx3.intave.diagnostic.PacketSynchronizations;
 import de.jpx3.intave.diagnostic.timings.Timing;
-import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.executor.task.Task;
 import de.jpx3.intave.executor.task.Tasks;
@@ -94,6 +93,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_FLAGS;
@@ -463,25 +463,7 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
 
   @SubCommand(selectors = "timings", usage = "", description = "help.timings", permission = COMMAND_DIAGNOSTICS_VIEW)
   public void timingsCommand(User user, @Optional String[] specifier) {
-    Player player = user.player();
-    String fullSpecifier = specifier != null ? Arrays.stream(specifier).map(s -> s + " ").collect(Collectors.joining()).trim().toLowerCase(Locale.ROOT) : "";
-
-    user.sendTranslatedMessage("timing.loading");
-    List<Timing> timings = new ArrayList<>(Timings.timingPool());
-    timings.sort(Timing::compareTo);
-
-    timings.forEach(timing -> {
-      if (timing.isPacketEventTiming() || timing.isBukkitEventTiming()) {
-        return;
-      }
-      boolean suspicious = timing.averageCallDurationInMillis() > 0.5d;
-      boolean dumping = timing.averageCallDurationInMillis() > 1.5d;
-      String message = String.format("%s: %s::%sms (%s&f ms/c, p99 %sms)", timing.coloredName(), timing.recordedCalls(), MathHelper.formatDouble(timing.totalDurationMillis(), 4), (suspicious ? (dumping ? ChatColor.RED : ChatColor.YELLOW) : ChatColor.GREEN) + "" + MathHelper.formatDouble(timing.averageCallDurationInMillis(), 8), MathHelper.formatDouble(timing.p99CallDurationInMillis(), 8));
-      if (!fullSpecifier.isEmpty() && !timing.name().toLowerCase(Locale.ROOT).contains(fullSpecifier)) {
-        message = IntavePlugin.defaultColor() + ChatColor.stripColor(message);
-      }
-      TimingChatOutput.sendSelectableTiming(player, timing, message, commandPath() + "histogram ");
-    });
+    TimingChatOutput.sendTimings(user, commandPath(), specifier, Timing.Type.GENERAL, TimeUnit.MILLISECONDS);
   }
 
   @SubCommand(
@@ -503,25 +485,6 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   )
   public void timingsCommand(MessageRecipient sender) {
     sender.sendTranslatedMessage("unavailable");
-
-    //    sender.sendMessage(IntavePlugin.prefix() + "Service status");
-    //    List<Timing> timings = new ArrayList<>(Timings.timingPool());
-    //    timings.sort(Timing::compareTo);
-    //
-    //    timings.forEach(timing -> {
-    //      boolean suspicious = timing.getAverageCallDurationInMillis() > 0.5d;
-    //      boolean dumping = timing.getAverageCallDurationInMillis() > 1.5d;
-    //      String type;
-    //      if (suspicious) {
-    //        type = ChatColor.GOLD + "SUSPICIOUS";
-    //      } else if (dumping) {
-    //        type = ChatColor.RED + "CRITICAL";
-    //      } else {
-    //        type = ChatColor.GREEN + "HEALTHY";
-    //      }
-    //      String message = type + " " + ChatColor.GRAY + timing.getTimingName();
-    //      sender.sendMessage(message);
-    //    });
   }
 
   @SubCommand(

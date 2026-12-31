@@ -173,7 +173,6 @@ public abstract class Check implements EventProcessor {
     }
     if (owner != null && owner.executionTimes != null) {
       owner.executionTimes.addDuration(nanos);
-      owner.executionTimes.increaseCallCount();
     }
   }
 

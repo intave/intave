@@ -12,18 +12,27 @@
 package de.jpx3.intave.module.violation;
 
 import ac.intave.access.event.IntaveCommandExecutionEvent;
+import ac.intave.access.player.trust.TrustFactor;
+import ac.intave.cloud.protocol.packets.ServerboundViolation;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.network.Protocol;
 import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.executor.Synchronizer;
+import de.jpx3.intave.metric.ServerHealth;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.test.FakePlayerFactory;
+import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.MessageChannelSubscriptions;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
+import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.meta.ViolationMetadata;
+import net.md_5.bungee.api.chat.BaseComponent;
+import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 import sun.reflect.ReflectionFactory;
@@ -31,8 +40,10 @@ import sun.reflect.ReflectionFactory;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.function.LongFunction;
 import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -41,11 +52,8 @@ final class ViolationProcessorTest {
   private final ViolationProcessor processor = new ViolationProcessor();
   private final ViolationMetadata data = new ViolationMetadata();
 
-  @Test
-  void onlyEnabledExperimentalViolationsReachLocalProcessing() throws ReflectiveOperationException {
+  private ConfigSection configure(IntavePlugin plugin) throws ReflectiveOperationException {
     var settings = new ConfigSection();
-    var plugin = (IntavePlugin) ReflectionFactory.getReflectionFactory()
-      .newConstructorForSerialization(IntavePlugin.class, Object.class.getConstructor()).newInstance();
     var service = IntavePlugin.class.getDeclaredField("configService");
     service.setAccessible(true);
     service.set(plugin, new ConfigurationService() {
@@ -55,6 +63,14 @@ final class ViolationProcessorTest {
       }
     });
     processor.setPlugin(plugin);
+    return settings;
+  }
+
+  @Test
+  void onlyEnabledExperimentalViolationsReachLocalProcessing() throws ReflectiveOperationException {
+    var plugin = (IntavePlugin) ReflectionFactory.getReflectionFactory()
+      .newConstructorForSerialization(IntavePlugin.class, Object.class.getConstructor()).newInstance();
+    var settings = configure(plugin);
     var player = newPlayer();
     var experimental = Violation.builderFor(Protocol.class).forPlayer(player).withMessage("test").withVL(5)
       .appendFlags(Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES).experimental().build();
@@ -87,6 +103,89 @@ final class ViolationProcessorTest {
       processor.enable();
       processor.processViolation(experimental);
       assertEquals(List.of(player.getUniqueId()), reports);
+      try (var staff = new Viewer()) {
+        staff.channels.toggle(MessageChannel.VIOLATION_FINE);
+        assertEquals(List.of(staff.user), processor.verboseReceivers(player, ViolationContext.of(experimental)));
+      }
+    }
+  }
+
+  @Test
+  void disabledExperimentalFlagsReachDiagnosticsAndCloudWithoutAddingPoints() throws ReflectiveOperationException {
+    var tps = ServerHealth.class.getDeclaredField("tpsAccess");
+    tps.setAccessible(true);
+    var previousTps = tps.get(null);
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer(); var staff = new Viewer()) {
+      tps.set(null, new double[]{20, 20, 20});
+      var check = (Protocol) ReflectionFactory.getReflectionFactory()
+        .newConstructorForSerialization(Protocol.class, Object.class.getConstructor()).newInstance();
+      var enabled = Check.class.getDeclaredField("enabled");
+      enabled.setAccessible(true);
+      enabled.setBoolean(check, true);
+      var name = Check.class.getDeclaredField("checkName");
+      name.setAccessible(true);
+      name.set(check, "Protocol");
+      modules.registerCheck(check);
+      var settings = configure(IntavePlugin.singletonInstance());
+      settings.set("layout.verbose", "{message} {details} +{vladded} -> {vl}");
+      var world = FakeWorldFactory.createWorld((method, args) -> method.equals("getName") ? "world" : null);
+      var player = FakePlayerFactory.createPlayer((method, args) -> switch (method) {
+        case "getWorld" -> world;
+        case "getLocation" -> new Location(world, 0, 64, 0);
+        default -> null;
+      });
+      var target = UserFactory.createTestUserFor(player, (owner, key) -> switch (key) {
+        case "protocolVersion" -> 47;
+        case "trustFactor" -> TrustFactor.DARK_RED;
+        case "justJoined" -> false;
+        case "latency", "latencyJitter" -> 0;
+        default -> null;
+      });
+      var cloud = new ArrayList<ServerboundViolation>();
+      var user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class}, (proxy, method, args) -> {
+        if (method.getName().equals("transmitCloudPacket")) {
+          cloud.add((ServerboundViolation) ((LongFunction<?>) args[0]).apply(1));
+          return null;
+        }
+        return method.invoke(target, args);
+      });
+      UserRepository.manuallyRegisterUser(player, user);
+      try {
+        var metadata = user.meta().violationLevel();
+        metadata.violationLevel.put("protocol", Map.of("thresholds", 3d));
+        viewer.channels.toggle(MessageChannel.DIAGNOSTIC_FLAGS);
+        viewer.channels.toggle(MessageChannel.VIOLATION_FINE);
+        staff.channels.toggle(MessageChannel.VIOLATION_FINE);
+        var flag = Violation.builderFor(Protocol.class).forUser(user).withMessage("test").withDetails("experimental")
+          .withVL(5).appendFlags(Violation.ViolationFlags.DISPLAY_IN_ALL_VERBOSE_MODES).experimental().build();
+        var result = processor.processViolation(flag);
+        assertTrue(result.completed());
+        assertFalse(result.shouldCounterThreat());
+        assertTrue(result.commands().isEmpty());
+        assertEquals(0, metadata.detectionCounter);
+        assertEquals(3d, metadata.violationLevel.get("protocol").get("thresholds"));
+        assertEquals(List.of("test (experimental) +0.00 -> 3.00"), viewer.messages);
+        assertTrue(staff.messages.isEmpty());
+        assertEquals(1, cloud.size());
+        assertTrue(cloud.get(0).experimental());
+        assertEquals(5, cloud.get(0).addedViolationPoints());
+        assertEquals(3, cloud.get(0).currentVL());
+
+        var zero = Violation.builderFor(Protocol.class).forUser(user).withMessage("test").withVL(0).experimental().build();
+        processor.processViolation(zero);
+        assertEquals("test +0.00 -> 3.00", viewer.messages.get(1));
+        viewer.allowedDiagnostics = false;
+        processor.processViolation(flag);
+        viewer.channels.toggle(MessageChannel.DIAGNOSTIC_FLAGS);
+        processor.processViolation(flag);
+        assertEquals(2, viewer.messages.size());
+        assertTrue(staff.messages.isEmpty());
+        assertEquals(4, cloud.size());
+      } finally {
+        UserRepository.unregisterUser(player);
+      }
+    } finally {
+      tps.set(null, previousTps);
     }
   }
 
@@ -140,6 +239,7 @@ final class ViolationProcessorTest {
 
   private static final class Viewer implements AutoCloseable {
     private final Player player = newPlayer();
+    private final List<String> messages = new ArrayList<>();
     private boolean allowedDiagnostics = true;
     private Predicate<Player> filter;
     private final User user;
@@ -149,6 +249,11 @@ final class ViolationProcessorTest {
       user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
         (proxy, method, args) -> switch (method.getName()) {
           case "player" -> player;
+          case "language" -> Language.ENGLISH;
+          case "sendRichMessage" -> {
+            messages.add(((BaseComponent) args[0]).toPlainText());
+            yield null;
+          }
           case "receives" -> receives((MessageChannel) args[0]);
           case "channelPlayerConstraint" -> filter;
           case "equals" -> proxy == args[0];

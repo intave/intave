@@ -81,7 +81,7 @@ public final class DefaultSimulationEvaluator implements SimulationEvaluator {
     double horizontalViolationIncrease = 0;
 
     if (checkY) {
-      Timings.CHECK_PHYSICS_EVAL_VERTICAL.start();
+      long verticalStart = Timings.start();
       double motionYTolerance;
       boolean accountedSkippedMovement = movement.receivedFlyingPacketIn(2);
       motionYTolerance = accountedSkippedMovement ? 0.01 : 0.00001;
@@ -329,13 +329,13 @@ public final class DefaultSimulationEvaluator implements SimulationEvaluator {
       }
 
       verticalViolationIncrease = scoreVerticalDeviation(abuseVertically, allowDeviation);
-      Timings.CHECK_PHYSICS_EVAL_VERTICAL.stop();
+      Timings.VERTICAL_EVALUATION.recordSince(verticalStart);
     }
 
     if (checkXZ) {
-      Timings.CHECK_PHYSICS_EVAL_HORIZONTAL.start();
+      long horizontalStart = Timings.start();
       if (movement.simulator() == Simulators.HORSE && distanceMoved < predictedDistanceMoved) {
-        Timings.CHECK_PHYSICS_EVAL_HORIZONTAL.stop();
+        Timings.HORIZONTAL_EVALUATION.recordSince(horizontalStart);
         return verticalViolationIncrease;
       }
 
@@ -622,7 +622,7 @@ public final class DefaultSimulationEvaluator implements SimulationEvaluator {
         horizontalViolationIncrease = abuseHorizontally * multiplier;
       }
 
-      Timings.CHECK_PHYSICS_EVAL_HORIZONTAL.stop();
+      Timings.HORIZONTAL_EVALUATION.recordSince(horizontalStart);
     }
 
     return verticalViolationIncrease + horizontalViolationIncrease;

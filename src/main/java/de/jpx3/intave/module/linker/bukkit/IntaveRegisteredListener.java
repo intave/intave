@@ -25,7 +25,6 @@ public final class IntaveRegisteredListener extends RegisteredListener {
   private final MethodHandle handler;
   private final SubscriptionInstanceProvider<? super Event, ?, ? extends BukkitEventSubscriber> listenerProvider;
   private final Class<? extends Event> eventClass;
-  private Timing timing;
   private boolean checkIfCancelled;
 
   public IntaveRegisteredListener(
@@ -60,20 +59,13 @@ public final class IntaveRegisteredListener extends RegisteredListener {
     ) {
       return;
     }
-    boolean asynchronous = !Bukkit.isPrimaryThread();
-    if (!asynchronous) {
-      Timings.EXE_SERVER.start();
-      if (timing == null) {
-        timing = Timings.eventTimingOf(event);
-      }
-      timing.start();
-    }
+    Timing timing = IntaveControl.USE_TIMINGS && Bukkit.isPrimaryThread() ? Timings.eventTimingOf(event) : null;
+    long start = timing == null ? 0L : Timings.start();
     try {
       listenerProvider.apply(event, listener -> invoke(listener, event));
     } finally {
-      if (!asynchronous) {
-        Timings.EXE_SERVER.stop();
-        timing.stop();
+      if (timing != null) {
+        timing.recordSince(start);
       }
     }
   }

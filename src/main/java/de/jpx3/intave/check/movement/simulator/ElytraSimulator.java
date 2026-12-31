@@ -31,8 +31,7 @@ final class ElytraSimulator extends BaseSimulator {
     MovementConfiguration configuration
   ) {
     motion = motion.copy();
-    Timings.CHECK_PHYSICS_SIMULATOR.start();
-    Timings.CHECK_PHYSICS_SIMULATOR_ELYTRA.start();
+    long simulationStart = Timings.start();
     simulateJump(user, motion, environment, configuration);
 
     float rotationPitch = environment.rotationPitch();
@@ -80,8 +79,7 @@ final class ElytraSimulator extends BaseSimulator {
       positionX, positionY, positionZ
     );
 
-    Timings.CHECK_PHYSICS_SIMULATOR_ELYTRA.stop();
-    Timings.CHECK_PHYSICS_SIMULATOR.stop();
+    Timings.ELYTRA_SIMULATION.recordSince(simulationStart);
     return Simulation.of(user, configuration, environment, collisionResult);
   }
 

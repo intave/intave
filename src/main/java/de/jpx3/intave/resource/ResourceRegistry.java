@@ -1,10 +1,10 @@
 package de.jpx3.intave.resource;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class ResourceRegistry {
-  private static final Map<String, Resource> registeredResources = new HashMap<>();
+  private static final Map<String, Resource> registeredResources = new ConcurrentHashMap<>();
 
   public static void registerResource(String name, Resource resource) {
     registeredResources.put(name, resource);

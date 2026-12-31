@@ -3,8 +3,10 @@ package de.jpx3.intave.connect;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.resource.Resource;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collector;
@@ -26,6 +28,15 @@ public final class DomainCache {
   private List<String> sortedServiceDomains;
 
   private DomainCache() {}
+
+  public static DomainCache loadFrom(Resource resource) {
+    try {
+      return resource.collectLines(lineCollector());
+    } catch (IllegalArgumentException malformedCache) {
+      // Discard the whole ranking if a line was truncated or malformed.
+      return of(Collections.emptyMap(), Collections.emptyMap());
+    }
+  }
 
   public boolean valid() {
     return !baseLatencyMap.isEmpty()
@@ -58,16 +69,24 @@ public final class DomainCache {
     return sortedServiceDomains;
   }
 
-  public void override(
-    Map<String, Long> baseLatencyMap,
-    Map<String, Long> serviceLatencyMap
-  ) {
-    lastUpdate = System.currentTimeMillis();
-//    this.baseLatencyMap.clear();
-//    this.serviceLatencyMap.clear();
-    this.baseLatencyMap.putAll(baseLatencyMap);
-    this.serviceLatencyMap.putAll(serviceLatencyMap);
-    this.selectPrimaryDomains();
+  List<String> serviceDomainsWithFallbacks(List<String> candidates) {
+    if (IntaveControl.AUTHENTICATION_DEBUG_MODE || candidates.isEmpty()) {
+      return serviceDomains();
+    }
+    LinkedHashSet<String> domains = new LinkedHashSet<>(sortedServiceDomains);
+    if (domains.isEmpty() && candidates.contains(STANDARD_SERVICE_DOMAIN)) {
+      domains.add(STANDARD_SERVICE_DOMAIN);
+    }
+    domains.addAll(candidates);
+    return Collections.unmodifiableList(new ArrayList<>(domains));
+  }
+
+  DomainCache refreshed(Map<String, Long> baseLatencies, Map<String, Long> serviceLatencies) {
+    Map<String, Long> bases = new HashMap<>(baseLatencyMap);
+    Map<String, Long> services = new HashMap<>(serviceLatencyMap);
+    bases.putAll(baseLatencies);
+    services.putAll(serviceLatencies);
+    return of(bases, services);
   }
 
   public void saveTo(Resource resource) {

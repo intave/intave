@@ -133,6 +133,10 @@ public abstract class Block {
 		return placed != this && state.material().isReplaceable();
 	}
 
+	public @Nullable BlockPlaceContext updatePlacementContext(BlockPlaceContext context, boolean inside) {
+		return context;
+	}
+
 	public @Nullable BlockState stateForPlacement(BlockPlaceContext context) {
 		BlockState state = defaultBlockState();
 		if (state.property(WATERLOGGED) != null) {
@@ -172,6 +176,11 @@ public abstract class Block {
 
 	public RawVector3d getOffset(User user, BlockPosition position) {
 		return properties(user.protocolVersion()).offsetAt(position);
+	}
+
+	/** Legacy clients check whether a ray may hit a block before testing its outline. */
+	public boolean canCollideCheck(BlockState state, boolean hitIfLiquid) {
+		return true;
 	}
 
 	public BlockShape outlineShape(User user, BlockState state, World world, BlockPosition position) {

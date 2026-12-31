@@ -1,6 +1,7 @@
 package de.jpx3.intave.resource;
 
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.connect.IntaveDomains;
 import de.jpx3.intave.library.asm.ByteVector;
 
@@ -20,6 +21,11 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 public final class Resources {
   private static final int STATE_FORMAT_VERSION = 4;
+
+  public enum CacheFormat {
+    ENCRYPTED,
+    PLAIN_TEXT
+  }
 
   public static Resource resourceFromFile(File file) {
     return new FileResource(file);
@@ -130,30 +136,39 @@ public final class Resources {
     return new FileSpreadLayer(file, resourcer, spreads);
   }
 
-  public static Resource fileCache(
-    String identifier
-  ) {
-    try {
-      String name = nameFrom(new URL("https://google.com"), identifier, Long.MAX_VALUE);
-      return withFileSpread(cacheFileLocationOf(name), Resources::resourceFromFileWithLock, 8).encrypted();
-    } catch (MalformedURLException exception) {
-      throw new IllegalStateException(exception);
-    }
+  public static Resource fileCache(String identifier) {
+    return fileCache(identifier, CacheFormat.ENCRYPTED);
   }
 
-  public static Resource cacheResourceChain(
-    String urlString,
-    String identifier,
-    long expires
-  ) {
+  public static Resource fileCache(String identifier, CacheFormat format) {
+    return cacheFile(storageDirectory(), null, identifier, Long.MAX_VALUE, format);
+  }
+
+  static Resource cacheFile(File directory, @Nullable URL source, String identifier, long expires, CacheFormat format) {
+    // URL.hashCode() can resolve the host and change when its address changes.
+    String sourceKey = source == null ? "" : source.toExternalForm();
+    String name = nameFrom(sourceKey, identifier, expires);
+    // Keep existing encrypted files separate when a cache switches formats.
+    if (format == CacheFormat.PLAIN_TEXT) {
+      name += ".txt";
+    }
+    File file = cacheFileLocationOf(directory, name);
+    Resource cache = withFileSpread(file, Resources::resourceFromFileWithLock, 8);
+    return format == CacheFormat.PLAIN_TEXT ? cache : cache.encrypted();
+  }
+
+  public static Resource cacheResourceChain(String urlString, String identifier, long expires) {
+    return cacheResourceChain(urlString, identifier, expires, CacheFormat.ENCRYPTED);
+  }
+
+  public static Resource cacheResourceChain(String urlString, String identifier, long expires, CacheFormat format) {
     URL url;
     try {
       url = new URL(urlString);
     } catch (MalformedURLException exception) {
       throw new IllegalStateException(exception);
     }
-    File initialFile = cacheFileLocationOf(nameFrom(url, identifier, expires));
-    Resource cache = withFileSpread(initialFile, Resources::resourceFromFileWithLock, 8).encrypted();
+    Resource cache = cacheFile(storageDirectory(), url, identifier, expires, format);
     Resource access = resourceFromWeb(url);
     Resource resourceCache = new ResourceCache(cache, access, expires).retryReads(2);
     ResourceRegistry.registerResource(identifier, resourceCache);
@@ -186,26 +201,25 @@ public final class Resources {
         throw new IllegalStateException(exception);
       }
     }
-    File initialFile = cacheFileLocationOf(nameFrom(urls[0], identifier, expires));
-    Resource cache = withFileSpread(initialFile, Resources::resourceFromFileWithLock, 8).encrypted();
+    Resource cache = cacheFile(storageDirectory(), urls[0], identifier, expires, CacheFormat.ENCRYPTED);
     Resource access = resourceFromOneOf(urls);
     Resource resourceCache = new ResourceCache(cache, access, expires).retryReads(2);
     ResourceRegistry.registerResource(identifier, resourceCache);
     return resourceCache;
   }
 
-  private static String nameFrom(URL url, String identifier, long expires) {
+  private static String nameFrom(String source, String identifier, long expires) {
+    int sourceHash = source.hashCode();
     long seed = expires % (1L << 32);
     seed *= 31;
     seed += identifier.hashCode();
     seed *= 31;
-    seed += url.hashCode();
+    seed += sourceHash;
     seed *= 31;
-    Random random = new Random();
-    random.setSeed(seed);
+    Random random = new Random(seed);
     int lastInt = random.nextInt();
     for (int i = 0; i < identifier.length(); i++) {
-      lastInt = Math.abs(random.nextInt(Math.abs(url.hashCode() ^ lastInt) + 1)) + 1;
+      lastInt = Math.abs(random.nextInt(Math.abs(sourceHash ^ lastInt) + 1)) + 1;
     }
     random.nextInt(Math.abs(lastInt) + 1);
     random.nextInt(Math.abs(IntavePlugin.fullVersion().hashCode()) + 1);
@@ -264,10 +278,16 @@ public final class Resources {
       boolean closed = false;
 
       @Override
-      public void close() throws IOException {
-        super.close();
-        onClose.run();
+      public synchronized void close() throws IOException {
+        if (closed) {
+          return;
+        }
         closed = true;
+        try {
+          super.close();
+        } finally {
+          onClose.run();
+        }
       }
 
       @Override
@@ -312,8 +332,8 @@ public final class Resources {
       : new File(System.getProperty("user.home"), ".intave");
   }
 
-  private static File cacheFileLocationOf(String resourceId) {
-    File cacheDirectory = new File(storageDirectory(), isWindows() ? "Cache" : "cache");
+  private static File cacheFileLocationOf(File directory, String resourceId) {
+    File cacheDirectory = new File(directory, isWindows() ? "Cache" : "cache");
     File workDirectory = new File(cacheDirectory, resourceId.length() > 4 ? resourceId.substring(0, 4) : "????");
     if (!workDirectory.exists()) {
       workDirectory.mkdirs();

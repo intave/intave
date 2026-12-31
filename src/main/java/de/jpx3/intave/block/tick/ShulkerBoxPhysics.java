@@ -12,9 +12,12 @@
 package de.jpx3.intave.block.tick;
 
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
+import de.jpx3.intave.check.movement.update.ShulkerBoxActionUpdate;
+import de.jpx3.intave.check.movement.update.TickAmbiguousUpdate;
 import de.jpx3.intave.player.collider.simple.SimpleColliderResult;
 import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.meta.MovementMetadata;
 
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -28,6 +31,25 @@ import static de.jpx3.intave.version.ProtocolVersions.VER_1_17;
  */
 public final class ShulkerBoxPhysics {
 	private ShulkerBoxPhysics() {
+	}
+
+	public static void finishTick(MovementMetadata movement, boolean alreadySimulated) {
+		// A tick without a committed move can still be the last possible tick for a lid action.
+		// Leave the movement sequence alone so earlier velocity updates remain pending.
+		for (TickAmbiguousUpdate update : movement.tickAmbiguousUpdates) {
+			if (update instanceof ShulkerBoxActionUpdate && update.possible(movement)
+				&& update.constraint().mustHappenThisTick(movement)) {
+				update.applyTo(movement);
+			}
+		}
+		if (alreadySimulated || movement.shulkerBoxes().isEmpty()) {
+			return;
+		}
+		Position before = movement.position();
+		applyAfterPlayerTick(movement.user(), movement, before, movement.mutableBaseMotionCopy());
+		if (!before.equals(movement.position())) {
+			movement.setVerifiedLastPosition(movement.position(), "Shulker box push");
+		}
 	}
 
 	public static Motion applyAfterPlayerTick(

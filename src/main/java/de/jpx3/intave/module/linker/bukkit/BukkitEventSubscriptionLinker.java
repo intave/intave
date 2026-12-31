@@ -16,9 +16,11 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class BukkitEventSubscriptionLinker extends Module {
   private final IntavePlugin plugin;
+  private final Map<Class<? extends Event>, HandlerList> handlerLists = new ConcurrentHashMap<>();
   private int totalLoaded = 0;
   private long totalLoad = 0;
 
@@ -37,7 +39,7 @@ public final class BukkitEventSubscriptionLinker extends Module {
   public void registerEventsIn(BukkitEventSubscriber listener) {
     long start = System.nanoTime();
     processLinking(resolveFrom(listener))
-      .forEach((key, value) -> eventListenersOf(key).registerAll(value));
+      .forEach((type, listeners) -> handlerLists.computeIfAbsent(type, this::eventListenersOf).registerAll(listeners));
     totalLoad += System.nanoTime() - start;
   }
 
@@ -86,12 +88,12 @@ public final class BukkitEventSubscriptionLinker extends Module {
   @Override
   public void disable() {
     HandlerList.unregisterAll(plugin);
+    handlerLists.clear();
   }
 
   private HandlerList eventListenersOf(Class<? extends Event> eventClass) {
     try {
-      String handlerList = "getHandlerList";
-      Method method = registrationClassOf(eventClass).getDeclaredMethod(handlerList);
+      Method method = handlerListMethod(eventClass);
       method.setAccessible(true);
       return (HandlerList) method.invoke(null);
     } catch (Exception exception) {
@@ -99,14 +101,12 @@ public final class BukkitEventSubscriptionLinker extends Module {
     }
   }
 
-  private Class<? extends Event> registrationClassOf(Class<? extends Event> clazz) {
+  private Method handlerListMethod(Class<? extends Event> clazz) {
     try {
-      String handlerList = "getHandlerList";
-      clazz.getDeclaredMethod(handlerList);
-      return clazz;
-    } catch (NoSuchMethodException var2) {
+      return clazz.getDeclaredMethod("getHandlerList");
+    } catch (NoSuchMethodException exception) {
       if (clazz.getSuperclass() != null && !clazz.getSuperclass().equals(Event.class) && Event.class.isAssignableFrom(clazz.getSuperclass())) {
-        return this.registrationClassOf(clazz.getSuperclass().asSubclass(Event.class));
+        return handlerListMethod(clazz.getSuperclass().asSubclass(Event.class));
       } else {
         throw new IllegalPluginAccessException("Unable to find handler list for event " + clazz.getName() + ". Static getHandlerList method required!");
       }

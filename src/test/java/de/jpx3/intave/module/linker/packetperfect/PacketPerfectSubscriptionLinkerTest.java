@@ -484,6 +484,8 @@ public final class PacketPerfectSubscriptionLinkerTest {
 		new PacketPerfectSubscriptionLinker().linkSubscriptionsIn(subscriber);
 		Timing received = Timings.packetTimingOf(PacketType.Client.KEEP_ALIVE_IN);
 		Timing sent = Timings.packetTimingOf(PacketType.Server.KEEP_ALIVE_OUT);
+		Timing netty = Timings.lookupTimingByName("Exe/Netty");
+		long nettyBefore = netty.recordedCalls();
 		long receivedBefore = received.recordedCalls();
 		long sentBefore = sent.recordedCalls();
 
@@ -494,9 +496,11 @@ public final class PacketPerfectSubscriptionLinkerTest {
 
 		assertSame(received, Timings.lookupTimingByName("Packet/KeepAlive"));
 		assertSame(sent, Timings.lookupTimingByName("Packet/Send/KeepAlive"));
-		assertTrue(received.isPacketEventTiming() && sent.isPacketEventTiming());
+		assertEquals(Timing.Type.PACKET, received.type());
+		assertEquals(Timing.Type.PACKET, sent.type());
 		assertEquals(receivedBefore + 1, received.recordedCalls());
 		assertEquals(sentBefore + 1, sent.recordedCalls());
+		assertEquals(nettyBefore + 2, netty.recordedCalls());
 		assertTrue(received.totalDurationNanos() > 0 && sent.totalDurationNanos() > 0);
 	}
 

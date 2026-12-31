@@ -13,6 +13,7 @@ package de.jpx3.intave.module;
 
 import de.jpx3.intave.accessbackend.AccessEventDispatcher;
 import de.jpx3.intave.annotate.Nullable;
+import de.jpx3.intave.diagnostic.StartupTimings;
 import de.jpx3.intave.executor.ShutdownTasks;
 import de.jpx3.intave.module.actionbar.ActionBarDisplayer;
 import de.jpx3.intave.module.correction.CorrectionProcessor;
@@ -30,6 +31,8 @@ import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.module.trustfactor.TrustFactorService;
 import de.jpx3.intave.module.violation.ViolationProcessor;
 
+import java.util.Collection;
+
 public final class Modules {
   private static final ModulePool pool = new ModulePool();
   private static final ModuleLoader loader = new ModuleLoader();
@@ -39,12 +42,17 @@ public final class Modules {
     ShutdownTasks.add(Modules::shutdown);
   }
 
-  private static long lastBootSegment = 0L;
-
   public static void proceedBoot(BootSegment bootSegment) {
+    proceedBoot(bootSegment, new StartupTimings());
+  }
+
+  public static void proceedBoot(BootSegment bootSegment, StartupTimings timings) {
     loader.loadRequests(bootSegment).forEach(pool::loadModule);
-    pool.bootRequests(bootSegment).forEach(pool::enableModule);
-    lastBootSegment = System.currentTimeMillis();
+    Collection<Module> requests = pool.bootRequests(bootSegment);
+    timings.record("module loading and construction");
+    for (Module module : requests) {
+      pool.enableModule(module, timings);
+    }
   }
 
   public static void shutdown() {

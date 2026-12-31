@@ -18,8 +18,10 @@ import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.JsonStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.share.Axis;
+import de.jpx3.intave.share.AxisDirection;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
+import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.MovingObjectPosition;
 import de.jpx3.intave.share.Position;
 import io.netty.buffer.ByteBuf;
@@ -91,16 +93,36 @@ public interface BlockShape {
   List<BoundingBox> elementaryBoxes();
 
   default boolean hasFullDownFace() {
-    if (isEmpty()) return false;
-    if (isCubic()) return true;
+    return hasFullFace(Direction.DOWN);
+  }
 
+  default boolean hasFullFace(Direction direction) {
+    if (isEmpty()) {
+      return false;
+    }
+    if (isCubic()) {
+      return true;
+    }
+
+    Axis axis = direction.axis();
+    double slice = direction.axisDirection() == AxisDirection.POSITIVE ? 1.0 - 1.0E-7 : 1.0E-7;
     List<BoundingBox> face = null;
     for (BoundingBox box : elementaryBoxes()) {
-      if (box.minY <= 1.0E-7 && box.maxY > 1.0E-7) {
+      if (box.min(axis) <= slice && box.max(axis) > slice) {
         if (face == null) {
           face = new ArrayList<>();
         }
-        face.add(BoundingBox.fromLocalBounds(box.minX, 0, box.minZ, box.maxX, 1, box.maxZ));
+        switch (axis) {
+          case X_AXIS:
+            face.add(BoundingBox.fromLocalBounds(0, box.minY, box.minZ, 1, box.maxY, box.maxZ));
+            break;
+          case Y_AXIS:
+            face.add(BoundingBox.fromLocalBounds(box.minX, 0, box.minZ, box.maxX, 1, box.maxZ));
+            break;
+          case Z_AXIS:
+            face.add(BoundingBox.fromLocalBounds(box.minX, box.minY, 0, box.maxX, box.maxY, 1));
+            break;
+        }
       }
     }
     if (face == null) {

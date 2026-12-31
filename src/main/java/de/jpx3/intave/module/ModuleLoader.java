@@ -35,7 +35,6 @@ final class ModuleLoader {
       .build();
     ModuleSettings defaultBoot = ModuleSettings.builder().bootUsually().build();
     ModuleSettings beforeChecks = ModuleSettings.builder().bootAt(BootSegment.STAGE_8).build();
-    ModuleSettings afterChecks = ModuleSettings.builder().bootAt(BootSegment.STAGE_9).build();
     ModuleSettings lateBoot = ModuleSettings.builder().bootAfterIntave().build();
 
     // linker
@@ -54,7 +53,10 @@ final class ModuleLoader {
       .bootAt(BootSegment.STAGE_8)
       .withRequirement(IntegrationTestService::shouldRun)
       .build());
-    prepareModule("de.jpx3.intave.security.PlayerListService", afterChecks);
+    prepareModule("de.jpx3.intave.security.PlayerListService", ModuleSettings.builder()
+      .loadAt(BootSegment.STAGE_7)
+      .bootAt(BootSegment.STAGE_9)
+      .build());
 
     // feedback
     prepareModule("de.jpx3.intave.module.feedback.FeedbackSender", lateBoot);

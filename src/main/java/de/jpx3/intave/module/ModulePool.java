@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.module;
 
+import de.jpx3.intave.diagnostic.StartupTimings;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriptionLinker;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 
@@ -19,8 +20,6 @@ import java.util.Collection;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
-import java.util.function.Predicate;
-import java.util.stream.Collectors;
 
 final class ModulePool {
   private final Map<Class<? extends Module>, Module> moduleClassMappings = new ConcurrentHashMap<>();
@@ -30,20 +29,29 @@ final class ModulePool {
   }
 
   public Collection<Module> bootRequests(BootSegment bootSegment) {
-    return new ArrayList<>(modulePick(module -> module.settings().readyForEnable(bootSegment)));
+    Collection<Module> requests = new ArrayList<>();
+    for (Module module : moduleClassMappings.values()) {
+      if (module.settings().readyForEnable(bootSegment)) {
+        requests.add(module);
+      }
+    }
+    return requests;
   }
 
-  public void enableModule(Module module) {
+  public void enableModule(Module module, StartupTimings timings) {
     // first enable the module, then link subscriptions
     module.enable();
+    timings.record("module enable");
     if (module.settings().shouldLinkSubscriptions()) {
       BukkitEventSubscriptionLinker bukkitEventLinker = lookup(BukkitEventSubscriptionLinker.class);
       if (bukkitEventLinker != null) {
         bukkitEventLinker.registerEventsIn(module);
+        timings.record("Bukkit listeners");
       }
       PacketPerfectSubscriptionLinker packetPerfectSubscriptionLinker = lookup(PacketPerfectSubscriptionLinker.class);
       if (packetPerfectSubscriptionLinker != null) {
         packetPerfectSubscriptionLinker.linkSubscriptionsIn(module);
+        timings.record("packet listeners");
       }
     }
   }
@@ -71,13 +79,5 @@ final class ModulePool {
 
   private void forEach(Consumer<? super Module> moduleConsumer) {
     moduleClassMappings.values().forEach(moduleConsumer);
-  }
-
-  private Collection<Module> modulePick(
-    Predicate<? super Module> predicate
-  ) {
-    return moduleClassMappings.values()
-      .stream().filter(predicate)
-      .collect(Collectors.toList());
   }
 }

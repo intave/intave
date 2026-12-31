@@ -11,36 +11,89 @@
 
 package de.jpx3.intave.command.stages;
 
+import com.google.common.collect.ImmutableMap;
+import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.diagnostic.timings.Timing;
 import de.jpx3.intave.diagnostic.timings.TimingData;
 import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserRepository;
 import net.md_5.bungee.api.chat.ClickEvent;
 import net.md_5.bungee.api.chat.HoverEvent;
 import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.ChatColor;
-import org.bukkit.entity.Player;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import static de.jpx3.intave.math.MathHelper.formatDouble;
 
 final class TimingChatOutput {
   private static final int HISTOGRAM_BUCKET_COUNT = 10;
   private static final int HISTOGRAM_BAR_WIDTH = 12;
+  private static final Map<String, ChatColor> NAMESPACE_COLORS = ImmutableMap.of(
+    "Check", ChatColor.RED,
+    "Service", ChatColor.YELLOW,
+    "Exe", ChatColor.GRAY,
+    "Event", ChatColor.GOLD,
+    "Packet", ChatColor.DARK_PURPLE
+  );
 
   private TimingChatOutput() {
   }
 
-  static void sendSelectableTiming(Player player, Timing timing, String message, String histogramCommand) {
-    TextComponent component = new TextComponent(TextComponent.fromLegacyText(ChatColor.translateAlternateColorCodes('&', message)));
-    component.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, histogramCommand + timing.name()));
-    User user = UserRepository.userOf(player);
+  static void sendTimings(User user, String commandPath, String[] specifier, Timing.Type type, TimeUnit unit) {
+    List<Timing.Snapshot> timings = Timings.recorded(type);
+    if (timings.isEmpty()) {
+      user.sendTranslatedMessage(type == Timing.Type.PACKET ? "timing.noPackets" : "timing.noSamples");
+      return;
+    }
+    if (type != Timing.Type.PACKET) {
+      user.sendTranslatedMessage("timing.loading");
+    }
+    String filter = specifier == null ? "" : String.join(" ", specifier).trim().toLowerCase(Locale.ROOT);
+    if (unit == TimeUnit.NANOSECONDS && filter.equals("ns")) {
+      filter = "";
+    }
     TextComponent hint = new TextComponent(user.translation("timing.hint"));
     hint.setColor(net.md_5.bungee.api.ChatColor.YELLOW);
-    component.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, new TextComponent[]{hint}));
-    user.sendRichMessage(component);
+    HoverEvent hover = new HoverEvent(HoverEvent.Action.SHOW_TEXT, new TextComponent[]{hint});
+    for (Timing.Snapshot timing : timings) {
+      String message = formatTiming(timing, unit);
+      if (!filter.isEmpty() && !timing.name().toLowerCase(Locale.ROOT).contains(filter)) {
+        message = IntavePlugin.defaultColor() + ChatColor.stripColor(message);
+      }
+      TextComponent component = new TextComponent(TextComponent.fromLegacyText(message));
+      component.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, commandPath + "histogram " + timing.name()));
+      component.setHoverEvent(hover);
+      user.sendRichMessage(component);
+    }
+  }
+
+  private static String formatTiming(Timing.Snapshot timing, TimeUnit unit) {
+    double average = timing.averageCallDurationInMillis();
+    ChatColor color = average > 1.5d ? ChatColor.RED : average > 0.5d ? ChatColor.YELLOW : ChatColor.GREEN;
+    if (unit == TimeUnit.NANOSECONDS) {
+      ChatColor p99Color = timing.p99CallDurationInMillis() > 1.5d ? ChatColor.RED : ChatColor.GREEN;
+      return String.format("%s  %dx  %ss  (%s%,d%s ns/c, %s%,d%s ns p99)",
+        coloredName(timing.name()), timing.recordedCalls(), formatDouble(timing.totalDurationMillis() / 1000d, 2),
+        color, (long) timing.averageCallDurationInNanos(), ChatColor.WHITE,
+        p99Color, timing.p99CallDurationInNanos(), ChatColor.WHITE);
+    }
+    return String.format("%s  %dx  %sms  (%s%s%s ms/c, p99 %sms)",
+      coloredName(timing.name()), timing.recordedCalls(), formatDouble(timing.totalDurationMillis(), 4),
+      color, formatDouble(average, 8), ChatColor.WHITE, formatDouble(timing.p99CallDurationInMillis(), 8));
+  }
+
+  private static String coloredName(String name) {
+    int separator = name.indexOf('/');
+    if (separator < 0) {
+      return name;
+    }
+    String namespace = name.substring(0, separator);
+    ChatColor color = NAMESPACE_COLORS.get(namespace);
+    return color == null ? name : color + namespace + ChatColor.WHITE + name.substring(separator);
   }
 
   static void sendHistogram(User user, String[] timingNameParts) {
@@ -52,7 +105,7 @@ final class TimingChatOutput {
     }
 
     List<TimingData.DurationBucket> buckets = timing.callDurationHistogram(HISTOGRAM_BUCKET_COUNT);
-    user.sendTranslatedMessage("timing.title", timing.coloredName());
+    user.sendTranslatedMessage("timing.title", coloredName(timing.name()));
     if (buckets.isEmpty()) {
       user.sendTranslatedMessage("timing.noSamples");
       return;
@@ -85,8 +138,9 @@ final class TimingChatOutput {
       );
     }
 
-    user.sendTranslatedMessage("timing.summary", sampleCount, formatDuration((long) timing.averageCallDurationInNanos()),
-      formatDuration(timing.p99CallDurationInNanos()));
+    Timing.Snapshot snapshot = timing.snapshot();
+    user.sendTranslatedMessage("timing.summary", sampleCount, formatDuration((long) snapshot.averageCallDurationInNanos()),
+      formatDuration(snapshot.p99CallDurationInNanos()));
   }
 
   private static String formatRange(TimingData.DurationBucket bucket) {

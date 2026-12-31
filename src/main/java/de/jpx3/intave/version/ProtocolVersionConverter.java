@@ -1,5 +1,6 @@
 package de.jpx3.intave.version;
 
+import com.google.common.base.Suppliers;
 import de.jpx3.intave.resource.Resource;
 import de.jpx3.intave.resource.Resources;
 
@@ -8,9 +9,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 public final class ProtocolVersionConverter {
-  private static final class Ranges {
-    private static final ProtocolVersionRanges RANGES = loadRanges(() ->
-      Resources.localServiceCacheResource("protocolversions", "protocolversions", TimeUnit.DAYS.toMillis(14)));
+  private static final com.google.common.base.Supplier<ProtocolVersionRanges> RANGES = Suppliers.memoize(() ->
+    loadRanges(() -> Resources.localServiceCacheResource("protocolversions", "protocolversions", TimeUnit.DAYS.toMillis(14))));
+
+  public static void preload() {
+    RANGES.get();
   }
 
   static ProtocolVersionRanges loadRanges(Supplier<Resource> primary) {
@@ -34,11 +37,11 @@ public final class ProtocolVersionConverter {
 
   /** Returns -1 for unlisted or development versions instead of selecting a nearby packet layout. */
   public static int exactProtocolVersionBy(MinecraftVersion version) {
-    return Ranges.RANGES.exactProtocolVersion(version);
+    return RANGES.get().exactProtocolVersion(version);
   }
 
   public static String versionByProtocolVersion(int version) {
-    return Ranges.RANGES.byProtocolVersion(version);
+    return RANGES.get().byProtocolVersion(version);
   }
 
   public static int protocolVersionBy(MinecraftVersion version) {
@@ -46,6 +49,6 @@ public final class ProtocolVersionConverter {
   }
 
   public static int protocolVersionBy(String version) {
-    return Ranges.RANGES.nearestProtocolVersion(version);
+    return RANGES.get().nearestProtocolVersion(version);
   }
 }

@@ -293,6 +293,7 @@ public final class BlockInteractionWirePacket {
 			return protocolVersion >= 477 && protocolVersion < 759;
 		}
 
+		@Override
 		public boolean inside() {
 			return inside;
 		}

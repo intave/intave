@@ -20,6 +20,7 @@ import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.correction.Correction;
 import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
+import de.jpx3.intave.packet.contract.immutable.UseItemOnPacket;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.Cancellable;
@@ -53,6 +54,7 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
     }
 
     int face = packet.directionId();
+    boolean inside = packet instanceof UseItemOnPacket && ((UseItemOnPacket) packet).inside();
     RawVector3d hit = packet.hitPosition();
     float x = hit == null ? -1 : (float) hit.x();
     float y = hit == null ? -1 : (float) hit.y();
@@ -86,7 +88,7 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
         return null;
       }
 
-      BlockPlacement placement = BlockPlacement.resolve(user, itemType, target, Direction.getFront(face), y);
+      BlockPlacement placement = BlockPlacement.resolve(user, itemType, target, Direction.getFront(face), y, inside);
       boolean placing = placement != null && !user.meta().abilities().inGameMode(GameMode.ADVENTURE)
         && (!clicked.isInteractable() || user.meta().movement().isSneaking())
         && !placement.intersectsPlayer(user);
@@ -97,7 +99,7 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
     }
     BlockInteraction interaction = new BlockInteraction(
       meta.nextInteractionId++, null, user, target, face, type, itemType, item, hand, null,
-      x, y, z, sequence.orElse(-1)
+      x, y, z, sequence.orElse(-1), inside
     );
     // A cooldown or slot switch can change usability before the deferred raytrace.
     if (type != EMPTY_INTERACT && !ItemProperties.isPotion(itemType) && ItemProperties.clientUseProfile(user, item) != null) {
@@ -134,9 +136,10 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
     }
   }
 
-  public boolean collidesAtRaycast(User user, MovingObjectPosition hit, Material material) {
+  public boolean collidesAtRaycast(User user, MovingObjectPosition hit, BlockInteraction interaction) {
     BlockPosition target = hit.getBlockPos();
-    BlockPlacement placement = BlockPlacement.resolve(user, material, target, hit.sideHit, (float) (hit.hitVec.y() - target.getY()));
+    BlockPlacement placement = BlockPlacement.resolve(user, interaction.itemTypeInHand(), target, hit.sideHit,
+      (float) (hit.hitVec.y() - target.getY()), interaction.inside());
     return placement != null && placement.intersectsPlayer(user);
   }
 

@@ -83,7 +83,6 @@ public final class MethodHandleSubscriptionExecutor {
 			long elapsed = System.nanoTime() - start;
 			Check.recordExecution(subscriber, elapsed);
 			timing.recordDuration(elapsed);
-			Timings.EXE_NETTY.recordDuration(elapsed);
 		}
 	}
 

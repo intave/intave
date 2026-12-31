@@ -19,6 +19,7 @@ import de.jpx3.intave.block.tick.ShulkerBox;
 import de.jpx3.intave.block.tick.piston.PistonSlimeMovement;
 import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
 import de.jpx3.intave.check.movement.simulator.BoatStatus;
 import de.jpx3.intave.check.movement.simulator.Simulation;
@@ -887,6 +888,7 @@ public interface SimulationEnvironment {
     double positionZ = positionZ();
 
     PistonTick pistons = pistonTick();
+    BlockView blocks = user.blocks();
     CubeIterator iterator = new CubeIterator(startX, startY, startZ, endX, endY, endZ);
     while (iterator.advance()) {
       int x = iterator.nextX();
@@ -899,9 +901,11 @@ public interface SimulationEnvironment {
       BlockShape moving = pistons == PistonTick.EMPTY ? null : pistons.collisionAt(x, y, z);
       if (moving != null) {
         // Even a full moving cube can be outside the cell that owns its block entity.
-        if (!moving.intersectsWith(box)) continue;
+        if (!moving.intersectsWith(box)) {
+          continue;
+        }
       } else {
-        BlockShape shape = user.blocks().collisionShapeAt(x, y, z);
+        BlockShape shape = blocks.collisionShapeAt(this, blocks.stateAt(x, y, z), x, y, z);
         if (shape.isEmpty()) {
           continue;
         } else if (shape.isCubic() && !box.intersectsWith(BoundingBox.fromBounds(x, y, z, x + 1, y + 1, z + 1))) {
