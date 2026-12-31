@@ -52,17 +52,19 @@ public final class MaskedMotionTolerance {
 	public boolean isMotionXWithinLimit(double motionX) {
 		if (motionXTarget > 0) {
 			return -0.03 <= motionX && motionX <= motionXTarget + MOTION_TOLERANCE;
-		} else {
+		} else if (motionXTarget < 0) {
 			return motionX <= 0.03 && motionX >= motionXTarget - MOTION_TOLERANCE;
 		}
+		return false;
 	}
 
 	public boolean isMotionZWithinLimit(double motionZ) {
 		if (motionZTarget > 0) {
 			return -0.03 <= motionZ && motionZ <= motionZTarget + MOTION_TOLERANCE;
-		} else {
+		} else if (motionZTarget < 0) {
 			return motionZ <= 0.03 && motionZ >= motionZTarget - MOTION_TOLERANCE;
 		}
+		return false;
 	}
 
 	public double motionXTolerance() {

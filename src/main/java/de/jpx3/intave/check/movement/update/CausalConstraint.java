@@ -91,7 +91,8 @@ public final class CausalConstraint {
 	}
 
 	public boolean expired(SimulationEnvironment environment) {
-		return environment.currentTick() + 20 > notAfterMove;
+		return environment.activeSequence() >= sequenceNum
+			|| (!isOpenBounded() && environment.currentTick() - notAfterMove > 20);
 	}
 
 	public static CausalConstraint openEnded(

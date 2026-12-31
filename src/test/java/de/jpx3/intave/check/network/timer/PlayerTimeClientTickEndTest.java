@@ -259,6 +259,12 @@ final class PlayerTimeClientTickEndTest {
   }
 
   @Test
+  void sixCombatStallsAfterUniformTicksProduceOneReport() throws Exception {
+    replayCombatDelays(0, 170);
+    assertEquals(1, reports);
+  }
+
+  @Test
   void combatDelayUsesActualMovementIntervals() throws Exception {
     // CombatTimingGameTest on 26.3 measured 170-172 ms gaps on retreat 10-11 ticks after a hit.
     // At 20 Hz the 22/78 ms arrival pairs have a mean of 50 ms and deviation of 28 ms.
@@ -315,6 +321,15 @@ final class PlayerTimeClientTickEndTest {
   void tickEndsArrivingTogetherAfterAStallStillReportCombatLag() throws Exception {
     replayWallStops(5, 5);
     assertTrue(reports > 0);
+  }
+
+  @Test
+  void delayedBatchUsesTheEntireMovementIntervalAtTheCombatCutoff() throws Exception {
+    replayWallStops(7, 5, 1);
+    assertTrue(reports > 0, "399 ms between movements");
+    reports = 0;
+    replayWallStops(8, 5);
+    assertEquals(0, reports, "450 ms between movements");
   }
 
   @Test
@@ -469,30 +484,44 @@ final class PlayerTimeClientTickEndTest {
   }
 
   private void replayWallStops(int ticksAtWall, int batchedTicks) throws Exception {
+    replayWallStops(ticksAtWall, batchedTicks, 0);
+  }
+
+  private void replayWallStops(int ticksAtWall, int batchedTicks, int earlyArrivalMillis) throws Exception {
     var blink = new MicroBlink(timerCheck, () -> TimeUnit.NANOSECONDS.toMillis(now));
     feedback.linker.linkSubscriptionsIn(blink);
     try (var client = new FeedbackTestClient(777)) {
       client.user.meta().movement().setPast(TELEPORT, 100);
       // TimerWallGameTest on 26.3 with Speed II. The first hit was on tick 148.
-      for (int tick = 0; tick < 148; tick++) combatStep(client, blink, 0.30);
+      for (int tick = 0; tick < 148; tick++) {
+        combatStep(client, blink, 0.30);
+      }
       for (int round = 0; round < 10; round++) {
         MutableAttackEntityPacket attack = WirePackets.createPlayPacket(PacketType.Client.ATTACK_ENTITY, 777);
         attack.setEntityId(42);
         assertTrue(client.receive(new PacketReceiveEvent(client.user, attack)));
 
         // The observed five stationary ticks give a 300 ms movement gap including the next step.
-        now += batchedTicks * TICK_NANOS;
+        now += batchedTicks * TICK_NANOS - TimeUnit.MILLISECONDS.toNanos(earlyArrivalMillis);
         for (int tick = 0; tick < ticksAtWall; tick++) {
-          if (tick >= batchedTicks) now += TICK_NANOS;
+          if (tick >= batchedTicks) {
+            now += TICK_NANOS;
+          }
           client.receiveClientTickEnd();
         }
-        for (int tick = 0; tick < 16; tick++) combatStep(client, blink, tick == 0 ? -0.137 : -0.23);
+        for (int tick = 0; tick < 16; tick++) {
+          combatStep(client, blink, tick == 0 ? -0.137 : -0.23);
+        }
         for (int tick = 0; tick < 4; tick++) {
           now += TICK_NANOS;
           client.receiveClientTickEnd();
         }
-        for (int tick = 0; tick < 16; tick++) combatStep(client, blink, tick == 0 ? 0.137 : 0.23);
+        for (int tick = 0; tick < 16; tick++) {
+          combatStep(client, blink, tick == 0 ? 0.137 : 0.23);
+        }
       }
+    } finally {
+      feedback.linker.removeSubscriptionsOf(blink);
     }
   }
 

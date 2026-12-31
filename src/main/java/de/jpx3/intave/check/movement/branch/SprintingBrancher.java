@@ -19,6 +19,7 @@ import de.jpx3.intave.user.meta.ProtocolMetadata;
 import java.util.Collection;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.SPRINT_CHANGE;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_5;
 
 final class SprintingBrancher extends MovementSearchBrancher {
   private static final boolean[] ALWAYS = new boolean[]{true};
@@ -31,57 +32,49 @@ final class SprintingBrancher extends MovementSearchBrancher {
     MovementSearchInput input, MovementSearchBranch inputBranch,
     Collection<MovementSearchBranch> outputBranches
   ) {
-    User user = input.user();
     if (input.simulator() == Simulators.MOUNT || !input.sprintingBranchNecessary()) {
       outputBranches.add(inputBranch);
       return;
     }
 
-    SimulationEnvironment environment = input.environment();
-    boolean[] selector = sprintSelector(input, environment);
-
+    boolean[] selector = sprintSelector(input, inputBranch);
     if (selector.length == 1) {
       outputBranches.add(inputBranch.withSprintingSetTo(selector[0]));
       return;
     }
 
-    int numOutputBranches = 0;
+    boolean certain = input.environment().ticksPast(SPRINT_CHANGE) > 1;
     for (boolean sprinting : selector) {
-      if (!isValidSprintingSelection(user, sprinting)) {
-        continue;
-      }
-      // Double W press sprint doesn't count as sprinting?
-      // what even is the purpose of the input packet if the contents are wrong
-//      if (protocol.sendsInputs()) {
-//        Input sentInput = movement.input;
-//        if (sprinting != sentInput.sprinting()) {
-//          continue;
-//        }
-//      }
-      boolean certain = environment.ticksPast(SPRINT_CHANGE) > 1;
       if (certain) {
         outputBranches.add(inputBranch.withPredictedSprintingSetTo(sprinting));
       } else {
         outputBranches.add(inputBranch.withSprintingSetTo(sprinting));
       }
-      numOutputBranches++;
-    }
-    if (numOutputBranches == 0) {
-      outputBranches.add(inputBranch.withSprintingSetTo(false));
     }
   }
 
-  private boolean isValidSprintingSelection(User user, boolean sprinting) {
-    if (sprinting && user.meta().abilities().foodLevel < 6) {
-      return false;
+  private boolean[] sprintSelector(MovementSearchInput input, MovementSearchBranch inputBranch) {
+    User user = input.user();
+    ProtocolMetadata protocol = user.meta().protocol();
+    SimulationEnvironment environment = input.environment();
+    boolean continuingSwim = protocol.swimmingMechanics() && environment.isSwimming() && environment.inWater()
+      && (environment.lastOnGround() || environment.isSneaking());
+    // Before 1.21.5 the client tested hunger together with forward input while swimming.
+    boolean needsFood = !continuingSwim || user.protocolVersion() >= VER_1_21_5;
+    if (needsFood && !user.meta().abilities().allowFlying() && user.meta().abilities().foodLevel <= 6) {
+      return NEVER;
     }
-    return true;
-  }
-
-  private boolean[] sprintSelector(MovementSearchInput input, SimulationEnvironment environment) {
-    ProtocolMetadata protocol = input.user().meta().protocol();
+    if (!continuingSwim && !input.isAfterTick()
+      && input.simulator() != null
+      && input.simulator().affectedByMovementKeys()
+      && !environment.flying()
+      && inputBranch.moveConfig().forward() != 1) {
+      return NEVER;
+    }
     if (protocol.combatUpdate()) {
-      return environment.sprintingAllowed() || environment.hasSprintSpeed() ? PESSIMISTIC : NEVER;
+      boolean sprintPossible = environment.sprintingAllowed() || environment.hasSprintSpeed()
+        || (continuingSwim && environment.isSprinting());
+      return sprintPossible ? PESSIMISTIC : NEVER;
     }
     boolean certain = environment.ticksPast(SPRINT_CHANGE) > 1;
     if (environment.isSprinting()) {

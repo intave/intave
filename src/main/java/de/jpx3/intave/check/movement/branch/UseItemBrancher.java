@@ -20,6 +20,8 @@ import de.jpx3.intave.user.meta.ProtocolMetadata;
 
 import java.util.Collection;
 
+import static de.jpx3.intave.check.movement.Movement.ITEM_USE_FAILURE_LIMIT;
+
 final class UseItemBrancher extends MovementSearchBrancher {
   @Override
   public void branch(
@@ -95,7 +97,8 @@ final class UseItemBrancher extends MovementSearchBrancher {
     if (inventory.activeHand() == PlayerHand.MAIN_HAND
       && inventory.handActiveTicks > 0
       && itemUseStateObservable(inputBranch)
-      && !input.environment().legacyItemUseSlotSwitchPending()) {
+      && !input.environment().legacyItemUseSlotSwitchPending()
+      && input.user().meta().movement().handItemSimulationFails < ITEM_USE_FAILURE_LIMIT) {
       outputBranches.add(inputBranch.withLegacyItemUseSlotSwitch());
     }
     publishDebugState(input, inventory, "R");
@@ -162,7 +165,8 @@ final class UseItemBrancher extends MovementSearchBrancher {
       // packet before permitting another one.
       if (inventory.handActiveTicks > 0
         && itemUseStateObservable(inputBranch)
-        && !input.environment().legacyItemUseSlotSwitchPending()) {
+        && !input.environment().legacyItemUseSlotSwitchPending()
+        && input.user().meta().movement().handItemSimulationFails < ITEM_USE_FAILURE_LIMIT) {
         outputBranches.add(inputBranch.withLegacyItemUseSlotSwitch());
       }
       publishDebugState(input, inventory, "R");

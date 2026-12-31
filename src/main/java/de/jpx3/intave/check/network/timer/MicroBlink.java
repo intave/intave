@@ -39,6 +39,7 @@ import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.share.EntityUseAction.ATTACK;
 
 public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> {
+  private static final int MIN_DELAY_SAMPLES = 20;
   private final LongSupplier millis;
 
   public MicroBlink(Timer parentCheck) {
@@ -245,7 +246,19 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
   private double movementDelayProbability(MicroBlinkMeta meta, long delay) {
     // Compare the gap and the distribution in milliseconds. Rounding just the history
     // down to 10 ms buckets can move a normal combat gap past the outlier threshold.
-    if (delay >= 0 && delay < 500) {
+    double probability = 1;
+    if (meta.delayWeight > 0) {
+      double mean = meta.delaySum / meta.delayWeight;
+      double variance = meta.delaySquareSum / meta.delayWeight - mean * mean;
+      if (variance > 0) {
+        double offset = delay - mean;
+        probability = Math.exp(-offset * offset / (2 * variance)) / Math.sqrt(2 * Math.PI * variance);
+      } else if (meta.delayWeight >= MIN_DELAY_SAMPLES && delay != mean) {
+        // A uniform history assigns all its probability to the observed interval.
+        probability = 0;
+      }
+    }
+    if (delay >= 0 && delay < 500 && (meta.delayWeight < MIN_DELAY_SAMPLES || delay <= 150 || probability >= 0.0001)) {
       meta.delayWeight++;
       meta.delaySum += delay;
       meta.delaySquareSum += delay * delay;
@@ -255,12 +268,7 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
         meta.delaySquareSum *= 0.5;
       }
     }
-    if (meta.delayWeight == 0) return 1;
-    double mean = meta.delaySum / meta.delayWeight;
-    double variance = meta.delaySquareSum / meta.delayWeight - mean * mean;
-    if (variance <= 0) return 1;
-    double offset = delay - mean;
-    return Math.exp(-offset * offset / (2 * variance)) / Math.sqrt(2 * Math.PI * variance);
+    return probability;
   }
 
   private boolean lagEntityAligned(User user) {

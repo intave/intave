@@ -119,11 +119,13 @@ public final class DefaultSimulationEvaluator implements SimulationEvaluator {
       }
 
       // Before 1.17, fireworks are weird
-      if (!protocol.fireworkBoostTicksAfterPlayer()
+      boolean legacyFireworkBoost = !protocol.fireworkBoostTicksAfterPlayer()
+        && (movement.shouldHaveFallFlyingPose() || movement.ticksPast(ELYTRA_FLYING) <= 2);
+      if (legacyFireworkBoost
         && movement.ticksPast(FIREWORK_ROCKETS) < 10 * movement.fireworkRocketsPower()) {
         motionYTolerance = Math.max(motionYTolerance, 1);
         tags.add(EvaluationTag.FIREWORK);
-      } else if (!protocol.fireworkBoostTicksAfterPlayer()
+      } else if (legacyFireworkBoost
         && movement.ticksPast(FIREWORK_ROCKETS) < 30 * movement.fireworkRocketsPower()) {
         motionYTolerance = Math.max(motionYTolerance, 0.75);
         tags.add(EvaluationTag.FIREWORK);
@@ -423,6 +425,7 @@ public final class DefaultSimulationEvaluator implements SimulationEvaluator {
 
       // Before 1.17, client entity iteration does not preserve insertion order.
       if (!protocol.fireworkBoostTicksAfterPlayer()
+        && (movement.shouldHaveFallFlyingPose() || movement.ticksPast(ELYTRA_FLYING) <= 2)
         && movement.ticksPast(FIREWORK_ROCKETS) < 30 * movement.fireworkRocketsPower()) {
         motionXTolerance = Math.max(motionXTolerance, 3);
         motionZTolerance = Math.max(motionZTolerance, 3);
@@ -564,14 +567,10 @@ public final class DefaultSimulationEvaluator implements SimulationEvaluator {
       MaskedMotionTolerance motionTolerance = user.meta().movement().maskedMotionTolerance;
       if (abuseHorizontally > 0.03 && protocol.maskedMotionPossible()) {
         if (motionTolerance.isMotionXWithinLimit(motionX)) {
-          motionXTolerance = Math.max(motionXTolerance, 1);
-//          user.sendMessage("MotionX within limit: " + motionX + " | " + motionTolerance.motionXTarget());
-        }/* else {
-          user.sendMessage(ChatColor.RED + "MotionX outside limit: " + motionX + " | " + motionTolerance.motionXTarget());
-        }*/
+          motionXTolerance = Math.max(motionXTolerance, motionTolerance.motionXTolerance());
+        }
         if (motionTolerance.isMotionZWithinLimit(motionZ)) {
-//          user.sendMessage("MotionZ within limit: " + motionZ + " | " + motionTolerance.motionZTarget());
-          motionZTolerance = Math.max(motionZTolerance, 1);
+          motionZTolerance = Math.max(motionZTolerance, motionTolerance.motionZTolerance());
         }
         abuseX = Math.max(0, motionXDifference - motionXTolerance);
         abuseZ = Math.max(0, motionZDifference - motionZTolerance);

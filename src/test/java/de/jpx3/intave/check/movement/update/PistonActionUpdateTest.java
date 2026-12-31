@@ -20,8 +20,40 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class PistonActionUpdateTest {
+	@Test
+	void boundedConstraintExpiresOnlyAfterTwentyTicksPastNotAfter() {
+		MockSimulationEnvironment environment = new MockSimulationEnvironment();
+		CausalConstraint constraint = new CausalConstraint(10, 15, 5);
+		environment.setActiveSequence(0);
+		environment.setCurrentTick(10);
+		assertFalse(constraint.expired(environment));
+		environment.setCurrentTick(15);
+		assertFalse(constraint.expired(environment));
+		environment.setCurrentTick(35);
+		assertFalse(constraint.expired(environment));
+		environment.setCurrentTick(36);
+		assertTrue(constraint.expired(environment));
+
+		environment.setCurrentTick(10);
+		environment.setActiveSequence(5);
+		assertTrue(constraint.expired(environment));
+	}
+
+	@Test
+	void openEndedConstraintDoesNotExpireByTickAlone() {
+		MockSimulationEnvironment environment = new MockSimulationEnvironment();
+		CausalConstraint constraint = CausalConstraint.openEnded(0, 5);
+		environment.setActiveSequence(0);
+		environment.setCurrentTick(10_000);
+		assertFalse(constraint.expired(environment));
+		environment.setActiveSequence(5);
+		assertTrue(constraint.expired(environment));
+	}
+
 	@Test
 	void actionStartsAfterTheCurrentPlayerMovement() {
 		MockSimulationEnvironment environment = new MockSimulationEnvironment();

@@ -22,6 +22,7 @@ import de.jpx3.intave.block.tick.piston.PistonTick;
 import de.jpx3.intave.block.shape.resolve.DenyShapeResolverPipeline;
 import de.jpx3.intave.block.shape.resolve.DrillResolver;
 import de.jpx3.intave.block.variant.BlockVariantRegister;
+import de.jpx3.intave.check.movement.environment.MovementCharacteristics;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.environment.PostTickSimulation;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
@@ -947,7 +948,12 @@ final class MovementRecordingPhysicsTests {
 		if (!mountedStart && replayPlayerState.explicitTickEnds) {
 			metadata.recordTickMovement(true, firstFrame.rotateTo() != null);
 		}
-		if (!mountedStart) applyRecordedGroundBeforeTick(metadata, firstFrame.clientOnGround());
+		if (!mountedStart) {
+			applyRecordedGroundBeforeTick(metadata, firstFrame.clientOnGround());
+			if (hasPerFramePhysicalState && user.protocolVersion() == VER_1_8) {
+				seedInitialGroundCoast(metadata, frames, firstPositionFrame);
+			}
+		}
 		if (firstFrame.physicalPose() != null) {
 			metadata.setPose(firstFrame.physicalPose());
 		}
@@ -1197,9 +1203,9 @@ final class MovementRecordingPhysicsTests {
 			simulation,
 			user.meta().protocol().flyingPacketUncertaintyRadius()
 		);
-		Position recordedPosition = metadata.position();
-		BoundingBox recordedBounds = metadata.boundingBox();
 		if (reinterpretedAsMove) {
+			// Keep the inferred client position for the next tick. recordTickMovement(false, ...)
+			// leaves the last reported position unchanged for the client's send threshold.
 			simulation.environment().commitTo(metadata);
 			metadata.assumeOccurred(simulation);
 		} else {
@@ -1220,12 +1226,6 @@ final class MovementRecordingPhysicsTests {
 			user, processor, simulator, metadata,
 			false, hasRotation, packetDrivenItemUse, replayPlayerState, false
 		);
-		if (reinterpretedAsMove) {
-			metadata.setPosition(recordedPosition);
-			metadata.setLastPosition(recordedPosition);
-			metadata.setVerifiedLastPosition(recordedPosition, "positionless recording frame");
-			metadata.setBoundingBox(recordedBounds);
-		}
 	}
 
 	private static void updateOnGroundIfFlying(User user, MovementMetadata metadata) {
@@ -1628,6 +1628,44 @@ final class MovementRecordingPhysicsTests {
 				default -> null;
 			}
 		);
+	}
+
+	private static void seedInitialGroundCoast(MovementMetadata movement, List<MoveFrame> frames, int start) {
+		// Recordings can start mid-stride without the velocity from the preceding tick.
+		// With one omitted position, a coast on level ground reports v + v * drag.
+		if (start + 2 >= frames.size() || !movement.onGround() || movement.flying()
+			|| movement.inWater() || movement.inLava() || movement.inWeb()) {
+			return;
+		}
+		MoveFrame omitted = frames.get(start + 1);
+		MoveFrame reported = frames.get(start + 2);
+		if (omitted.moveTo() != null || omitted.vehicle() != null || reported.vehicle() != null
+			|| Boolean.FALSE.equals(omitted.clientOnGround()) || Boolean.FALSE.equals(reported.clientOnGround())) {
+			return;
+		}
+		Position from = frames.get(start).moveTo();
+		Position to = reported.moveTo();
+		if (to == null || !from.toBlockPosition().equals(to.toBlockPosition()) || from.getY() != to.getY()) {
+			return;
+		}
+		User user = movement.user();
+		float drag = MovementCharacteristics.currentBlockFriction(
+			user, movement, user.player().getWorld(), from.getX(), from.getY() - movement.frictionPosSubtraction(), from.getZ()
+		) * 0.91F;
+		double limit = user.meta().protocol().flyingPacketUncertaintyRadius();
+		Motion displacement = from.motionTo(to);
+		double distance = displacement.horizontalLength();
+		if (distance <= limit || distance / (1.0D + drag) > limit) {
+			return;
+		}
+		double x = displacement.motionX() / (1.0D + drag);
+		double z = displacement.motionZ() / (1.0D + drag);
+		// Both nonzero components must survive the client's second-tick velocity clamp.
+		if ((x != 0 && Math.abs(x * drag) < movement.resetMotion())
+			|| (z != 0 && Math.abs(z * drag) < movement.resetMotion())) {
+			return;
+		}
+		movement.setBaseMotion(x, -movement.gravity() * 0.98F, z);
 	}
 
 	private static void seedInitialMovementState(

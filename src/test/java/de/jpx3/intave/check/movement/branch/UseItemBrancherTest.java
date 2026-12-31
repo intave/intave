@@ -205,6 +205,22 @@ final class UseItemBrancherTest {
   }
 
   @Test
+  void repeatedUnconfirmedSlotSwitchTransitionsAreBlockedAfterTwoFailures() {
+    for (int protocol : new int[]{ProtocolVersions.VER_1_8, ProtocolVersions.VER_1_21_4}) {
+      User user = protocol == ProtocolVersions.VER_1_8
+        ? minecraft18UserWithSwordInSlot(0) : modernUserWithBow(protocol);
+      user.meta().inventory().activateHand(PlayerHand.MAIN_HAND);
+      user.meta().inventory().tickComplete();
+      user.meta().movement().handItemSimulationFails = 2;
+
+      List<MovementSearchBranch> branches = branches(user, false, environment(user), 1, 0);
+
+      assertEquals(1, branches.size(), "protocol " + protocol);
+      assertTrue(branches.get(0).moveConfig().isHandActive(), "protocol " + protocol);
+    }
+  }
+
+  @Test
   void minecraft18DoesNotConsumeSlotSwitchWithoutObservableInput() {
     User user = minecraft18UserWithSwordInSlot(0);
     user.meta().inventory().activateHand();

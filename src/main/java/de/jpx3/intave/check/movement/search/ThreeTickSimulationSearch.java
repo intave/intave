@@ -211,11 +211,13 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 			simulation -> false
 		);
 		Position lastReportedPosition = environment.lastReportedPosition();
+		// An omitted position does not imply a keypress to cancel residual motion.
+		boolean preferCoasting = simulator == Simulators.PLAYER && !user.meta().protocol().sendsInputs()
+			&& !environment.lastMovementConfiguration().anyKeypress();
 		Simulation bestSimulation = simulations.flyingSimulations().stream()
 			.min(Comparator
-				.comparingDouble((Simulation simulation) ->
-					simulation.positionDifference(lastReportedPosition)
-				)
+				.comparing((Simulation simulation) -> preferCoasting && simulation.configuration().anyKeypress())
+				.thenComparingDouble(simulation -> simulation.positionDifference(lastReportedPosition))
 				.thenComparing(simulation -> simulation.configuration().toString())
 				.thenComparingDouble(simulation -> simulation.offsetMotion().motionX)
 				.thenComparingDouble(simulation -> simulation.offsetMotion().motionY)
@@ -318,7 +320,9 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 			}
 		}
 
-		double bestDistance = bestSimulation.offsetDifference();
+		double bestDistance = bestSimulation.canFinishExplicitTick()
+			? bestSimulation.offsetDifference()
+			: Double.POSITIVE_INFINITY;
 		for (Simulation firstTickSimulation : firstTickFlyingSimulations) {
 			// If simulating take too long, we can not search that deep
 			if (totalSimulationsDone > firstFlyingTickLimit) {
@@ -343,12 +347,13 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 			secondTickSimulation.setSearchDepth(1);
 
 			double secondTickDistance = secondTickSimulation.positionDifference(receivedPosition);
-			if (secondTickDistance < bestDistance && secondTickSimulation.canFinishExplicitTick()) {
+			if (secondTickSimulation.canFinishExplicitTick()
+				&& (!bestSimulation.canFinishExplicitTick() || secondTickDistance < bestDistance)) {
 				bestSimulation = secondTickSimulation.reusableCopy();
 				bestDistance = secondTickDistance;
 			}
 
-			if (bestDistance < requiredAccuracyThirdTick) {
+			if (bestSimulation.canFinishExplicitTick() && bestDistance < requiredAccuracyThirdTick) {
 				if (totalSimulationsDone > 1) {
 					bestSimulation.appendBlue(totalSimulationsDone + "bs");
 				}
@@ -391,12 +396,13 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 				thirdTickSimulation.appendBlue("2f/" + secondTickFlyingCandidates.size() + "x");
 				thirdTickSimulation.setSearchDepth(2);
 				double thirdTickDistance = thirdTickSimulation.positionDifference(receivedPosition);
-				if (thirdTickDistance < bestDistance && thirdTickSimulation.canFinishExplicitTick()) {
+				if (thirdTickSimulation.canFinishExplicitTick()
+					&& (!bestSimulation.canFinishExplicitTick() || thirdTickDistance < bestDistance)) {
 					bestSimulation = thirdTickSimulation.reusableCopy();
 					bestDistance = thirdTickDistance;
 				}
 
-				if (bestDistance < requiredAccuracyThirdTick) {
+				if (bestSimulation.canFinishExplicitTick() && bestDistance < requiredAccuracyThirdTick) {
 					if (totalSimulationsDone > 1) {
 						bestSimulation.appendBlue(totalSimulationsDone + "cs");
 					}

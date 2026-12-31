@@ -102,6 +102,10 @@ public final class MovementSearchInput {
     return true;
   }
 
+  boolean isAfterTick() {
+    return tracedAfterTickMovementConfig != null;
+  }
+
   boolean jumpingBranchNecessary() {
     if (tracedAfterTickMovementConfig == null) {
       return true;

@@ -24,7 +24,7 @@ import java.util.Objects;
 public final class PistonActionUpdate extends TickAmbiguousUpdate {
 	private final Direction direction;
 	private final List<BlockPosition> slimeSources;
-	private CausalConstraint causalConstraint;
+	private volatile CausalConstraint causalConstraint;
 
 	PistonActionUpdate(
 		Direction direction,

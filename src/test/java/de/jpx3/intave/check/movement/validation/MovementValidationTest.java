@@ -403,6 +403,41 @@ final class MovementValidationTest {
   }
 
   @Test
+  void modernMainHandResetStillRunsWhenSlotSwitchPredictionIsExhausted() throws Exception {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_4);
+    createUser(ProtocolVersions.VER_1_21_4);
+    enableMovementReports();
+    var reports = modules.captureReports();
+    var inventory = user.meta().inventory();
+    setHotbarItem(user, 0, "bow");
+    setHotbarItem(user, 1, "arrow");
+    inventory.activateHand(PlayerHand.MAIN_HAND);
+    for (int tick = 0; tick < 5; tick++) {
+      inventory.tickComplete();
+    }
+    assertTrue(inventory.handActive());
+    var movement = user.meta().movement();
+    movement.handItemSimulationFails = 2;
+    movement.setOnGround(true);
+    movement.setLastOnGround(true);
+    movement.input = new Input(true, false, false, false, false, false, false);
+    movement.setBaseMotion(0, FIRST_FALL_Y, 0.1);
+    user.meta().violationLevel().physicsVL = 100;
+    user.meta().violationLevel().physicsOffset = 0.6;
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      movement.updateMovement(4, 64, 4.198, 0, 0, true, false);
+      check.receiveMovement(user, true, false);
+      assertTrue(movement.lastMovementConfiguration().isHandActive());
+      assertFalse(reports.isEmpty(), messages::getLast);
+      assertTrue(inventory.releaseItemNextTick);
+      assertTrue(inventory.lastFoodConsumptionBlockRequest > 0);
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  @Test
   void offhandMealFillingHungerAllowsWalkingBeforeTheHealthUpdate() throws Exception {
     checkWalkingAfterOffhandMeal(17, false);
   }

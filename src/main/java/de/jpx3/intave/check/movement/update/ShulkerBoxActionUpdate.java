@@ -25,7 +25,7 @@ public final class ShulkerBoxActionUpdate extends TickAmbiguousUpdate {
 	private final BlockPosition position;
 	private final Direction direction;
 	private final boolean opening;
-	private CausalConstraint causalConstraint;
+	private volatile CausalConstraint causalConstraint;
 
 	ShulkerBoxActionUpdate(
 		BlockPosition position,

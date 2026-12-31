@@ -1261,7 +1261,11 @@ public final class MovementDispatcher extends Module {
         }
         break;
       case START_FALL_FLYING:
-        if (protocol.predictsFallFlyingStart() && meta.inventory().hasUsableGlider()) {
+        if (protocol.predictsFallFlyingStart()
+          && meta.inventory().hasUsableGlider()
+          && !movementData.onGround
+          && !movementData.isInVehicle()
+          && (!movementData.flying() || movementData.flyingDisablePending())) {
           movementData.gliding = true;
           if (IntaveControl.DEBUG_ELYTRA) {
             user.sendMessage(ChatColor.GREEN + "Activated elytra flying (START_FALL_FLYING)");

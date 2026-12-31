@@ -60,6 +60,8 @@ import static de.jpx3.intave.check.movement.search.PostTickMotionType.SENT_OFFSE
 import static de.jpx3.intave.check.movement.search.PostTickMotionType.SIMULATED_MOTION;
 
 public final class Movement extends Check {
+  public static final int ITEM_USE_FAILURE_LIMIT = 2;
+
   private static final Correction CLOSE_INVENTORY = Correction.builderFor(Movement.class)
     .withType(CorrectionType.INVENTORY_MODIFICATION)
     .withReason("close_inventory")
@@ -326,24 +328,29 @@ public final class Movement extends Check {
   private void checkNoSlowdownState(User user, TickSearch search, boolean physicsFlag) {
     boolean debugItemUse = user.receives(MessageChannel.DEBUG_ITEM_USE);
     InventoryMetadata inventoryData = user.meta().inventory();
-    boolean suspiciousPacketPattern =
-      inventoryData.suspiciousNoSlowdownPacketPatternThisTick();
-    if (!settings.resetItemUsage() && !debugItemUse && !suspiciousPacketPattern) {
+    boolean handActive = inventoryData.handActive();
+    if (!handActive && !debugItemUse) {
       return;
     }
 
     MetadataBundle meta = user.meta();
     MovementMetadata movementData = meta.movement();
 
-    boolean packetsSuggestsHandIsActive = inventoryData.handActive();
     boolean selectedDelayedLegacySlotSwitch = !meta.protocol().combatUpdate()
       && !search.simulation().configuration().isHandActive()
       && search.simulation().environment().legacyItemUseSlotSwitchPending();
-    boolean movementProvesHandIsInactive = meta.protocol().combatUpdate()
+    // Once the slot-switch allowance is spent the search only evaluates slowed movement.
+    boolean slotSwitchExhausted = settings.enforceItemSlowdown()
+      && inventoryData.activeHand() == PlayerHand.MAIN_HAND
+      && movementData.handItemSimulationFails >= ITEM_USE_FAILURE_LIMIT;
+    boolean movementProvesHandIsInactive = meta.protocol().combatUpdate() && !slotSwitchExhausted
       ? search.itemUseImpossible(0.001)
-      : !selectedDelayedLegacySlotSwitch
-        && search.requiredItemUseImpossible(0.001);
-    if (packetsSuggestsHandIsActive && movementProvesHandIsInactive) {
+      : !selectedDelayedLegacySlotSwitch && search.requiredItemUseImpossible(0.001);
+    if (handActive && selectedDelayedLegacySlotSwitch) {
+      movementData.handItemSimulationFails++;
+    }
+    if (handActive && movementProvesHandIsInactive) {
+      boolean suspiciousPacketPattern = inventoryData.suspiciousNoSlowdownPacketPatternThisTick();
       double horizontalSpeed = Hypot.fast(movementData.offsetMotionX(), movementData.offsetMotionZ());
       int ticksSinceTeleport = movementData.ticksPast(TELEPORT);
       boolean releaseHandConditions = horizontalSpeed > 0.3 || ticksSinceTeleport >= 2;
@@ -386,7 +393,7 @@ public final class Movement extends Check {
     } else if (debugItemUse && user.hasPlayer()) {
       ActionBar.sendActionBar(user.player(), ChatColor.GOLD + "IU " + ChatColor.GRAY
         + "p:" + coloredPermission(inventoryData.itemUsePermissionDebug())
-        + " a:" + bit(packetsSuggestsHandIsActive)
+        + " a:" + bit(handActive)
         + " x:" + bit(movementProvesHandIsInactive)
         + " t:" + inventoryData.handActiveTicks
         + " f:" + coloredCount(movementData.handItemSimulationFails));
@@ -398,7 +405,7 @@ public final class Movement extends Check {
     boolean ignoredSlowdown,
     int itemUseSimulationFailures
   ) {
-    return physicsFlag && ignoredSlowdown && itemUseSimulationFailures > 1;
+    return physicsFlag && ignoredSlowdown && itemUseSimulationFailures >= ITEM_USE_FAILURE_LIMIT;
   }
 
   private static boolean shouldFlagNoSlowdown(
@@ -407,7 +414,7 @@ public final class Movement extends Check {
     int itemUseSimulationFailures
   ) {
     return suspiciousPacketPattern && ignoredSlowdown
-      && itemUseSimulationFailures > 1;
+      && itemUseSimulationFailures >= ITEM_USE_FAILURE_LIMIT;
   }
 
   private static String bit(boolean value) {

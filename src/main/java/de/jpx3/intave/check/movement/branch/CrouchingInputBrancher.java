@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.check.movement.branch;
 
+import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 
@@ -31,7 +32,8 @@ final class CrouchingInputBrancher extends MovementSearchBrancher {
     }
     boolean ambiguousRelease = protocol.beeUpdate()
       && environment.lastSneaking()
-      && !environment.isSneaking();
+      && !environment.isSneaking()
+      && environment.isPoseClear(Pose.STANDING);
     if (!ambiguousRelease) {
       outputBranches.add(inputBranch);
       return;
