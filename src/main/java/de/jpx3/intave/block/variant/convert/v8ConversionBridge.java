@@ -3,32 +3,32 @@ package de.jpx3.intave.block.variant.convert;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.block.variant.Setting;
 import de.jpx3.intave.block.variant.Settings;
-import de.jpx3.intave.klass.Lookup;
 import de.jpx3.intave.klass.rewrite.PatchyAutoTranslation;
-import net.minecraft.server.v1_8_R3.*;
+import net.minecraft.server.v1_8_R3.BlockStateBoolean;
+import net.minecraft.server.v1_8_R3.BlockStateEnum;
+import net.minecraft.server.v1_8_R3.BlockStateInteger;
+import net.minecraft.server.v1_8_R3.IBlockData;
+import net.minecraft.server.v1_8_R3.IBlockState;
 
-import java.lang.reflect.Method;
-import java.util.*;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.IntSummaryStatistics;
+import java.util.Map;
 
 @PatchyAutoTranslation
 final class v8ConversionBridge implements ConversionBridge {
-  private static Method getStateListMethod;
-
+  @Override
   @PatchyAutoTranslation
   public Map<Setting<?>, Comparable<?>> settingsOf(Object blockData) {
     IBlockData data = (IBlockData) blockData;
-    Block block = data.getBlock();
+    // P() returns the existing definition. getStateList() rebuilds every possible state.
+    Collection<IBlockState> states = data.getBlock().P().d();
+    if (states.isEmpty()) {
+      return Collections.emptyMap();
+    }
     Map<Setting<?>, Comparable<?>> configuration = new HashMap<>();
     try {
-      if (getStateListMethod == null) {
-        getStateListMethod = Lookup.serverClass("Block").getDeclaredMethod("getStateList");
-        getStateListMethod.setAccessible(true);
-      }
-      //noinspection rawtypes
-      Collection<IBlockState> states = ((BlockStateList) getStateListMethod.invoke(block)).d();
-      if (states.isEmpty()) {
-        return Collections.emptyMap();
-      }
       for (IBlockState<?> state : states) {
         Setting<?> setting = SettingCache.computeSettingIfAbsent(state, this::convertSetting);
         configuration.put(setting, convertEnumToIndexIfPresent(data.get(state)));
