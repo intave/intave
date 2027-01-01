@@ -293,10 +293,10 @@ public final class EntityTracker extends Module {
         movement.verifiedPositionOrigin = "Riding pos sync (1.8)";
         movement.setBaseMotion(Motion.newEmpty());
         movement.clearPostTickMotionCandidates();
-      } else if (entity.hasTypeData() && entity.typeData().isBoat()
+      } else if (movement.simulatedVehicle() == entity
         && synchronizeData.isSecondaryPassenger(entity.entityId(), user.entityId())) {
-        // Only the first rider sends vehicle moves. The other rider may take over on the next tick.
-        movement.syncBoatPassengerPosition(entity.position.toPosition());
+        // A passenger sends only rotation until taking control, possibly long after boarding.
+        movement.syncPassengerVehiclePosition(entity.position.toPosition());
       }
     }
     // The client ticks piston block entities after interpolating remote entities.

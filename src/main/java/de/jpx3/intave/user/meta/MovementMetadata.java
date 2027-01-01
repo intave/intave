@@ -1970,10 +1970,11 @@ public final class MovementMetadata implements SimulationEnvironment {
     return attachMoveDistance * 1.25;
   }
 
-  public void syncBoatPassengerPosition(Position position) {
+  public void syncPassengerVehiclePosition(Position position) {
     setPosition(position.getX(), position.getY(), position.getZ());
+    recordRiderPosition(null);
     resetPositionReport();
-    setVerifiedLastPosition(position, "Boat passenger");
+    setVerifiedLastPosition(position, "Vehicle passenger");
     setVerifiedPosition(position);
     setBaseMotion(0, 0, 0);
     clearPostTickMotionCandidates();

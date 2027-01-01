@@ -21,16 +21,25 @@ import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.block.physics.BlockPhysics;
 import de.jpx3.intave.entity.type.EntityMetadataRegistry;
 import de.jpx3.intave.entity.type.EntityTypeData;
+import de.jpx3.intave.module.dispatch.MovementDispatcher;
+import de.jpx3.intave.module.dispatch.TeleportController;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.module.linker.OneForAll;
+import de.jpx3.intave.module.nayoro.Nayoro;
+import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType.Client;
 import de.jpx3.intave.packet.contract.PacketType.Server;
+import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
+import de.jpx3.intave.packet.contract.mutable.MutableVehicleMovePacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.packet.wire.entity.EntityPositionWirePacket;
 import de.jpx3.intave.packet.wire.entity.MountEntityWirePacket;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.Motion;
@@ -325,6 +334,123 @@ class EntityMountTrackerTest {
     assertFalse(ghast.hasStableControl());
     driveMount();
     assertTrue(ghast.hasStableControl());
+  }
+
+  @Test
+  void happyGhastTakeoverChecksDistanceFromTheEndOfTheFlight() throws Exception {
+    connect(VER_26_3);
+    var reports = feedback.captureReports();
+    feedback.register(new Nayoro());
+    feedback.register(new PacketLogging());
+    var dispatcher = new MovementDispatcher();
+    var controller = MovementDispatcher.class.getDeclaredField("teleportController");
+    controller.setAccessible(true);
+    controller.set(dispatcher, new TeleportController());
+    feedback.linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
+      "classifyMovement", User.class, PlayerMovement.class, PacketReceiveEvent.class));
+    feedback.linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
+      "filterMovement", User.class, MutablePlayerMovement.class, Cancellable.class));
+
+    var movement = user.meta().movement();
+    var seat = RIDER_POSITION.add(-1.7, 3.4, 0);
+    movement.setPosition(seat);
+    movement.setVerifiedLastPosition(seat, "Boarding");
+    rideBehindDriver("happy_ghast", HitboxSize.of(4, 4), true);
+    vehicle.setResponseTracingEnabled(true);
+
+    for (int step = 0; step < 20; step++) {
+      sendWithFeedback(Server.REL_ENTITY_MOVE, roundTrip(CLIENTBOUND, Server.REL_ENTITY_MOVE, VER_26_3, out -> {
+        VARINT.encode(out, vehicle.entityId());
+        VARINT.encode(out, 0);
+        out.writeShort(3 * 4096).writeZero(4);
+      }));
+      if (step == 0) {
+        tickEntities(1);
+        assertEquals(RIDER_POSITION, movement.verifiedLastPosition());
+      }
+      acknowledge();
+      tickEntities(3);
+    }
+    var destination = new Position(60, 64, 0);
+    assertEquals(destination, vehicle.position.toPosition());
+    assertFalse(movement.controlsMount());
+    // Removing the driver holds the Happy Ghast still for ten ticks before control resumes.
+    sendAnimalFlag(19, true);
+    acknowledge();
+    mountLocalPlayer();
+    tickEntities(10);
+    sendAnimalFlag(19, false);
+    acknowledge();
+    assertTrue(movement.controlsMount());
+    assertNull(movement.mountInterpolation());
+
+    assertFalse(vehicleMoveCancelled(destination));
+    assertTrue(reports.isEmpty());
+    assertFalse(vehicleMoveCancelled(destination.add(50, 0, 0)));
+    assertTrue(vehicleMoveCancelled(destination.add(50.01, 0, 0)));
+    assertEquals(1, reports.size());
+    assertEquals(destination, movement.verifiedLastPosition());
+  }
+
+  @Test
+  void camelPassengerFollowsDisplayedPositionOnlyUntilTakingControl() {
+    connect(VER_26_3);
+    rideBehindDriver("Camel", HitboxSize.of(1.7F, 2.375F), true);
+    var movement = user.meta().movement();
+    vehicle.setPositionAndRotationEntityLiving(3, 64, 0, 3);
+    tickEntities(1);
+    assertEquals(1, movement.verifiedLastPosition().getX(), 1.0E-6);
+    assertEquals(vehicle.position.toPosition(), movement.position());
+    mountLocalPlayer();
+    var target = new Position(3, 64, 0);
+    assertEquals(target, movement.verifiedLastPosition());
+    tickEntities(1);
+    assertEquals(2, vehicle.position.posX, 1.0E-6);
+    assertEquals(target, movement.verifiedLastPosition());
+  }
+
+  @Test
+  void boatPassengerTracksTheBoatUntilTheDriverLeaves() {
+    connect(VER_26_3);
+    rideBehindDriver("oak_boat", HitboxSize.of(1.375F, 0.5625F), false);
+    vehicle.setPosition(3, 64, 0);
+    tickEntities(1);
+    var movement = user.meta().movement();
+    assertEquals(new Position(3, 64, 0), movement.verifiedLastPosition());
+    mountLocalPlayer();
+    vehicle.setPosition(6, 64, 0);
+    tickEntities(1);
+    assertEquals(new Position(3, 64, 0), movement.verifiedLastPosition());
+  }
+
+  private void rideBehindDriver(String name, HitboxSize size, boolean living) {
+    var connection = user.meta().connection();
+    vehicle = Entity.create(11, new EntityTypeData(name, size, 1, living, 0), false, user.protocolVersion());
+    vehicle.spawnAt(RIDER_POSITION, user.protocolVersion());
+    if (vehicle instanceof Mountable mount) {
+      mount.setSaddled(true);
+    }
+    connection.enterEntity(vehicle);
+    var driver = new Entity(20, new EntityTypeData("Player", HitboxSize.of(0.6F, 1.8F), 2, true, 0), true);
+    connection.enterEntity(driver);
+    passengers(vehicle.entityId(), driver.entityId(), PLAYER);
+    acknowledge();
+  }
+
+  private void tickEntities(int count) {
+    for (int tick = 0; tick < count; tick++) {
+      Packet packet = WirePackets.createPlayPacket(Client.CLIENT_TICK_END, user.protocolVersion());
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, packet));
+    }
+  }
+
+  private boolean vehicleMoveCancelled(Position position) {
+    MutableVehicleMovePacket packet = WirePackets.createPlayPacket(Client.VEHICLE_MOVE, user.protocolVersion());
+    packet.setPosition(position);
+    packet.setRotation(Rotation.zero());
+    var event = new PacketReceiveEvent(user, packet);
+    PacketEventBus.dispatch(event);
+    return event.isCancelled();
   }
 
   private void sendAnimalFlag(int index, boolean value) {
