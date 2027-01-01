@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -49,7 +49,6 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.*;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
-import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -456,8 +455,8 @@ public final class Movement extends Check {
     return color + permission + ChatColor.GRAY;
   }
 
-  public int setbackThreshold(Player player) {
-    return trustFactorSetting("pa-override-threshold", player);
+  public int setbackThreshold(User user) {
+    return trustFactorSetting("pa-override-threshold", user);
   }
 
   public void decrementViolationLevel(User user) {

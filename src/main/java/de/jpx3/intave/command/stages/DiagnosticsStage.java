@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -69,8 +69,11 @@ import io.netty.channel.ChannelPipeline;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.entity.Ageable;
 import org.bukkit.entity.Boat;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Turtle;
@@ -80,6 +83,9 @@ import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.inventory.EntityEquipment;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
@@ -104,6 +110,7 @@ import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTI
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_RECORD;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_STATS;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_VIEW;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_6;
 import static org.bukkit.attribute.Attribute.GENERIC_MOVEMENT_SPEED;
 
 public final class DiagnosticsStage extends CommandStage implements BukkitEventSubscriber {
@@ -300,6 +307,47 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
     } else {
       user.sendTranslatedMessage("turtle.failed");
     }
+  }
+
+  @SubCommand(
+    selectors = "happyghast",
+    usage = "",
+    description = "help.happyghast",
+    permission = COMMAND_DIAGNOSTICS_MODIFY
+  )
+  public void happyGhastCommand(User user) {
+    if (!user.hasPlayer()) {
+      return;
+    }
+    Material harness = Material.getMaterial("RED_HARNESS");
+    if (harness == null || user.protocolVersion() < VER_1_21_6) {
+      user.sendTranslatedMessage("happyghast.version");
+      return;
+    }
+    Player player = user.player();
+    Synchronizer.synchronize(user, () -> {
+      if (!player.isOnline()) {
+        return;
+      }
+      Ageable ghast = (Ageable) player.getWorld().spawnEntity(player.getLocation(), EntityType.valueOf("HAPPY_GHAST"));
+      if (!ghast.isValid()) {
+        user.sendTranslatedMessage("happyghast.failed");
+        return;
+      }
+      ghast.setAdult();
+      try {
+        // The compile-time Bukkit API predates body equipment.
+        EntityEquipment.class.getMethod("setItem", EquipmentSlot.class, ItemStack.class)
+          .invoke(ghast.getEquipment(), EquipmentSlot.valueOf("BODY"), new ItemStack(harness));
+        if (ghast.setPassenger(player)) {
+          return;
+        }
+      } catch (ReflectiveOperationException exception) {
+        IntaveLogger.report("Failed to equip the Happy Ghast harness", exception);
+      }
+      ghast.remove();
+      user.sendTranslatedMessage("happyghast.failed");
+    });
   }
 
   @SubCommand(selectors = "ntrace", usage = "", description = "help.ntrace", permission = COMMAND_DIAGNOSTICS_RECORD)

@@ -1,6 +1,16 @@
+/*
+ * Copyright 2027 Intave
+ *
+ * This software is licensed under the PolyForm Perimeter License 1.0.0.
+ * You may use this software for any purpose, except for providing to
+ * others any product that competes with the software.
+ *
+ * A copy of the license is available at:
+ *   https://polyformproject.org/licenses/perimeter/1.0.0/
+ */
+
 package de.jpx3.intave.check;
 
-import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
 import org.bukkit.entity.Player;
@@ -61,15 +71,8 @@ public abstract class CheckPart<P extends Check> implements EventProcessor {
     parentCheck.statisticApply(user, applier);
   }
 
-  /**
-   * Retrieves a {@link TrustFactor} setting for a given key using the trustfactor of the given {@link Player}.
-   *
-   * @param key    the trustfactor setting key
-   * @param player the affected player
-   * @return trustfactor setting
-   */
-  protected int trustFactorSetting(String key, Player player) {
-    return parentCheck.trustFactorSetting(key, player);
+  protected int trustFactorSetting(String key, User user) {
+    return parentCheck.trustFactorSetting(key, user);
   }
 
   /**

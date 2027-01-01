@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -130,16 +130,9 @@ public abstract class Check implements EventProcessor {
     }
   }
 
-  /**
-   * Retrieves a {@link TrustFactor} setting for a given key using the trustfactor of the given {@link Player}.
-   *
-   * @param key    the trustfactor setting key
-   * @param player the affected player
-   * @return trustfactor setting
-   */
-  protected final int trustFactorSetting(String key, Player player) {
+  protected final int trustFactorSetting(String key, User user) {
     String checkKey = configurationKey + "." + key;
-    return Modules.trustFactors().setting(checkKey, UserRepository.userOf(player).trustFactor());
+    return Modules.trustFactors().setting(checkKey, user.trustFactor());
   }
 
   /** Called for every accepted violation, including those below the prevention threshold. */

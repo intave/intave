@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -572,7 +572,7 @@ public final class MovementValidation {
         return null;
       }
 
-      Violation.Builder collision = Violation.builderFor(check).forPlayer(player);
+      Violation.Builder collision = Violation.builderFor(check).forUser(user);
       if (!insideBorder) {
         collision.withTranslatedMessage("violation.border");
       } else {
@@ -726,7 +726,7 @@ public final class MovementValidation {
 
       double vl = violationLevelIncrease / (violationLevelData.physicsVL >= 100 && !check.highToleranceMode() ? 20 : 50);
       return Violation.builderFor(check)
-        .forPlayer(player)
+        .forUser(user)
         .withTranslatedMessage("violation.movement")
         .withDetails(details)
         .withGranulars(granularDebugs)
@@ -739,7 +739,7 @@ public final class MovementValidation {
       double distanceMoved = MathHelper.hypot3d(movementData.offsetMotionX(), movementData.offsetMotionY(), movementData.offsetMotionZ());
 
       boolean counterThreat = violationContext.shouldCounterThreat();
-      int setbackThreshold = check.setbackThreshold(player);
+      int setbackThreshold = check.setbackThreshold(user);
       boolean aboveThreshold = violationLevelData.physicsVL > setbackThreshold;
       boolean aboveAggressiveThreshold = violationLevelData.physicsVL >= Math.max(setbackThreshold, 150);
 

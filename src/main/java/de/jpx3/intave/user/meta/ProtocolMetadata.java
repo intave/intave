@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -133,7 +133,8 @@ public final class ProtocolMetadata {
   }
 
   public boolean legacyTeleportRelativeMotionBehavior() {
-    return protocolVersion >= VER_1_8 && protocolVersion <= VER_1_13_2;
+    // Before 1.21.2 each relative position axis also retains its velocity.
+    return protocolVersion >= VER_1_8 && protocolVersion < VER_1_21_2;
   }
 
   public boolean applyModernCollider() {

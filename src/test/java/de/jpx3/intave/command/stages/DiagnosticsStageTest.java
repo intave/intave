@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -14,12 +14,15 @@ package de.jpx3.intave.command.stages;
 import ac.intave.cloud.protocol.packets.ServerboundExceptionReport;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.config.ConfigSection;
+import de.jpx3.intave.executor.Synchronizer;
 import de.jpx3.intave.gc.GarbageCollector;
 import de.jpx3.intave.cloud.Cloud;
 import de.jpx3.intave.cloud.ObjectStore;
 import de.jpx3.intave.cloud.Session;
 import de.jpx3.intave.cloud.protocol.CloudTokenFixture;
 import de.jpx3.intave.share.Motion;
+import de.jpx3.intave.test.FakePlayerFactory;
+import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.test.MockEmptyInventory;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
@@ -28,13 +31,18 @@ import de.jpx3.intave.user.i18n.Language;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.bukkit.ChatColor;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Boat;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.HappyGhast;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.inventory.EntityEquipment;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.Test;
 import sun.reflect.ReflectionFactory;
@@ -49,6 +57,8 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
@@ -59,6 +69,8 @@ import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTI
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_VIEW;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_9;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_5;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_6;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class DiagnosticsStageTest {
@@ -160,6 +172,87 @@ final class DiagnosticsStageTest {
     assertSame(item, inventory.getItemInOffHand());
     assertEquals(6, inventory.getHeldItemSlot());
     assertNull(inventory.getItem(0));
+  }
+
+  @Test
+  void happyGhastRequiresAnAuthorizedPlayerWithASupportedClient() {
+    Player player = sender(Player.class, COMMAND_DIAGNOSTICS_MODIFY);
+    assertTrue(diagnostics.tabComplete(player, "").contains("happyghast"));
+    assertFalse(diagnostics.tabComplete(sender(Player.class, COMMAND_DIAGNOSTICS_VIEW), "").contains("happyghast"));
+    assertFalse(diagnostics.tabComplete(sender(ConsoleCommandSender.class, COMMAND_DIAGNOSTICS_MODIFY), "").contains("happyghast"));
+    diagnostics.happyGhastCommand(UserRepository.fallback());
+
+    var effects = new ArrayList<Object>();
+    diagnostics.happyGhastCommand(ghastRider(player, VER_1_21_5, effects));
+    assertEquals(List.of("happyghast.version"), effects);
+  }
+
+  @Test
+  void happyGhastEquipsBeforeMountingAndRemovesTheGhastIfMountingFails() throws ReflectiveOperationException {
+    var effects = new ArrayList<Object>();
+    var allowMount = new AtomicBoolean(true);
+    var loader = getClass().getClassLoader();
+    var equipment = Proxy.newProxyInstance(loader, new Class<?>[]{EntityEquipment.class}, (proxy, method, args) -> {
+      assertEquals("setItem", method.getName());
+      effects.add(args[0]);
+      effects.add(((ItemStack) args[1]).getType());
+      return null;
+    });
+    var ghast = Proxy.newProxyInstance(loader, new Class<?>[]{HappyGhast.class},
+      (proxy, method, args) -> switch (method.getName()) {
+        case "isValid" -> true;
+        case "setAdult", "remove" -> effects.add(method.getName());
+        case "getEquipment" -> equipment;
+        case "setPassenger" -> {
+          effects.add(args[0]);
+          yield allowMount.get();
+        }
+        default -> throw new AssertionError(method);
+      });
+    var world = FakeWorldFactory.createWorld((method, args) -> {
+      assertEquals("spawnEntity", method);
+      effects.addAll(List.of(args));
+      return ghast;
+    });
+    var location = new Location(world, 12, 72, -45);
+    var player = FakePlayerFactory.createPlayer((method, args) -> switch (method) {
+      case "getLocation" -> location;
+      case "getWorld" -> world;
+      case "isOnline" -> true;
+      default -> null;
+    });
+    User rider = ghastRider(player, VER_1_21_6, effects);
+    var expected = new ArrayList<Object>(List.of(
+      location, EntityType.HAPPY_GHAST, "setAdult", EquipmentSlot.BODY, Material.RED_HARNESS, player
+    ));
+    var executor = Synchronizer.class.getDeclaredField("synchronizationExecutor");
+    executor.setAccessible(true);
+    var previous = executor.get(null);
+    try {
+      executor.set(null, (Executor) Runnable::run);
+      diagnostics.happyGhastCommand(rider);
+      assertEquals(expected, effects);
+
+      effects.clear();
+      allowMount.set(false);
+      diagnostics.happyGhastCommand(rider);
+      expected.add("remove");
+      expected.add("happyghast.failed");
+      assertEquals(expected, effects);
+    } finally {
+      executor.set(null, previous);
+    }
+  }
+
+  private static User ghastRider(Player player, int protocol, List<Object> effects) {
+    return (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
+      (proxy, method, args) -> switch (method.getName()) {
+        case "hasPlayer" -> true;
+        case "player" -> player;
+        case "protocolVersion" -> protocol;
+        case "sendTranslatedMessage" -> effects.add(args[0]);
+        default -> throw new AssertionError(method);
+      });
   }
 
   @Test

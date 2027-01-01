@@ -45,6 +45,7 @@ import de.jpx3.intave.module.dispatch.AttackDispatcher;
 import de.jpx3.intave.module.correction.CorrectionListener;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.module.linker.OneForAll;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriptionLinker;
 import de.jpx3.intave.module.linker.nayoro.NayoroEventSubscriptionLinker;
 import de.jpx3.intave.module.tracker.entity.Entity;
@@ -55,6 +56,8 @@ import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
+import de.jpx3.intave.packet.contract.mutable.MutablePlayerLookPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableUseItemPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
@@ -72,6 +75,7 @@ import de.jpx3.intave.search.Searcher;
 import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.HitboxSize;
 import de.jpx3.intave.share.Input;
+import de.jpx3.intave.share.Cancellable;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.MovementCorrection;
 import de.jpx3.intave.share.Position;
@@ -299,7 +303,47 @@ final class MovementValidationTest {
     checkMovementDuringShutdown(true);
   }
 
-  private void checkMovementDuringShutdown(boolean resetDuringLookup) throws Exception {
+  @Test
+  void finalGroundReportCorrectsAnActiveFallingPlayer() throws Exception {
+    var reports = modules.captureReports();
+    var packet = fallingPlayerGroundClaim();
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, packet));
+    assertEquals(1, reports.size());
+    assertFalse(packet.onGround());
+  }
+
+  private MutablePlayerLookPacket fallingPlayerGroundClaim() throws Exception {
+    var dispatcher = new MovementDispatcher();
+    field(MovementDispatcher.class, "physicsCheck").set(dispatcher, check);
+    modules.linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
+      "receiveFinalMovement", User.class, MutablePlayerMovement.class, Cancellable.class));
+    var movement = user.meta().movement();
+    movement.setOnGround(false);
+    movement.artificialFallDistance = 4;
+    MutablePlayerLookPacket packet = WirePackets.createPlayPacket(PacketType.Client.LOOK, user.protocolVersion());
+    packet.setOnGround(true);
+    return packet;
+  }
+
+  @Test
+  void finalGroundReportStopsWhenChecksResetDuringPlayerLookup() throws Exception {
+    var reports = captureMovementReports(true);
+    var packet = fallingPlayerGroundClaim();
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, packet));
+      assertEquals(1, reports.size());
+      assertFalse(check.enabled());
+      assertTrue(packet.onGround());
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, packet));
+      assertEquals(1, reports.size());
+      assertTrue(packet.onGround());
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  private List<UUID> captureMovementReports(boolean resetDuringLookup) throws Exception {
     MinecraftVersion.setCurrent(new MinecraftVersion("1.8.8"));
     createUser(ProtocolVersions.VER_26_3);
     var plugin = IntavePlugin.singletonInstance();
@@ -328,6 +372,13 @@ final class MovementValidationTest {
         }
         return result;
       }));
+    return reports;
+  }
+
+  private void checkMovementDuringShutdown(boolean resetDuringLookup) throws Exception {
+    var reports = captureMovementReports(resetDuringLookup);
+    var service = IntavePlugin.singletonInstance().checks();
+    var cachedMovement = service.searchCheck(Movement.class);
     UserRepository.manuallyRegisterUser(user.player(), user);
     try {
       var movement = user.meta().movement();

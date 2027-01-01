@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -30,6 +30,8 @@ import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Material;
 import org.bukkit.inventory.PlayerInventory;
 
+import java.util.function.LongSupplier;
+
 import static de.jpx3.intave.packet.CancellationPolicy.RECEIVE_CANCELLED;
 import static de.jpx3.intave.share.WindowClickType.PICKUP;
 
@@ -47,9 +49,15 @@ public final class AutoTotem extends MetaCheckPart<Inventory, AutoTotem.AutoTote
 	private static final MinecraftKey TOTEM = MinecraftKey.withDefaultNamespace("totem_of_undying");
 	private static final MinecraftKey LEGACY_TOTEM = MinecraftKey.withDefaultNamespace("totem");
 	private static final int OFFHAND_SLOT = 45;
+	private final LongSupplier millis;
 
 	public AutoTotem(Inventory parentCheck) {
+		this(parentCheck, System::currentTimeMillis);
+	}
+
+	AutoTotem(Inventory parentCheck, LongSupplier millis) {
 		super(parentCheck, AutoTotemMeta.class);
+		this.millis = millis;
 	}
 
 	@OnReceive(cancellationPolicy = RECEIVE_CANCELLED)
@@ -64,7 +72,7 @@ public final class AutoTotem extends MetaCheckPart<Inventory, AutoTotem.AutoTote
 		}
 		ItemStack clicked = tracked.menuItem(0, slot);
 		AutoTotemMeta meta = metaOf(user);
-		long now = System.currentTimeMillis();
+		long now = millis.getAsLong();
 		long timeSincePickup = now - meta.pickupClick;
 		if (slot == OFFHAND_SLOT && meta.locked) {
 			if (timeSincePickup < 100) {
@@ -122,7 +130,7 @@ public final class AutoTotem extends MetaCheckPart<Inventory, AutoTotem.AutoTote
 		})) {
 			return;
 		}
-		meta.pickupClick = System.currentTimeMillis();
+		meta.pickupClick = millis.getAsLong();
 		meta.sus = false;
 		meta.locked = true;
 		user.refreshSprintState(ignored -> Synchronizer.synchronizeDelayed(user, () -> finishTotemMove(user, meta, slot, original), 8));
@@ -131,7 +139,7 @@ public final class AutoTotem extends MetaCheckPart<Inventory, AutoTotem.AutoTote
 	void finishTotemMove(User user, AutoTotemMeta meta, int slot, org.bukkit.inventory.ItemStack original) {
 		try {
 			if (meta.sus) {
-				meta.vl *= 2;
+				meta.vl = Math.min(meta.vl * 2, Violation.MAX_LEVEL);
 				return;
 			}
 			PlayerInventory current = user.player().getInventory();

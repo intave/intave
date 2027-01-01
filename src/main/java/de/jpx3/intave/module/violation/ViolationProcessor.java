@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -144,7 +144,7 @@ public final class ViolationProcessor extends Module {
     double violationLevelAdded = violation.addedViolationPoints();
     double violationLevelBeforeViolation = user.meta().violationLevel().violationLevel
       .computeIfAbsent(checkName, s -> new ConcurrentHashMap<>()).computeIfAbsent(thresholdsKey, s -> 0d);
-    double violationLevelAfterViolation = MathHelper.minmax(0, violationLevelBeforeViolation + violationLevelAdded, 1000);
+    double violationLevelAfterViolation = MathHelper.minmax(0, violationLevelBeforeViolation + violationLevelAdded, Violation.MAX_LEVEL);
     double preventionActivation = user.trustFactorSetting(checkName + ".prevention-activation");
     violationContext.setViolationLevelAfter(reducePrecision(violationLevelAfterViolation));
     violationContext.setViolationLevelBefore(reducePrecision(violationLevelBeforeViolation));

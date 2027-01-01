@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -348,8 +348,8 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
     Player player = (Player) entity;
     User user = userOf(player);
     boolean attack = type == CorrectionType.ATTACK_PREVENTION;
-    long threshold = attack ? trustFactorSetting("act", player) : DEFAULT_CANCEL_THRESHOLD;
-    long delay = attack ? trustFactorSetting("acl", player) : DEFAULT_CANCEL_MILLIS;
+    long threshold = attack ? trustFactorSetting("act", user) : DEFAULT_CANCEL_THRESHOLD;
+    long delay = attack ? trustFactorSetting("acl", user) : DEFAULT_CANCEL_MILLIS;
     long sinceFlag = System.currentTimeMillis() - metaOf(user).lastTimerFlag;
     boolean overflow = sinceFlag < delay && violationLevelOf(user) > threshold;
     if (!overflow && !(attack && sinceFlag < ATTACK_CANCEL_MILLIS)) {

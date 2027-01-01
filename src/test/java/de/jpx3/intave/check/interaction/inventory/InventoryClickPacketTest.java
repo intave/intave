@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -826,6 +826,45 @@ final class InventoryClickPacketTest {
     click(user, 0, 36, PICKUP, null);
     var meta = checkPart.metaOf(user);
     assertTrue(field(meta.getClass(), "pickupClick").getLong(meta) > 0);
+  }
+
+  @Test
+  void repeatedLockedTotemClicksKeepReportingAndACleanMoveResetsTheLevel() throws Exception {
+    try (var feedback = new NativeFeedbackTestSupport()) {
+      var reports = feedback.captureReports();
+      User user = user(777);
+      var clock = new AtomicLong(1000);
+      var part = new AutoTotem(check, clock::get);
+      linker.linkSubscriptionsIn(part);
+      var meta = part.metaOf(user);
+      var level = field(meta.getClass(), "vl");
+      user.meta().inventory().playerInventory().restoreContents(Collections.singletonMap(5, null));
+      var server = user.player().getInventory();
+      var totem = new org.bukkit.inventory.ItemStack(Material.TOTEM_OF_UNDYING);
+      for (int attempt = 0; attempt < 32; attempt++) {
+        server.setItem(5, null);
+        server.setItemInOffHand(totem);
+        part.moveTotem(user, meta);
+        clock.addAndGet(25);
+        assertTrue(click(user, 0, 45, PICKUP, null).isCancelled());
+        clock.addAndGet(400);
+        part.finishTotemMove(user, meta, 5, totem);
+        click(user, 0, 10, PICKUP, null);
+        clock.addAndGet(25);
+        click(user, 0, 45, PICKUP, null, true);
+        assertEquals(attempt + 1, reports.size());
+        if (attempt == 0) {
+          assertEquals(8, level.getInt(meta));
+        }
+      }
+      assertEquals(1000, level.getInt(meta));
+      server.setItem(5, null);
+      server.setItemInOffHand(totem);
+      part.moveTotem(user, meta);
+      part.finishTotemMove(user, meta, 5, totem);
+      assertEquals(4, level.getInt(meta));
+      assertSame(totem, server.getItemInOffHand());
+    }
   }
 
   @Test

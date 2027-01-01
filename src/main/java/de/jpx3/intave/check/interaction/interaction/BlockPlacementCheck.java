@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -173,7 +173,7 @@ public final class BlockPlacementCheck extends CheckPart<Interaction> {
       return null;
     }
     if (lookingAtTarget && !impossibleFacing) {
-      vl *= trustFactorSetting("k-multiplier", user.player()) / 100d;
+      vl *= trustFactorSetting("k-multiplier", user) / 100d;
     }
     if (vl < 0.1) return null;
     return Violation.builderFor(Interaction.class).forUser(user)

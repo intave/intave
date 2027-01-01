@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -111,7 +111,7 @@ class NativeTeleportFeedbackTest {
 
 			assertTrue(client.channel.writeOutbound(client.encode(Server.POSITION, packet)));
 			var teleport = client.pending();
-			assertEquals(protocol <= 404, teleport.relativeSet().contains(Relative.DELTA_X));
+			assertEquals(protocol < 768, teleport.relativeSet().contains(Relative.DELTA_X));
 			assertFalse(teleport.isAllowed());
 			if (protocol >= 762) client.read(Server.BUNDLE_DELIMITER);
 			var before = client.readFeedback(true);
@@ -137,6 +137,53 @@ class NativeTeleportFeedbackTest {
 			assertEquals(teleport.id(), retry.id());
 			assertEquals(teleport.uniqueId(), retry.uniqueId());
 			assertFalse(retry.isAllowed());
+		}
+	}
+
+	@Test
+	void splitTeleportReplyUsesPositionFlagsForMotionUntilSeparateDeltaFlagsExist() throws Exception {
+		for (int protocol : new int[]{404, 477, 498, 578, 754, 756, 758, 762, 763, 764, 765, 766, 767, 768, 774}) {
+			try (var feedback = new NativeFeedbackTestSupport(); var client = new Client(protocol)) {
+				MinecraftVersion.setCurrent(new MinecraftVersion("1.16.5"));
+				client.linkMovementForwarding(feedback);
+				var movement = client.user.meta().movement();
+				movement.setVerifiedLastPosition(new Position(3, 64, 7), "before relative teleport");
+				movement.setBaseMotion(0.125, -0.25, 0.5);
+				var flags = EnumSet.of(Relative.X, Relative.Y);
+				if (protocol >= 768) {
+					flags.add(Relative.DELTA_Z);
+				}
+				MutablePlayerTeleportPacket packet = WirePackets.createPlayPacket(Server.POSITION, protocol);
+				packet.setPosition(new Position(5, 2, 10));
+				packet.setFlags(flags);
+				packet.setTeleportId(42);
+				assertTrue(client.channel.writeOutbound(client.encode(Server.POSITION, packet)));
+				if (protocol >= 762) {
+					client.read(Server.BUNDLE_DELIMITER);
+				}
+				var before = client.readFeedback(true);
+				PlayerTeleportPacket sent = client.read(Server.POSITION);
+				assertEquals(flags, sent.flags());
+				var after = client.readFeedback(true);
+				if (protocol >= 762) {
+					client.read(Server.BUNDLE_DELIMITER);
+				}
+				client.ack(before);
+
+				MutableTeleportAcceptPacket accept = WirePackets.createPlayPacket(PacketType.Client.TELEPORT_ACCEPT, protocol);
+				accept.setTeleportId(42);
+				assertTrue(client.channel.writeInbound(client.encode(PacketType.Client.TELEPORT_ACCEPT, accept)));
+				client.readInbound(PacketType.Client.TELEPORT_ACCEPT);
+				MutablePlayerPositionLookPacket reply = WirePackets.createPlayPacket(PacketType.Client.POSITION_LOOK, protocol);
+				reply.setPosition(new Position(8, 66, 10));
+				assertTrue(client.channel.writeInbound(client.encode(PacketType.Client.POSITION_LOOK, reply)));
+				client.readInbound(PacketType.Client.POSITION_LOOK);
+				client.ack(after);
+
+				assertEquals(reply.position(), movement.verifiedLastPosition());
+				Motion expected = protocol < 768 ? new Motion(0.125, -0.25, 0) : new Motion(0, 0, 0.5);
+				assertEquals(expected, movement.mutableBaseMotionCopy(), "protocol " + protocol);
+			}
 		}
 	}
 
