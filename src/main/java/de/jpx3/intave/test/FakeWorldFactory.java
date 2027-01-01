@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.test;
 
-import de.jpx3.intave.IntavePlugin;
 import net.bytebuddy.ByteBuddy;
 import net.bytebuddy.description.ByteCodeElement;
 import net.bytebuddy.description.modifier.FieldManifestation;
@@ -26,6 +25,7 @@ import net.bytebuddy.matcher.ElementMatcher;
 import net.bytebuddy.matcher.ElementMatchers;
 import org.bukkit.World;
 
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.function.BiFunction;
@@ -76,7 +76,7 @@ public final class FakeWorldFactory {
 				.method(callbackFilter)
 				.intercept(implementation)
 				.make()
-				.load(IntavePlugin.class.getClassLoader(), ClassLoadingStrategy.Default.INJECTION)
+				.load(FakeWorldFactory.class.getClassLoader(), ClassLoadingStrategy.UsingLookup.withFallback(MethodHandles::lookup))
 				.getLoaded()
 				.getDeclaredConstructor(BiFunction.class);
 		} catch (NoSuchMethodException e) {

@@ -22,11 +22,9 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.LivingAttributes;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import org.bukkit.Material;
-import org.bukkit.World;
 
 import static de.jpx3.intave.block.collision.Collision.rasterizedLiquidPresentSearch;
 import static de.jpx3.intave.share.ClientMath.clamp_float;
-import static de.jpx3.intave.share.ClientMath.floor;
 
 public final class MovementCharacteristics {
   public static double jumpMotionFor(LivingAttributes body, float jumpUpwardsMotion) {
@@ -49,7 +47,6 @@ public final class MovementCharacteristics {
   ) {
     float blockFriction = currentBlockFriction(
       user, environment,
-      user.player().getWorld(),
       positionX,
       positionY - environment.frictionPosSubtraction(),
       positionZ
@@ -69,7 +66,6 @@ public final class MovementCharacteristics {
   public static float currentBlockFriction(
     User user,
     SimulationEnvironment environment,
-    World world,
     double blockPositionX,
     double blockPositionY,
     double blockPositionZ
@@ -80,7 +76,7 @@ public final class MovementCharacteristics {
     if (improvedSlipperiness) {
       type = environment.frictionMaterial();
     } else {
-      type = VolatileBlockAccess.typeAccess(user, world, blockPositionX, blockPositionY, blockPositionZ);
+      type = VolatileBlockAccess.typeAccess(user, blockPositionX, blockPositionY, blockPositionZ);
     }
 
     return BlockProperties.of(type).slipperiness();
@@ -101,12 +97,7 @@ public final class MovementCharacteristics {
 
   public static boolean onClimbable(User user, double positionX, double positionY, double positionZ) {
     ProtocolMetadata protocol = user.meta().protocol();
-    Material type = VolatileBlockAccess.typeAccess(
-      user,
-      floor(positionX),
-      floor(positionY),
-      floor(positionZ)
-    );
+    Material type = VolatileBlockAccess.typeAccess(user, positionX, positionY, positionZ);
     if (protocol.combatUpdate() && ItemProperties.isTrapdoor(type) && canGoThroughTrapDoorOnLadder(user, positionX, positionY, positionZ)) {
       return true;
     }
@@ -114,14 +105,14 @@ public final class MovementCharacteristics {
   }
 
   private static boolean canGoThroughTrapDoorOnLadder(User user, double positionX, double positionY, double positionZ) {
-    BlockVariant variant = VolatileBlockAccess.variantAccess(user, user.player().getWorld(), positionX, positionY, positionZ);
+    BlockVariant variant = VolatileBlockAccess.variantAccess(user, positionX, positionY, positionZ);
     boolean isOpen = variant.propertyOf("open");
     if (isOpen) {
       Direction direction = variant.enumProperty(Direction.class, "facing");
-      if (VolatileBlockAccess.typeAccess(user, user.player().getWorld(), positionX, positionY - 1, positionZ) != Material.LADDER) {
+      if (VolatileBlockAccess.typeAccess(user, positionX, positionY - 1, positionZ) != Material.LADDER) {
         return false;
       }
-      BlockVariant variantBelow = VolatileBlockAccess.variantAccess(user, user.player().getWorld(), positionX, positionY - 1, positionZ);
+      BlockVariant variantBelow = VolatileBlockAccess.variantAccess(user, positionX, positionY - 1, positionZ);
       Direction directionBelow = variantBelow.enumProperty(Direction.class, "facing");
       return direction != null && direction == directionBelow;
     }

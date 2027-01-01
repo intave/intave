@@ -233,6 +233,10 @@ public final class VolatileBlockAccess {
     return variantAccess(user, user.player().getWorld(), position.getBlockX(), position.getBlockY(), position.getBlockZ());
   }
 
+  public static BlockVariant variantAccess(User user, double x, double y, double z) {
+    return variantAccess(user, user.player().getWorld(), x, y, z);
+  }
+
   public static BlockVariant variantAccess(User user, World blockAccess, double x, double y, double z) {
     return variantAccess(user, blockAccess, floor(x), floor(y), floor(z));
   }

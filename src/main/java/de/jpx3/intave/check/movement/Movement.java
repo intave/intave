@@ -103,6 +103,9 @@ public final class Movement extends Check {
 
   @DispatchTarget
   public void receiveMovement(User user, boolean withMovement, boolean withRotation) {
+    if (!enabled()) {
+      return;
+    }
     try {
       simulateMovement(user, withMovement, withRotation);
     } catch (Exception failure) {
@@ -164,6 +167,9 @@ public final class Movement extends Check {
 
   @DispatchTarget
   public void advanceSilentMotionReset(User user) {
+    if (!enabled()) {
+      return;
+    }
     try {
       simulateSilentMotionReset(user);
     } catch (Exception failure) {
@@ -230,6 +236,9 @@ public final class Movement extends Check {
 
   @DispatchTarget
   public void endMovement(User user, boolean hasMovement, boolean hasRotation) {
+    if (!enabled()) {
+      return;
+    }
     try {
       simulateAfterMovement(user, hasMovement);
     } catch (Exception failure) {
@@ -461,15 +470,5 @@ public final class Movement extends Check {
 
   public boolean refreshNearbyBlocksOnDetection() {
     return settings.refreshNearbyBlocks();
-  }
-
-  @Override
-  public boolean enabled() {
-    return true;
-  }
-
-  @Override
-  public boolean performLinkage() {
-    return true;
   }
 }

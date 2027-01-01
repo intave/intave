@@ -97,6 +97,10 @@ public final class CheckService {
    * Remove packet- and bukkit-subscriptions, reset quick access, remove checks
    */
   public void reset() {
+    // A dispatcher can still hold a check from an earlier packet subscription snapshot.
+    for (Check check : checks) {
+      check.setEnabled(false);
+    }
     checkLinker.removeBukkitEventSubscriptions(checks);
     checkLinker.removePacketEventSubscriptions(checks);
     checkLinker.removeNayoroEventSubscriptions(checks);
@@ -213,7 +217,7 @@ public final class CheckService {
     if (!checks.contains(check)) {
       throw new IllegalArgumentException("Check is not managed by this service");
     }
-    if ((!enabled && (check instanceof Movement || check instanceof Timer)) || check.enabled() == enabled) {
+    if (check.required() || check.enabled() == enabled) {
       return false;
     }
     check.setEnabled(enabled);

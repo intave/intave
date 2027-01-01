@@ -24,6 +24,7 @@ import java.util.*;
  */
 public final class Violation {
   private final Class<? extends Check> checkClass;
+  private final Check source;
   private final UUID id;
   private final String baseMessage;
   private final String messageKey;
@@ -37,6 +38,7 @@ public final class Violation {
 
   private Violation(Builder builder) {
     this.checkClass = builder.checkClass;
+    this.source = builder.source;
     this.id = builder.playerid;
     this.baseMessage = builder.baseMessage;
     this.messageKey = builder.messageKey;
@@ -50,6 +52,9 @@ public final class Violation {
   }
 
   public Check check() {
+    if (source != null) {
+      return source;
+    }
     return IntavePlugin.singletonInstance().checks().searchCheck(checkClass);
   }
 
@@ -117,8 +122,13 @@ public final class Violation {
     return new Builder(checkClass);
   }
 
+  public static Builder builderFor(Check source) {
+    return new Builder(source.getClass(), source);
+  }
+
   public static class Builder {
     private final Class<? extends Check> checkClass;
+    private final Check source;
     private UUID playerid;
     private String baseMessage;
     private String messageKey;
@@ -133,7 +143,12 @@ public final class Violation {
     private boolean constructed;
 
     public Builder(Class<? extends Check> checkClass) {
+      this(checkClass, null);
+    }
+
+    private Builder(Class<? extends Check> checkClass, Check source) {
       this.checkClass = checkClass;
+      this.source = source;
     }
 
     public Builder forUser(User user) {

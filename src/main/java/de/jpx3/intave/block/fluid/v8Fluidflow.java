@@ -18,7 +18,6 @@ import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.User;
 import org.bukkit.Material;
 import org.bukkit.World;
-import org.bukkit.entity.Player;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.WATERFLOW_PUSH;
 
@@ -37,9 +36,8 @@ final class v8Fluidflow implements FluidFlow {
     Motion baseMotion, BoundingBox boundingBox,
     boolean applyFlow
   ) {
-    Player player = user.player();
-    World world = player.getWorld();
-	  int minX = ClientMath.floor(boundingBox.minX);
+    World world = user.player().getWorld();
+    int minX = ClientMath.floor(boundingBox.minX);
     int minY = ClientMath.floor(boundingBox.minY);
     int minZ = ClientMath.floor(boundingBox.minZ);
     int maxX = ClientMath.floor(boundingBox.maxX + 1.0D);
@@ -51,9 +49,7 @@ final class v8Fluidflow implements FluidFlow {
     for (int x = minX; x < maxX; ++x) {
       for (int y = minY; y < maxY; ++y) {
         for (int z = minZ; z < maxZ; ++z) {
-          Material type = VolatileBlockAccess.typeAccess(user, world, x, y, z);
-          int variantIndex = VolatileBlockAccess.variantIndexAccess(user, world, x, y, z);
-          Fluid fluid = Fluids.fluidStateOf(type, variantIndex);
+          Fluid fluid = VolatileBlockAccess.fluidAccess(user, world, x, y, z);
           if (fluid.isOfWater()) {
             double d0 = (float) (y + 1) - resolveLiquidHeightPercentage(fluid.level());
             if ((double) maxY >= d0) {
@@ -143,15 +139,12 @@ final class v8Fluidflow implements FluidFlow {
   }
 
   private static int resolveLevel(User user, BlockPosition pos) {
-    World world = user.player().getWorld();
-    Material clientSideBlock = VolatileBlockAccess.typeAccess(user, world, pos.x(), pos.y(), pos.z());
-    int variantIndex = VolatileBlockAccess.variantIndexAccess(user, world, pos.x(), pos.y(), pos.z());
-    Fluid fluid = Fluids.fluidStateOf(clientSideBlock, variantIndex);
+    Fluid fluid = VolatileBlockAccess.fluidAccess(user, pos);
     return fluid.isOfWater() ? fluid.level() : -1;
   }
 
   private static boolean blocksMovement(User user, BlockPosition position) {
-    Material type = VolatileBlockAccess.typeAccess(user, user.player().getWorld(), position.x(), position.y(), position.z());
+    Material type = VolatileBlockAccess.typeAccess(user, position);
     return MaterialMagic.blocksMovement(type);
   }
 

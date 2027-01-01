@@ -104,7 +104,7 @@ public final class MoveTickLimit extends PlayerCheckPart<Protocol> {
     int packetCount = ++movementPacketsSinceTickEnd;
     if (packetCount == 1) return false;
     Violation violation = Violation.builderFor(Protocol.class)
-      .forPlayer(user.player())
+      .forUser(user)
       .withTranslatedMessage("violation.movementPackets")
       .withDetails(packetCount + " packets without client tick end")
       .withVL(violationLevel)

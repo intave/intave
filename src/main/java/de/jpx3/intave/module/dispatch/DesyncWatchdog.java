@@ -90,7 +90,7 @@ public final class DesyncWatchdog extends Module {
       }
       if (currentVL > 3) {
         Violation violation = Violation.builderFor(Movement.class)
-          .forPlayer(user.player())
+          .forUser(user)
           .withTranslatedMessage("violation.desync")
           .withDetails(
             "intave/verified: " + positionBundle.intaveAcceptedPosition() +

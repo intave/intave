@@ -46,10 +46,15 @@ public final class AccuracyHitboxCornerHeuristic extends ClassicHeuristic<Accura
 
   @OnReceive(stage = BEFORE)
   public void evaluateFightAccuracy(User user, EntityInteraction packet) {
-    if (packet.action() != ATTACK) return;
+    if (packet.action() != ATTACK) {
+      return;
+    }
     Entity target = user.isDead() ? null : user.meta().connection().clientEntityById(packet.entityId());
     PerfectAttackMeta meta = metaOf(user);
-    if (target != null) {
+    if (target != null && user.meta().protocol().sendsClientTickEnd()) {
+      // Minecraft picks and attacks before LocalPlayer moves and sends the tick's look.
+      MovementMetadata movement = user.meta().movement();
+      meta.targetYawAtAttack = AttackMetadata.resolveYawRotation(target.position, movement.positionX, movement.positionZ);
       meta.attackedThisTick = true;
     }
     if (canSample(user, user.meta().attack(), target)) {
@@ -126,14 +131,18 @@ public final class AccuracyHitboxCornerHeuristic extends ClassicHeuristic<Accura
     float yaw = rotation.yaw();
     float yawSpeed = MathHelper.distanceInDegrees(yaw, movementData.lastRotationYaw);
     // The client attacks before sending its rotation. The next tick can arrive within 60 ms.
-    boolean attackRotation = user.meta().protocol().sendsClientTickEnd()
-      ? heuristicMeta.attackedThisTick : attackData.recentlyAttacked(60);
+    boolean tickEnd = user.meta().protocol().sendsClientTickEnd();
+    boolean attackRotation = tickEnd ? heuristicMeta.attackedThisTick : attackData.recentlyAttacked(60);
     if (yawSpeed > 5 && attackRotation) {
-      Position position = packet.position();
-      double x = position == null ? movementData.positionX : position.getX();
-      double z = position == null ? movementData.positionZ : position.getZ();
+      float targetYaw = heuristicMeta.targetYawAtAttack;
+      if (!tickEnd) {
+        Position position = packet.position();
+        double x = position == null ? movementData.positionX : position.getX();
+        double z = position == null ? movementData.positionZ : position.getZ();
+        targetYaw = attackData.perfectYawFrom(x, z);
+      }
       float pitchSpeed = MathHelper.distanceInDegrees(rotation.pitch(), movementData.lastRotationPitch);
-      heuristicMeta.distanceToPerfectYawList.add(MathHelper.distanceInDegrees(attackData.perfectYawFrom(x, z), yaw));
+      heuristicMeta.distanceToPerfectYawList.add(MathHelper.distanceInDegrees(targetYaw, yaw));
       heuristicMeta.yawSpeedList.add(yawSpeed + pitchSpeed);
     }
   }
@@ -155,6 +164,7 @@ public final class AccuracyHitboxCornerHeuristic extends ClassicHeuristic<Accura
     public double swings;
     private boolean countedLegacySwing;
     private boolean attackedThisTick;
+    private float targetYawAtAttack;
     public final List<Float> distanceToPerfectYawList = Lists.newArrayList();
     public final List<Float> yawSpeedList = Lists.newArrayList();
   }

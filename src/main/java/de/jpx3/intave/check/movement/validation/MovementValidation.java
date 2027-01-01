@@ -540,8 +540,11 @@ public final class MovementValidation {
       if (!IntaveControl.IGNORE_CACHE_REFRESH_ON_SIMULATION_FAULT) {
         blockStateAccess.invalidateAll();
       }
-      if (violation != null) {
+      if (violation != null && check.enabled()) {
         Modules.violationProcessor().processViolation(violation);
+      }
+      if (!check.enabled()) {
+        return;
       }
       CorrectionContext context = requestSetback("block_intersection");
       if (!context.isCancelled()) {
@@ -569,7 +572,7 @@ public final class MovementValidation {
         return null;
       }
 
-      Violation.Builder collision = Violation.builderFor(Movement.class).forPlayer(player);
+      Violation.Builder collision = Violation.builderFor(check).forPlayer(player);
       if (!insideBorder) {
         collision.withTranslatedMessage("violation.border");
       } else {
@@ -654,8 +657,11 @@ public final class MovementValidation {
 
     private boolean handleViolation(TickSearch tickSearch, BoundingBox currentBoundingBox) {
       Violation violation = createViolation(tickSearch, currentBoundingBox);
+      if (!check.enabled()) {
+        return false;
+      }
       ViolationContext violationContext = Modules.violationProcessor().processViolation(violation);
-      if (!shouldSetback(violationContext, currentBoundingBox)) {
+      if (!check.enabled() || !shouldSetback(violationContext, currentBoundingBox)) {
         return false;
       }
 
@@ -719,7 +725,7 @@ public final class MovementValidation {
       granularDebugs.put("h/tags", MovementDebug.formatTags(horizontalTags));
 
       double vl = violationLevelIncrease / (violationLevelData.physicsVL >= 100 && !check.highToleranceMode() ? 20 : 50);
-      return Violation.builderFor(Movement.class)
+      return Violation.builderFor(check)
         .forPlayer(player)
         .withTranslatedMessage("violation.movement")
         .withDetails(details)

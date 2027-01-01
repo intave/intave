@@ -127,7 +127,7 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
             granular.put("tolerance", String.valueOf(limit));
             granular.put("chi2", String.valueOf(table.chi2()));
             Violation violation = Violation.builderFor(Timer.class)
-              .forPlayer(user.player())
+              .forUser(user)
               .withCustomThreshold("microblink")
               .withGranulars(granular)
               .withTranslatedMessage("violation.entityLag")
@@ -175,7 +175,7 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
               granular.put("distance_to_" + s, String.valueOf(aDouble));
             });
             Violation violation = Violation.builderFor(Timer.class)
-              .forPlayer(user.player())
+              .forUser(user)
               .withCustomThreshold("microblink")
               .withGranulars(granular)
               .withTranslatedMessage("violation.entityLag")
@@ -209,7 +209,7 @@ public class MicroBlink extends MetaCheckPart<Timer, MicroBlink.MicroBlinkMeta> 
           granular.put("pastattack", String.valueOf(pastAttack));
           granular.put("internalvl", formatDouble(meta.violationLevel,2) + "/" + formatDouble(meta.mitigationLevel,2));
           Violation violation = Violation.builderFor(Timer.class)
-            .forPlayer(user.player())
+            .forUser(user)
             .withCustomThreshold("microblink")
             .withGranulars(granular)
             .withTranslatedMessage("violation.combatLag")

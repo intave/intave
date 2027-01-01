@@ -258,7 +258,7 @@ final class v13Fluidflow implements FluidFlow {
     Fluid fluid = VolatileBlockAccess.fluidAccess(user, blockX, blockY, blockZ);
     for (Direction direction : Direction.Plane.HORIZONTAL) {
       BlockPosition position = new BlockPosition(blockX, blockY, blockZ).offset(direction);
-      Fluid adjacentFluid = VolatileBlockAccess.fluidAccess(user, position.x(), position.y(), position.z());
+      Fluid adjacentFluid = VolatileBlockAccess.fluidAccess(user, position);
 
       if (fluid.affectsFlow(adjacentFluid)) {
         float adjacentHeight = adjacentFluid.height();
@@ -267,7 +267,7 @@ final class v13Fluidflow implements FluidFlow {
         if (adjacentHeight == 0) {
           if (!blocksMovement(user, position)) {
             BlockPosition below = position.down();
-            Fluid belowFluid = VolatileBlockAccess.fluidAccess(user, below.x(), below.y(), below.z());
+            Fluid belowFluid = VolatileBlockAccess.fluidAccess(user, below);
             if (fluid.affectsFlow(belowFluid)) {
               adjacentHeight = belowFluid.height();
               if (adjacentHeight > 0) {
@@ -301,7 +301,7 @@ final class v13Fluidflow implements FluidFlow {
   }
 
   private static boolean blocksMovement(User user, BlockPosition position) {
-    Material type = VolatileBlockAccess.typeAccess(user, user.player().getWorld(), position.x(), position.y(), position.z());
+    Material type = VolatileBlockAccess.typeAccess(user, position);
     if (user.meta().protocol().fluidFlowBlockingTag()) {
       return FluidFlowBlocking.contains(type, user.protocolVersion());
     }

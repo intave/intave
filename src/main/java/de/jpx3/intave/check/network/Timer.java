@@ -70,16 +70,6 @@ public final class Timer extends Check {
     }
   }
 
-  @Override
-  public boolean enabled() {
-    return true;
-  }
-
-  @Override
-  public boolean performLinkage() {
-    return true;
-  }
-
   public boolean highToleranceMode() {
     return highToleranceMode;
   }

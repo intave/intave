@@ -25,6 +25,7 @@ import de.jpx3.intave.IntavePlugin;
 import ac.intave.access.player.trust.TrustFactor;
 import de.jpx3.intave.block.access.VolatileBlockAccess;
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
+import de.jpx3.intave.check.CheckService;
 import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.check.movement.branch.MovementSearchBranch;
 import de.jpx3.intave.check.movement.branch.MovementSearchBranchers;
@@ -44,6 +45,8 @@ import de.jpx3.intave.module.dispatch.AttackDispatcher;
 import de.jpx3.intave.module.correction.CorrectionListener;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
+import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscriptionLinker;
+import de.jpx3.intave.module.linker.nayoro.NayoroEventSubscriptionLinker;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
@@ -84,8 +87,10 @@ import de.jpx3.intave.user.meta.ConnectionMetadata.ClientChunkState;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import de.jpx3.intave.version.ProtocolVersions;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Server;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.RepeatedTest;
@@ -145,6 +150,7 @@ final class MovementValidationTest {
     });
     var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
       case "getWorld" -> world;
+      case "isOnline" -> true;
       case "getFoodLevel" -> serverFoodLevel;
       case "getLocation" -> new Location(world, 4, 64, 4);
       default -> null;
@@ -278,6 +284,68 @@ final class MovementValidationTest {
       assertEquals(destination, corrections.getFirst().change().position());
       assertTrue(reports.isEmpty());
       assertEquals(0, user.meta().violationLevel().physicsOffset);
+    } finally {
+      UserRepository.unregisterUser(user.player());
+    }
+  }
+
+  @Test
+  void lateMovementAfterCheckResetDoesNotReportOrCorrect() throws Exception {
+    checkMovementDuringShutdown(false);
+  }
+
+  @Test
+  void checkResetDuringPlayerLookupDoesNotFailOrCorrectTheMove() throws Exception {
+    checkMovementDuringShutdown(true);
+  }
+
+  private void checkMovementDuringShutdown(boolean resetDuringLookup) throws Exception {
+    MinecraftVersion.setCurrent(new MinecraftVersion("1.8.8"));
+    createUser(ProtocolVersions.VER_26_3);
+    var plugin = IntavePlugin.singletonInstance();
+    plugin.settings().set("check.movement.enabled", false);
+    enableMovementReports("AGGRESSIVE");
+    var service = new CheckService(plugin);
+    field(IntavePlugin.class, "checkService").set(plugin, service);
+    service.checks().add(check);
+    var cachedMovement = service.searchCheck(Movement.class);
+    assertFalse(service.setEnabled(cachedMovement, false));
+    assertTrue(cachedMovement.enabled());
+    assertTrue(cachedMovement.shouldProcessEvents());
+    modules.register(new BukkitEventSubscriptionLinker(plugin));
+    modules.register(modules.linker);
+    modules.register(new NayoroEventSubscriptionLinker(plugin));
+    var reports = modules.captureReports();
+    var server = Bukkit.getServer();
+    field(Bukkit.class, "server").set(null, Proxy.newProxyInstance(Server.class.getClassLoader(),
+      new Class<?>[]{Server.class}, (proxy, method, args) -> {
+        Object result = method.invoke(server, args);
+        if (method.getName().equals("getPlayer")) {
+          if (resetDuringLookup) {
+            service.reset();
+          }
+          return user.player();
+        }
+        return result;
+      }));
+    UserRepository.manuallyRegisterUser(user.player(), user);
+    try {
+      var movement = user.meta().movement();
+      Position destination = new Position(4.5, 64, 4.5);
+      movement.setVerifiedLastPosition(new Position(68.5, 64, 4.5), "before teleport");
+      movement.applyTeleportMovement(PositionMoveRotation.withoutMotion(destination, Rotation.zero()), false);
+      moveAtSpawn(destination);
+      if (!resetDuringLookup) {
+        service.reset();
+      }
+      movement.updateMovement(destination.add(new Motion(0, FIRST_FALL_Y, 0)), null);
+      cachedMovement.receiveMovement(user, true, false);
+      assertFalse(cachedMovement.enabled());
+      assertFalse(cachedMovement.shouldProcessEvents());
+      assertEquals(resetDuringLookup ? 1 : 0, reports.size());
+      assertFalse(movement.movementCheckFailed);
+      assertTrue(corrections.isEmpty());
+      assertThrows(IllegalStateException.class, () -> service.searchCheck(Movement.class));
     } finally {
       UserRepository.unregisterUser(user.player());
     }

@@ -111,6 +111,17 @@ final class BaseSimulator262MovementAttributesTest {
   }
 
   @Test
+  void legacyFrictionFloorsNegativeCoordinatesBeforeLookingUpTheBlock() {
+    TestContext context = context(VER_1_8, materialPlane(Material.ICE, -1));
+    try {
+      assertEquals(0.98F, MovementCharacteristics.currentBlockFriction(context.user, context.environment, 0.5, -0.25, 0.5));
+      assertEquals(0.6F, MovementCharacteristics.currentBlockFriction(context.user, context.environment, 0.5, 0.0, 0.5));
+    } finally {
+      UserRepository.unregisterUser(context.user.player());
+    }
+  }
+
+  @Test
   void frictionModifierChanges262GroundAcceleration() {
     TestContext context = context(
       VER_26_2,
@@ -339,7 +350,11 @@ final class BaseSimulator262MovementAttributesTest {
   }
 
   private static BlockCache materialPlane(Material material) {
-    BlockCache plane = MockFullBlockStaticPlane.createWithHorizontalPlaneAt(49);
+    return materialPlane(material, 49);
+  }
+
+  private static BlockCache materialPlane(Material material, int blockY) {
+    BlockCache plane = MockFullBlockStaticPlane.createWithHorizontalPlaneAt(blockY);
     return (BlockCache) Proxy.newProxyInstance(BlockCache.class.getClassLoader(), new Class<?>[]{BlockCache.class}, (proxy, method, args) -> {
       Object value = method.invoke(plane, args);
       if (value == Material.STONE) return material;

@@ -677,7 +677,46 @@ final class HeuristicsPacketTest {
   }
 
   @Test
-  void hitboxCornerSamplesTheIncomingLookAndPositionOnce() throws Exception {
+  void sidesteppingAfterAnAttackDoesNotMoveTheAimOrigin() throws Exception {
+    MinecraftVersion.setCurrent(MinecraftVersions.VER26_2);
+    var corner = new AccuracyHitboxCornerHeuristic(check);
+    linker.linkSubscriptionsIn(corner);
+    User user = user(774);
+    var target = trackTarget(user, 3);
+    target.position.posZ = 2;
+    var attack = user.meta().attack();
+    field(attack.getClass(), "lastAttackedEntity").set(attack, target);
+    attack.setLastReach(2);
+    var lastAttack = field(attack.getClass(), "lastAttack");
+    MutableEntityUsePacket hit = WirePackets.createPlayPacket(USE_ENTITY, 774);
+    hit.setAction(EntityUseAction.ATTACK);
+    hit.setEntityId(target.entityId());
+    MutablePlayerPositionLookPacket step = WirePackets.createPlayPacket(POSITION_LOOK, 774);
+    var movement = user.meta().movement();
+    withReportCounter(reports -> {
+      for (float yaw : new float[]{8.7f, 12.0f}) {
+        for (int i = 0; i < 21; i++) {
+          movement.positionX = movement.positionZ = 0;
+          movement.setLastRotation(new Rotation(yaw - 8.7f, 0));
+          receive(user, USE_ENTITY, hit, false);
+          assertDoesNotThrow(() -> lastAttack.setLong(attack, System.currentTimeMillis()));
+          receive(user, ARM_ANIMATION);
+          step.setPosition(new Position(-0.097, 0, 0));
+          step.setRotation(new Rotation(yaw, 0));
+          receive(user, POSITION_LOOK, step, false);
+          receive(user, CLIENT_TICK_END);
+        }
+        assertEquals(21, corner.metaOf(user).attacks);
+        assertEquals(21, corner.metaOf(user).yawSpeedList.size());
+        receive(user, LOOK);
+        receive(user, CLIENT_TICK_END);
+        assertEquals(yaw == 8.7f ? 0 : 1, reports.get());
+      }
+    });
+  }
+
+  @Test
+  void hitboxCornerSamplesTheIncomingLookFromTheAttackPositionOnce() throws Exception {
     MinecraftVersion.setCurrent(MinecraftVersions.VER1_21_2);
     var corner = new AccuracyHitboxCornerHeuristic(check);
     linker.linkSubscriptionsIn(corner);
@@ -720,7 +759,7 @@ final class HeuristicsPacketTest {
     PacketEventBus.dispatch(moveLookEvent);
     assertFalse(moveLookEvent.dirty());
     assertEquals(List.of(40f, 25f), meta.yawSpeedList);
-    assertEquals(List.of(40f, 25f), meta.distanceToPerfectYawList);
+    assertEquals(List.of(40f, 65f), meta.distanceToPerfectYawList);
 
     receive(user, VEHICLE_MOVE);
     receive(user, FLYING);

@@ -39,7 +39,6 @@ import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.ProtocolMetadata;
 import de.jpx3.intave.version.ProtocolVersions;
 import org.bukkit.Material;
-import org.bukkit.entity.Player;
 
 import java.util.Arrays;
 import java.util.Collection;
@@ -47,7 +46,6 @@ import java.util.Collections;
 import java.util.List;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.IN_LAVA;
-import static de.jpx3.intave.share.ClientMath.floor;
 
 class BaseSimulator extends Simulator {
   @Override
@@ -560,10 +558,7 @@ class BaseSimulator extends Simulator {
       }
 
       Material type = VolatileBlockAccess.typeAccess(
-        user, user.player().getWorld(),
-        floor(environment.verifiedLastPositionX()),
-        floor(environment.travelStartY()),
-        floor(environment.verifiedLastPositionZ())
+        user, environment.verifiedLastPositionX(), environment.travelStartY(), environment.verifiedLastPositionZ()
       );
       if (environment.isSneaking() && context.motionY < 0.0D && BlockProperties.of(type).climbableSneakLimit()) {
         context.motionY = 0.0D;
@@ -615,7 +610,6 @@ class BaseSimulator extends Simulator {
 //      motion.motionX = actualMotion.motionX();
 //      motion.motionZ = actualMotion.motionZ();
 //    }
-    Player player = user.player();
     MetadataBundle meta = user.meta();
     ProtocolMetadata protocol = meta.protocol();
 
@@ -636,11 +630,11 @@ class BaseSimulator extends Simulator {
     float airDrag = movementAttributes ? MovementCharacteristics.computeModifiedFriction(0.91F, airDragModifier) : 0.91F;
 
     if (environment.lastOnGround()) {
-      double blockPositionX = floor(environment.verifiedLastPositionX());
-      double blockPositionY = floor(environment.verifiedLastPositionY() - environment.frictionPosSubtraction());
-      double blockPositionZ = floor(environment.verifiedLastPositionZ());
       float blockFriction = MovementCharacteristics.currentBlockFriction(
-        user, environment, player.getWorld(), blockPositionX, blockPositionY, blockPositionZ
+        user, environment,
+        environment.verifiedLastPositionX(),
+        environment.verifiedLastPositionY() - environment.frictionPosSubtraction(),
+        environment.verifiedLastPositionZ()
       );
       if (movementAttributes) {
         blockFriction = MovementCharacteristics.computeModifiedFriction(

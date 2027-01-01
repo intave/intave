@@ -1650,7 +1650,7 @@ final class MovementRecordingPhysicsTests {
 		}
 		User user = movement.user();
 		float drag = MovementCharacteristics.currentBlockFriction(
-			user, movement, user.player().getWorld(), from.getX(), from.getY() - movement.frictionPosSubtraction(), from.getZ()
+			user, movement, from.getX(), from.getY() - movement.frictionPosSubtraction(), from.getZ()
 		) * 0.91F;
 		double limit = user.meta().protocol().flyingPacketUncertaintyRadius();
 		Motion displacement = from.motionTo(to);

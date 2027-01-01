@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.test;
 
-import de.jpx3.intave.IntavePlugin;
 import net.bytebuddy.ByteBuddy;
 import net.bytebuddy.description.ByteCodeElement;
 import net.bytebuddy.description.modifier.FieldManifestation;
@@ -30,6 +29,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.metadata.MetadataValue;
 
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.*;
@@ -152,7 +152,7 @@ public final class FakePlayerFactory {
         .method(callbackFilter)
         .intercept(implementation)
         .make()
-        .load(IntavePlugin.class.getClassLoader(), ClassLoadingStrategy.Default.INJECTION)
+        .load(FakePlayerFactory.class.getClassLoader(), ClassLoadingStrategy.UsingLookup.withFallback(MethodHandles::lookup))
         .getLoaded()
         .getDeclaredConstructor(List.class);
     } catch (NoSuchMethodException e) {

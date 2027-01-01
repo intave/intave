@@ -17,6 +17,7 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.immutable.HeldItemSlotInPacket;
+import de.jpx3.intave.packet.contract.immutable.ItemUseRequest;
 import de.jpx3.intave.share.BlockCacheEntry;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.MinecraftKey;
@@ -34,6 +35,7 @@ import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.share.PlayerDigAction.ABORT_DESTROY_BLOCK;
 import static de.jpx3.intave.share.PlayerDigAction.CHANGE_DESTROY_DIRECTION;
 import static de.jpx3.intave.share.PlayerDigAction.START_DESTROY_BLOCK;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
 import static de.jpx3.intave.version.ProtocolVersions.VER_26_3;
 
 public final class Bursts extends TickAlignedHistoryBlueprint<Bursts.BurstMeta> {
@@ -43,8 +45,10 @@ public final class Bursts extends TickAlignedHistoryBlueprint<Bursts.BurstMeta> 
 
   @OnReceive(stage = BEFORE)
   public void receiveDig(User user, BlockDigPacket packet) {
-    // From 26.3 the only ArmSwing is PUNCH. Older swings also represent item use.
-    if (user.protocolVersion() < VER_26_3) return;
+    // 1.8 keeps the last block and tool after ABORT and can resume without sending START.
+    if (user.protocolVersion() != VER_1_8 && user.protocolVersion() < VER_26_3) {
+      return;
+    }
     BurstMeta meta = metaOf(user);
     // continueDestroyBlock can change the face of a resumed dig without another START.
     meta.changedFace = packet.action() == CHANGE_DESTROY_DIRECTION && meta.abortedType != null
@@ -69,6 +73,14 @@ public final class Bursts extends TickAlignedHistoryBlueprint<Bursts.BurstMeta> 
       }
     }
     meta.target = null;
+  }
+
+  @OnReceive(stage = BEFORE)
+  public void receiveItemUse(User user, ItemUseRequest packet) {
+    // A legacy placement can produce the same animation as mining.
+    if (user.protocolVersion() == VER_1_8) {
+      metaOf(user).target = null;
+    }
   }
 
   @OnReceive(stage = BEFORE)

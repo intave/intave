@@ -75,7 +75,7 @@ public abstract class Check implements EventProcessor {
     this.checkName = checkName;
     this.configurationKey = configurationKey;
     this.enterConfiguration();
-    this.enabled = checkConfiguration.settings().checkEnabled();
+    this.enabled = required() || checkConfiguration.settings().checkEnabled();
     this.mitigationStrategy = checkConfiguration.settings().mitigationStrategy();
   }
 
@@ -248,13 +248,10 @@ public abstract class Check implements EventProcessor {
     this.defaultMitigationStrategy = defaultMitigationStrategy;
   }
 
-  /**
-   * Retrieve whether the check is enabled.
-   * The {@link Movement} and {@link Timer} checks override this method to always return {@code true},
-   * as they must be enabled and therefore can't be disabled.
-   *
-   * @return whether the check is enabled
-   */
+  public final boolean required() {
+    return this instanceof Movement || this instanceof Timer;
+  }
+
   public boolean enabled() {
     return enabled;
   }
@@ -272,8 +269,7 @@ public abstract class Check implements EventProcessor {
    * Returns whether the {@link CheckLinker} in the {@link CheckService}
    * should link the underlying {@link EventProcessor} and therefore whether all methods annotated with
    * {@link OnReceive}, {@link OnSend}, and {@link BukkitEventSubscription} should subscribe their corresponding frameworks.
-   * The {@link Interaction}, {@link Timer} and {@link Movement} check override this method to always return
-   * {@code true}, as they are intrinsically required to be linked.
+   * {@link Interaction} also needs subscriptions when its detections are disabled.
    *
    * @return whether internal subscriptions should be linked
    */

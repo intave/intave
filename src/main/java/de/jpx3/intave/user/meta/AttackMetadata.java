@@ -73,7 +73,7 @@ public final class AttackMetadata {
     }
   }
 
-  private static float resolveYawRotation(
+  public static float resolveYawRotation(
     Entity.EntityPositionContext entityPositions,
     double posX, double posZ
   ) {

@@ -393,6 +393,90 @@ final class ClickPatternsPacketTest {
   }
 
   @Test
+  void legacyHeldAttackResumesMiningWithoutAnotherStart() throws Exception {
+    MinecraftVersion.setCurrent(new MinecraftVersion("1.8.8"));
+    var bursts = new Bursts(parent);
+    linker.linkSubscriptionsIn(bursts);
+    withReportCounter(reports -> {
+      User user = miningUser(47);
+      // 1.8.9 PlayerControllerMP.resetBlockRemoving leaves the target and tool intact.
+      // Returning with attack held calls onPlayerDamageBlock directly, without clickMouse.
+      for (int tick = 0; tick < 80; tick++) {
+        if (tick == 28) {
+          receive(user, ARM_ANIMATION);
+          mining(user, PlayerDigAction.START_DESTROY_BLOCK);
+        }
+        if (tick == 34) {
+          mining(user, PlayerDigAction.ABORT_DESTROY_BLOCK);
+        }
+        if ((tick >= 28 && tick < 34) || (tick >= 40 && tick < 64)) {
+          receive(user, ARM_ANIMATION);
+        }
+        if (tick == 34 || tick == 40) {
+          MutablePlayerLookPacket turn = WirePackets.createPlayPacket(LOOK, 47);
+          Rotation view = new Rotation(0, tick == 34 ? -35 : 0);
+          turn.setRotation(view);
+          // Movement normally applies the new view before the click history's AFTER handler.
+          user.meta().movement().setRotation(view);
+          receive(user, LOOK, turn);
+        } else {
+          receive(user, FLYING);
+        }
+      }
+      assertEquals(0, reports.get());
+      assertFalse(user.meta().attack().inBreakProcess);
+      assertTrue(bursts.metaOf(user).inBlockBreak.subList(0, 24).stream().allMatch(Boolean::booleanValue));
+    });
+  }
+
+  @Test
+  void legacyAbortDoesNotExcuseUnrelatedAnimations() throws Exception {
+    enum Control { USE, ATTACK, DOUBLE, SLOT, AWAY, NO_TURN, EXPIRED }
+    MinecraftVersion.setCurrent(new MinecraftVersion("1.8.8"));
+    var bursts = new Bursts(parent);
+    linker.linkSubscriptionsIn(bursts);
+    withReportCounter(reports -> {
+      for (Control control : Control.values()) {
+        int before = reports.get();
+        User user = miningUser(47);
+        mining(user, PlayerDigAction.START_DESTROY_BLOCK);
+        receive(user, ARM_ANIMATION);
+        receive(user, FLYING);
+        if (control != Control.NO_TURN) {
+          user.meta().movement().setRotation(0, -35);
+        }
+        mining(user, PlayerDigAction.ABORT_DESTROY_BLOCK);
+        int nextWindow = control == Control.EXPIRED ? 80 : 40;
+        for (int tick = 1; tick < nextWindow; tick++) {
+          receive(user, FLYING);
+        }
+        if (control != Control.AWAY) {
+          user.meta().movement().setRotation(0, 0);
+        }
+        if (control == Control.SLOT) {
+          selectSlot(user, 1);
+        } else if (control == Control.USE) {
+          useOnBlock(user, 1, PlayerHand.MAIN_HAND);
+        }
+        for (int tick = 0; tick < 40; tick++) {
+          if (tick < 24) {
+            if (control == Control.ATTACK) {
+              MutableEntityUsePacket attack = WirePackets.createPlayPacket(USE_ENTITY, 47);
+              attack.setAction(EntityUseAction.ATTACK);
+              receive(user, USE_ENTITY, attack);
+            } else if (control == Control.DOUBLE) {
+              receive(user, ARM_ANIMATION);
+            }
+            receive(user, ARM_ANIMATION);
+          }
+          receive(user, FLYING);
+        }
+        assertEquals(before + 1, reports.get(), control.name());
+      }
+    });
+  }
+
+  @Test
   void lookingBackAtAnAbortedBlockCanResumePunchesWithoutAnotherStart() throws Exception {
     var bursts = new Bursts(parent);
     linker.linkSubscriptionsIn(bursts);
