@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -15,9 +15,9 @@ import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.mutable.MutableMapChunkBulkPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
-import de.jpx3.intave.share.ChunkBulkData;
-import de.jpx3.intave.share.ChunkColumnData;
-import de.jpx3.intave.share.ChunkSectionData;
+import de.jpx3.intave.world.ChunkColumn;
+import de.jpx3.intave.world.ChunkSection;
+import de.jpx3.intave.world.PositionedChunkColumn;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
@@ -34,13 +34,13 @@ public final class MapChunkBulkWirePacket {
 
 	static abstract class Base extends AbstractMutable implements MutableMapChunkBulkPacket {
 		protected boolean skyLight;
-		protected List<ChunkBulkData> chunks;
+		protected List<PositionedChunkColumn> chunks;
 
 		Base() {
 			this(false, Collections.emptyList());
 		}
 
-		Base(boolean skyLight, List<ChunkBulkData> chunks) {
+		Base(boolean skyLight, List<PositionedChunkColumn> chunks) {
 			this.chunks = checkedChunks(skyLight, chunks);
 			this.skyLight = skyLight;
 		}
@@ -49,7 +49,9 @@ public final class MapChunkBulkWirePacket {
 			ByteBuf input = Unpooled.wrappedBuffer(data);
 			try {
 				this.chunks = readChunks(input, skyLight, x, z, masks);
-				if (input.isReadable()) throw new IllegalArgumentException("Trailing bulk chunk data");
+				if (input.isReadable()) {
+					throw new IllegalArgumentException("Trailing bulk chunk data");
+				}
 				this.skyLight = skyLight;
 			} finally {
 				input.release();
@@ -71,7 +73,7 @@ public final class MapChunkBulkWirePacket {
 		}
 
 		@Override
-		public ChunkColumnData chunkData(int chunkIndex) {
+		public ChunkColumn chunkData(int chunkIndex) {
 			return chunks.get(chunkIndex).data();
 		}
 
@@ -81,12 +83,12 @@ public final class MapChunkBulkWirePacket {
 		}
 
 		@Override
-		public List<ChunkBulkData> chunks() {
+		public List<PositionedChunkColumn> chunks() {
 			return chunks;
 		}
 
 		@Override
-		public void setChunks(boolean skyLight, List<ChunkBulkData> chunks) {
+		public void setChunks(boolean skyLight, List<PositionedChunkColumn> chunks) {
 			markMutated();
 			this.chunks = checkedChunks(skyLight, chunks);
 			this.skyLight = skyLight;
@@ -95,26 +97,27 @@ public final class MapChunkBulkWirePacket {
 		@Override
 		public void setChunkCoordinates(int index, int x, int z) {
 			markMutated();
-			ChunkBulkData previous = chunks.get(index);
-			List<ChunkBulkData> copy = new ArrayList<>(chunks);
-			copy.set(index, new ChunkBulkData(x, z, previous.sectionMask(), previous.data()));
+			PositionedChunkColumn previous = chunks.get(index);
+			List<PositionedChunkColumn> copy = new ArrayList<>(chunks);
+			copy.set(index, new PositionedChunkColumn(x, z, previous.sectionMask(), previous.data()));
 			chunks = Collections.unmodifiableList(copy);
 		}
 
-		static List<ChunkBulkData> readChunks(ByteBuf input, boolean skyLight, int[] x, int[] z, int[] masks) {
-			if (x.length != z.length || x.length != masks.length)
+		static List<PositionedChunkColumn> readChunks(ByteBuf input, boolean skyLight, int[] x, int[] z, int[] masks) {
+			if (x.length != z.length || x.length != masks.length) {
 				throw new IllegalArgumentException("Chunk header counts differ");
-			List<ChunkBulkData> chunks = new ArrayList<>(x.length);
+			}
+			List<PositionedChunkColumn> chunks = new ArrayList<>(x.length);
 			for (int i = 0; i < x.length; i++) {
-				chunks.add(ChunkBulkData.streamCodec(x[i], z[i], masks[i], skyLight).decode(input));
+				chunks.add(PositionedChunkColumn.streamCodec(x[i], z[i], masks[i], skyLight).decode(input));
 			}
 			return Collections.unmodifiableList(chunks);
 		}
 
-		private static List<ChunkBulkData> checkedChunks(boolean skyLight, List<ChunkBulkData> chunks) {
-			List<ChunkBulkData> copy = new ArrayList<>(chunks);
-			for (ChunkBulkData chunk : copy) {
-				for (ChunkSectionData section : chunk.data().sections()) {
+		private static List<PositionedChunkColumn> checkedChunks(boolean skyLight, List<PositionedChunkColumn> chunks) {
+			List<PositionedChunkColumn> copy = new ArrayList<>(chunks);
+			for (PositionedChunkColumn chunk : copy) {
+				for (ChunkSection section : chunk.data().sections()) {
 					if (section.blockLight() == null || (section.skyLight() != null) != skyLight || section.biomes() != null) {
 						throw new IllegalArgumentException("Chunk sections do not match the legacy light format");
 					}
@@ -128,9 +131,9 @@ public final class MapChunkBulkWirePacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol5> STREAM_CODEC = StreamCodec.of(
 			(output, packet) -> {
 				List<LegacyChunkColumn> headers = new ArrayList<>();
-				ByteBuf raw = Unpooled.buffer(256, ChunkColumnData.MAX_BYTES * 8);
+				ByteBuf raw = Unpooled.buffer(256, ChunkColumn.MAX_BYTES * 8);
 				try {
-					for (ChunkBulkData chunk : packet.chunks) {
+					for (PositionedChunkColumn chunk : packet.chunks) {
 						LegacyChunkColumn column = new LegacyChunkColumn(chunk.x(), chunk.z(), chunk.sectionMask(), true, chunk.data());
 						headers.add(column);
 						column.write(raw, chunk.data(), packet.skyLight);
@@ -157,15 +160,19 @@ public final class MapChunkBulkWirePacket {
 					LegacyChunkColumn column = new LegacyChunkColumn(input.readInt(), input.readInt(),
 						input.readUnsignedShort(), input.readUnsignedShort(), true);
 					size += column.length(sky);
-					if (size > ChunkColumnData.MAX_BYTES * 8) throw new IllegalArgumentException("Bulk chunk data too large");
+					if (size > ChunkColumn.MAX_BYTES * 8) {
+						throw new IllegalArgumentException("Bulk chunk data too large");
+					}
 					headers.add(column);
 				}
 				ByteBuf raw = LegacyChunkColumn.inflate(compressed, size);
 				try {
-					if (raw.readableBytes() != size) throw new IllegalArgumentException("Incomplete legacy bulk chunk");
-					List<ChunkBulkData> chunks = new ArrayList<>(count);
+					if (raw.readableBytes() != size) {
+						throw new IllegalArgumentException("Incomplete legacy bulk chunk");
+					}
+					List<PositionedChunkColumn> chunks = new ArrayList<>(count);
 					for (LegacyChunkColumn column : headers) {
-						chunks.add(new ChunkBulkData(column.x, column.z, column.mask, column.read(raw, sky)));
+						chunks.add(new PositionedChunkColumn(column.x, column.z, column.mask, column.read(raw, sky)));
 					}
 					return new Protocol5(sky, chunks);
 				} finally {
@@ -174,7 +181,7 @@ public final class MapChunkBulkWirePacket {
 			});
 
 		Protocol5() {}
-		private Protocol5(boolean sky, List<ChunkBulkData> chunks) { super(sky, chunks); }
+		private Protocol5(boolean sky, List<PositionedChunkColumn> chunks) { super(sky, chunks); }
 		@Override public boolean appliesTo(int protocol) { return protocol == 5; }
 	}
 
@@ -183,11 +190,12 @@ public final class MapChunkBulkWirePacket {
 			(output, packet) -> {
 				output.writeBoolean(packet.skyLight);
 				ByteBufStreamCodecs.VARINT.encode(output, packet.chunks.size());
-				for (ChunkBulkData chunk : packet.chunks) {
+				for (PositionedChunkColumn chunk : packet.chunks) {
 					output.writeInt(chunk.x()).writeInt(chunk.z()).writeShort(chunk.sectionMask());
 				}
-				for (ChunkBulkData chunk : packet.chunks)
-					ChunkBulkData.streamCodec(chunk.x(), chunk.z(), chunk.sectionMask(), packet.skyLight).encode(output, chunk);
+				for (PositionedChunkColumn chunk : packet.chunks) {
+					PositionedChunkColumn.streamCodec(chunk.x(), chunk.z(), chunk.sectionMask(), packet.skyLight).encode(output, chunk);
+				}
 			}, input -> {
 				boolean skyLight = input.readBoolean();
 				int count = ByteBufStreamCodecs.count(input, input.readableBytes() / 10);
@@ -202,7 +210,7 @@ public final class MapChunkBulkWirePacket {
 		);
 
 		Protocol47() {}
-		Protocol47(boolean sky, List<ChunkBulkData> chunks) { super(sky, chunks); }
+		Protocol47(boolean sky, List<PositionedChunkColumn> chunks) { super(sky, chunks); }
 		Protocol47(boolean sky, int[] x, int[] z, int[] masks, byte[] data) { super(sky, x, z, masks, data); }
 		@Override public boolean appliesTo(int protocol) { return protocol >= 47 && protocol < 107; }
 	}

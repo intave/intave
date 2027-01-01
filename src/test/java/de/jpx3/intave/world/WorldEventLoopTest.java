@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -15,7 +15,6 @@ import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BlockUpdate;
-import de.jpx3.intave.share.ChunkColumnData;
 import io.netty.channel.DefaultEventLoop;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -64,7 +63,7 @@ final class WorldEventLoopTest {
     var stone = registry.defaultStateId(Material.STONE);
     var pos = new BlockPosition(-3, 64, 5);
     world.bindToEventLoop(loop);
-    var confirm = loop.submit(() -> world.stageChunkUpdate(-1, 0, registry, ChunkColumnData.EMPTY, true)).get(5, SECONDS);
+    var confirm = loop.submit(() -> world.stageChunkUpdate(-1, 0, registry, ChunkColumn.EMPTY, true)).get(5, SECONDS);
     assertThrows(IllegalStateException.class, confirm::run);
     assertThrows(IllegalStateException.class, () -> world.stateAt(pos));
     assertThrows(IllegalStateException.class, () -> world.sectionAt(-1, 4, 0));

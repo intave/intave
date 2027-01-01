@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -34,6 +34,8 @@ public enum MessageChannel {
 	DEBUG_COLLISIONS(COMMAND_DEBUG),
 	DEBUG_WATER(COMMAND_DEBUG),
 	DEBUG_BLOCK(COMMAND_DEBUG),
+	DEBUG_BLOCKS(COMMAND_DEBUG),
+	DEBUG_PRIVATE_BLOCKS(COMMAND_DEBUG),
 	DEBUG_ENTITY(COMMAND_DEBUG),
 	DEBUG_COOLDOWN(COMMAND_DEBUG),
 	DEBUG_HITBOXES(COMMAND_DEBUG),

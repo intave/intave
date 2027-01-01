@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -92,7 +92,7 @@ final class BlockPhysicalPropertiesTest {
 		assertTrue(properties(SOUL_SAND, VER_1_13_2).suffocates());
 		for (Material material : new Material[]{FARMLAND, DIRT_PATH, SOUL_SAND}) {
 			assertFalse(properties(material, VER_1_14_4).suffocates());
-			assertTrue(properties(material, VER_1_15_2).suffocates());
+			assertFalse(properties(material, VER_1_15_2).suffocates());
 			assertFalse(properties(material, VER_1_16_1).suffocates());
 			assertTrue(properties(material, VER_1_16_2).suffocates());
 		}

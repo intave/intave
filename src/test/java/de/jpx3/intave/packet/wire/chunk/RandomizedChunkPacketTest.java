@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -18,12 +18,12 @@ import de.jpx3.intave.packet.contract.immutable.MapChunkBulkPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableLightUpdatePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableMapChunkBulkPacket;
 import de.jpx3.intave.packet.wire.WirePackets;
-import de.jpx3.intave.share.ChunkBulkData;
-import de.jpx3.intave.share.ChunkColumnData;
-import de.jpx3.intave.share.ChunkLightData;
-import de.jpx3.intave.share.PalettedContainer;
-import de.jpx3.intave.share.PalettedContainerType;
-import de.jpx3.intave.share.ChunkSectionData;
+import de.jpx3.intave.world.ChunkColumn;
+import de.jpx3.intave.world.ChunkLightData;
+import de.jpx3.intave.world.ChunkSection;
+import de.jpx3.intave.world.PalettedContainer;
+import de.jpx3.intave.world.PalettedContainerType;
+import de.jpx3.intave.world.PositionedChunkColumn;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 
@@ -38,7 +38,7 @@ import static de.jpx3.intave.block.state.property.BlockStateProperties.WATERLOGG
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.*;
-import static de.jpx3.intave.share.PalettedContainerType.BLOCK_STATES;
+import static de.jpx3.intave.world.PalettedContainerType.BLOCK_STATES;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
@@ -74,7 +74,7 @@ final class RandomizedChunkPacketTest {
 			mask.set(0, sky == Sky.NONE ? 16 : 24);
 		}
 
-		List<ChunkSectionData> sections = new ArrayList<>();
+		List<ChunkSection> sections = new ArrayList<>();
 		LightLayers sunlight = new LightLayers(), lamps = new LightLayers();
 		for (int y = mask.nextSetBit(0); y >= 0; y = mask.nextSetBit(y + 1)) {
 			int index = sections.size();
@@ -88,11 +88,11 @@ final class RandomizedChunkPacketTest {
 				lamps.add(y + 1, blockLight);
 				if (skyLight != null) sunlight.add(y + 1, skyLight);
 			}
-			sections.add(new ChunkSectionData(nonAir, protocol >= 775 ? 0 : -1, blocks, biomes,
+			sections.add(new ChunkSection(nonAir, protocol >= 775 ? 0 : -1, blocks, biomes,
 				protocol < 477 ? blockLight : null, protocol < 477 ? skyLight : null));
 		}
 		int[] columnBiomes = full && protocol < 573 ? random.ints(256, 0, 10).toArray() : new int[0];
-		ChunkColumnData data = new ChunkColumnData(sections, columnBiomes);
+		ChunkColumn data = new ChunkColumn(sections, columnBiomes);
 		ChunkLightData light = new ChunkLightData(sunlight.mask.toLongArray(), lamps.mask.toLongArray(),
 			sunlight.empty.toLongArray(), lamps.empty.toLongArray(), sunlight.updates, lamps.updates);
 
@@ -110,13 +110,13 @@ final class RandomizedChunkPacketTest {
 		assertEquals(full, decoded.fullChunk());
 		assertArrayEquals(chunk.sectionMask(), decoded.sectionMask());
 		assertArrayEquals(chunk.biomeIds(), decoded.biomeIds());
-		assertArrayEquals(mask.stream().toArray(), decoded.chunkData().sections().stream().mapToInt(ChunkSectionData::relativeSectionY).toArray());
+		assertArrayEquals(mask.stream().toArray(), decoded.chunkData().sections().stream().mapToInt(ChunkSection::relativeSectionY).toArray());
 		checkData(data, decoded.chunkData());
 		if (protocol >= 757) checkLight(light, decoded.lightData());
 
 		if (protocol >= 477) checkLightUpdate(protocol, x, z, light);
 		if (protocol < 107 && full) {
-			checkBulk(protocol, sky != Sky.NONE, new ChunkBulkData(x, z, (int) mask.toLongArray()[0], data));
+			checkBulk(protocol, sky != Sky.NONE, new PositionedChunkColumn(x, z, (int) mask.toLongArray()[0], data));
 		}
 	}
 
@@ -130,7 +130,7 @@ final class RandomizedChunkPacketTest {
 		checkLight(light, result.lightData());
 	}
 
-	private void checkBulk(int protocol, boolean sky, ChunkBulkData column) {
+	private void checkBulk(int protocol, boolean sky, PositionedChunkColumn column) {
 		MutableMapChunkBulkPacket bulk = WirePackets.createPlayPacket(MAP_CHUNK_BULK, protocol);
 		bulk.setChunks(sky, List.of(column));
 		MapChunkBulkPacket result = roundTrip(CLIENTBOUND, MAP_CHUNK_BULK, protocol, out -> encodePayload(bulk, out));
@@ -139,7 +139,7 @@ final class RandomizedChunkPacketTest {
 		assertEquals(column.z(), result.chunkZ(0));
 		assertEquals(column.sectionMask(), result.chunks().get(0).sectionMask());
 		assertArrayEquals(BitSet.valueOf(new long[] {column.sectionMask()}).stream().toArray(),
-			result.chunkData(0).sections().stream().mapToInt(ChunkSectionData::relativeSectionY).toArray());
+			result.chunkData(0).sections().stream().mapToInt(ChunkSection::relativeSectionY).toArray());
 		checkData(column.data(), result.chunkData(0));
 	}
 
@@ -159,22 +159,22 @@ final class RandomizedChunkPacketTest {
 	}
 
 	private PalettedContainer blocks(int protocol, Random random, int index, int[] states) {
-		if (protocol >= 757 && index >= 6) return PalettedContainer.single(BLOCK_STATES, 0);
+		if (protocol >= 757 && index >= 6) return PalettedContainer.uniform(BLOCK_STATES, 0);
 		if (protocol < 107 || index == 2) {
 			int[] ids = random.ints(4096, 0, states.length).map(i -> states[i]).toArray();
-			return PalettedContainer.direct(BLOCK_STATES, directBits(protocol), ids);
+			return PalettedContainer.withoutPalette(BLOCK_STATES, directBits(protocol), ids);
 		}
 		if (protocol < 477 && index == 1) {
 			// A solid top layer packs to 0xff where the wrong sky-light layout probes a no-sky column (#307).
 			int[] indices = random.ints(4096, 0, 16).toArray();
 			Arrays.fill(indices, 4096 - 256, 4096, 15);
-			return PalettedContainer.indirect(BLOCK_STATES, 4, Arrays.copyOf(states, 16), indices);
+			return PalettedContainer.withPalette(BLOCK_STATES, 4, Arrays.copyOf(states, 16), indices);
 		}
 		int bits = 4 + random.nextInt(protocol < 393 ? 3 : 5);
 		int half = 1 << (bits - 1);
 		int size = half + 1 + random.nextInt(half);
 		int[] ids = Arrays.copyOf(states, size);
-		return PalettedContainer.indirect(BLOCK_STATES, bits, ids, random.ints(4096, 0, size).toArray());
+		return PalettedContainer.withPalette(BLOCK_STATES, bits, ids, random.ints(4096, 0, size).toArray());
 	}
 
 	private int directBits(int protocol) {
@@ -186,9 +186,9 @@ final class RandomizedChunkPacketTest {
 
 	private PalettedContainer biomes(int protocol, Random random) {
 		PalettedContainerType kind = PalettedContainerType.biomesForProtocol(protocol);
-		if (random.nextBoolean()) return PalettedContainer.single(kind, random.nextInt(8));
+		if (random.nextBoolean()) return PalettedContainer.uniform(kind, random.nextInt(8));
 		int bits = protocol >= 778 ? 4 : 2;
-		return PalettedContainer.indirect(kind, bits, new int[] {1, 2, 4, 5}, random.ints(kind.size(), 0, 4).toArray());
+		return PalettedContainer.withPalette(kind, bits, new int[] {1, 2, 4, 5}, random.ints(kind.size(), 0, 4).toArray());
 	}
 
 	private byte[] skylight(int index, Sky sky, Random random) {
@@ -227,11 +227,11 @@ final class RandomizedChunkPacketTest {
 		}
 	}
 
-	private void checkData(ChunkColumnData expected, ChunkColumnData actual) {
+	private void checkData(ChunkColumn expected, ChunkColumn actual) {
 		assertArrayEquals(expected.biomeIds(), actual.biomeIds());
 		assertEquals(expected.sections().size(), actual.sections().size());
 		for (int i = 0; i < expected.sections().size(); i++) {
-			ChunkSectionData before = expected.sections().get(i), after = actual.sections().get(i);
+			ChunkSection before = expected.sections().get(i), after = actual.sections().get(i);
 			String label = "section " + i;
 			assertEquals(before.nonAirCount(), after.nonAirCount(), label);
 			assertEquals(before.fluidCount(), after.fluidCount(), label);

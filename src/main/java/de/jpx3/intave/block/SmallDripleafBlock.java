@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -24,6 +24,11 @@ import static de.jpx3.intave.block.shape.BlockShapes.column;
 import static de.jpx3.intave.block.state.property.BlockStateProperties.*;
 
 public final class SmallDripleafBlock extends Block {
+	private static final BlockProperties PROPERTIES = BlockProperties.builder()
+		.noCollision()
+		.offsetType(OffsetType.XYZ)
+		.maxVerticalOffset(0.1F)
+		.build();
 	private static final BlockShape SHAPE = column(12, 0, 13);
 
 	static boolean appliesTo(Material material) {
@@ -31,7 +36,7 @@ public final class SmallDripleafBlock extends Block {
 	}
 
 	SmallDripleafBlock(Material material, StateDefinition definition) {
-		super(material, BlockProperties.OFFSET_GRASS, definition);
+		super(material, PROPERTIES, definition);
 	}
 
 	@Override

@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -15,7 +15,7 @@ import com.sun.management.OperatingSystemMXBean;
 import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.module.tracker.entity.Entity;
-import de.jpx3.intave.share.PalettedContainer;
+import de.jpx3.intave.world.PalettedContainer;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.i18n.MessageRecipient;
 import de.jpx3.intave.world.ChunkStorageSnapshot;

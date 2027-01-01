@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -13,16 +13,16 @@ package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.share.ChunkColumnData;
-import de.jpx3.intave.world.WorldHeight;
+import de.jpx3.intave.world.ChunkColumn;
+import de.jpx3.intave.world.WorldBounds;
 
 import static de.jpx3.intave.packet.contract.PacketType.Server.MAP_CHUNK;
 
 public interface MapChunkPacket extends Packet, ChunkLoad {
 	/** Reads the dimension's sections and returns the number of unused bytes in the section buffer. */
-	int readSections(WorldHeight.Bounds dimension);
+	int readSections(WorldBounds dimension);
 
-	ChunkColumnData chunkData();
+	ChunkColumn chunkData();
 
 	boolean fullChunk();
 

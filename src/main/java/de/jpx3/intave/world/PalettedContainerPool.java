@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -11,23 +11,15 @@
 
 package de.jpx3.intave.world;
 
-import com.google.common.collect.Interner;
-import com.google.common.collect.Interners;
-import com.google.common.collect.MapMaker;
 import de.jpx3.intave.block.BlockRegistry;
-import de.jpx3.intave.share.PalettedContainer;
 
-import java.util.concurrent.ConcurrentMap;
-
-@FunctionalInterface
 public interface PalettedContainerPool {
 	PalettedContainerPool SHARED = create();
-	PalettedContainerPool UNSHARED = (registry, container) -> container;
-
-	PalettedContainer intern(BlockRegistry registry, PalettedContainer container);
+	PalettedContainerPool UNSHARED = new UnsharedPalettedContainerPool();
 
 	static PalettedContainerPool create() {
-		ConcurrentMap<BlockRegistry, Interner<PalettedContainer>> pools = new MapMaker().weakKeys().makeMap();
-		return (registry, container) -> pools.computeIfAbsent(registry, key -> Interners.newWeakInterner()).intern(container);
+		return new SharedPalettedContainerPool();
 	}
+
+	PalettedContainer intern(BlockRegistry registry, PalettedContainer container);
 }

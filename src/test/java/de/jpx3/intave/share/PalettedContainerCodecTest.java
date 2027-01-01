@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -12,14 +12,17 @@
 package de.jpx3.intave.share;
 
 import de.jpx3.intave.codec.StreamCodec;
+import de.jpx3.intave.world.PalettedContainer;
+import de.jpx3.intave.world.PalettedContainerType;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
 
 import static de.jpx3.intave.packet.wire.chunk.ChunkPacketFixtures.palette;
 import static de.jpx3.intave.packet.wire.chunk.ChunkPacketFixtures.varInt;
-import static de.jpx3.intave.share.PalettedContainerType.BIOMES;
-import static de.jpx3.intave.share.PalettedContainerType.BLOCK_STATES;
+import static de.jpx3.intave.world.PalettedContainerFixtures.withValue;
+import static de.jpx3.intave.world.PalettedContainerType.BIOMES;
+import static de.jpx3.intave.world.PalettedContainerType.BLOCK_STATES;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class PalettedContainerCodecTest {
@@ -97,6 +100,25 @@ final class PalettedContainerCodecTest {
 	}
 
 	@Test
+	void singleBlockStateExpandsToAFourBitPaletteBeforeProtocol757() {
+		ByteBuf expected = Unpooled.buffer(), encoded = Unpooled.buffer();
+		try {
+			expected.writeByte(4).writeByte(1);
+			varInt(expected, 300);
+			varInt(expected, 256);
+			expected.writeZero(256 * Long.BYTES);
+			PalettedContainer value = PalettedContainer.uniform(BLOCK_STATES, 300);
+			for (int protocol : new int[] {107, 573, 735, 756}) {
+				PalettedContainer.streamCodec(BLOCK_STATES, protocol).encode(encoded.clear(), value);
+				assertEquals(expected, encoded, "Protocol " + protocol);
+			}
+		} finally {
+			expected.release();
+			encoded.release();
+		}
+	}
+
+	@Test
 	void singleValuePalettesOmitStorageAndOnlyOlderProtocolsCarryItsZeroLength() {
 		for (int protocol : new int[] {757, 769, 770, 775, 778}) {
 			for (PalettedContainerType kind : kindsFor(protocol)) {
@@ -114,7 +136,7 @@ final class PalettedContainerCodecTest {
 					for (int id : expanded) {
 						assertEquals(300, id);
 					}
-					codec.encode(encoded, PalettedContainer.single(kind, 300));
+					codec.encode(encoded, PalettedContainer.uniform(kind, 300));
 					assertEquals(input, encoded);
 				} finally {
 					input.release();
@@ -146,9 +168,9 @@ final class PalettedContainerCodecTest {
 					// These synthetic registries deliberately use the same widths across versions.
 					StreamCodec<ByteBuf, ByteBuf, PalettedContainer> codec = PalettedContainer.streamCodec(kind, protocol, bits);
 					PalettedContainer decoded = codec.decode(expected.duplicate());
-					assertTrue(decoded.direct());
+					assertTrue(decoded.withoutPalette());
 					assertArrayEquals(values, decoded.values());
-					codec.encode(encoded, PalettedContainer.direct(kind, bits, values));
+					codec.encode(encoded, PalettedContainer.withoutPalette(kind, bits, values));
 					assertEquals(expected, encoded, "Protocol " + protocol + " " + kind);
 				} finally {
 					expected.release();
@@ -160,10 +182,12 @@ final class PalettedContainerCodecTest {
 
 	@Test
 	void editedPalettesGrowFromSingleThroughIndirectToDirectWithoutChangingTheOriginal() {
-		PalettedContainer original = PalettedContainer.single(BIOMES, 0);
+		PalettedContainer original = PalettedContainer.uniform(BIOMES, 0);
 		PalettedContainer edited = original;
-		for (int i = 1; i <= 8; i++) edited = edited.withValue(i, 200 + i, 8);
-		assertTrue(edited.direct());
+		for (int i = 1; i <= 8; i++) {
+			edited = withValue(edited, i, 200 + i, 8);
+		}
+		assertTrue(edited.withoutPalette());
 		assertEquals(8, edited.bitsPerEntry());
 		assertEquals(0, original.value(8));
 		for (int i = 1; i <= 8; i++) assertEquals(200 + i, edited.value(i));
@@ -183,7 +207,7 @@ final class PalettedContainerCodecTest {
 		int[] paletteIds = {5, 7};
 		int[] indices = new int[4096];
 		indices[15] = 1;
-		PalettedContainer palette = PalettedContainer.indirect(BLOCK_STATES, 4, paletteIds, indices);
+		PalettedContainer palette = PalettedContainer.withPalette(BLOCK_STATES, 4, paletteIds, indices);
 		paletteIds[1] = 99;
 		indices[15] = 0;
 		palette.paletteIds()[1] = 99;
@@ -191,10 +215,10 @@ final class PalettedContainerCodecTest {
 		assertEquals(7, palette.value(15));
 		assertThrows(IndexOutOfBoundsException.class, () -> palette.value(-1));
 		assertThrows(IndexOutOfBoundsException.class, () -> palette.value(16, 0, 0));
-		assertThrows(IllegalArgumentException.class, () -> palette.withValue(0, -1, 15));
-		assertThrows(IllegalArgumentException.class, () -> PalettedContainer.indirect(BLOCK_STATES, 3, new int[]{1}, new int[4096]));
-		assertThrows(IllegalArgumentException.class, () -> PalettedContainer.indirect(BLOCK_STATES, 4, new int[0], new int[4096]));
-		assertThrows(IllegalArgumentException.class, () -> PalettedContainer.direct(BIOMES, 4, new int[63]));
+		assertThrows(IllegalArgumentException.class, () -> withValue(palette, 0, -1, 15));
+		assertThrows(IllegalArgumentException.class, () -> PalettedContainer.withPalette(BLOCK_STATES, 3, new int[]{1}, new int[4096]));
+		assertThrows(IllegalArgumentException.class, () -> PalettedContainer.withPalette(BLOCK_STATES, 4, new int[0], new int[4096]));
+		assertThrows(IllegalArgumentException.class, () -> PalettedContainer.withoutPalette(BIOMES, 4, new int[63]));
 	}
 
 	@Test
@@ -209,7 +233,7 @@ final class PalettedContainerCodecTest {
 			input.setByte(input.writerIndex() - 1, 1);
 			PalettedContainer value = codec.decode(input);
 			assertEquals(1, value.value(4080));
-			assertEquals(4, value.withValue(0, 2, 15).bitsPerEntry());
+			assertEquals(4, withValue(value, 0, 2, 15).bitsPerEntry());
 			input.clear();
 			PalettedContainer.streamCodec(BLOCK_STATES, 769).encode(input, value);
 			assertEquals(1, input.getUnsignedByte(0));
@@ -278,7 +302,7 @@ final class PalettedContainerCodecTest {
 			PalettedContainer.LEGACY_STREAM_CODEC.encode(output, value);
 			assertEquals(input, output);
 			output.clear();
-			assertThrows(IllegalArgumentException.class, () -> PalettedContainer.LEGACY_STREAM_CODEC.encode(output, PalettedContainer.single(BLOCK_STATES, 65536)));
+			assertThrows(IllegalArgumentException.class, () -> PalettedContainer.LEGACY_STREAM_CODEC.encode(output, PalettedContainer.uniform(BLOCK_STATES, 65536)));
 		} finally {
 			input.release();
 			output.release();

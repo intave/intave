@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -217,7 +217,7 @@ class PacketWorldCollisionTest {
   @Test
   void skippedAirSectionsStillCountTowardTheBlockLimit() {
     var user = PacketTerrain.client(Blocks.LATEST_PROTOCOL);
-    user.world().enterDimension("test", new WorldHeight.Bounds(-64, 320), true);
+    user.world().enterDimension("test", new WorldBounds(-64, 320), true);
     var movement = user.meta().movement();
     var box = BoundingBox.fromBounds(0.1, 0.1, 0.1, 0.9, 257.9, 0.9);
     // The scan includes the block below the box, so the first 256 positions run from -1 through 254.
@@ -460,7 +460,7 @@ class PacketWorldCollisionTest {
       default -> null;
     });
     User user = UserFactory.createTestUserFor(player, ProtocolVersions.VER_1_21_7);
-    user.world().enterDimension("test", new WorldHeight.Bounds(-3000, 3001), true);
+    user.world().enterDimension("test", new WorldBounds(-3000, 3001), true);
     PacketTerrain.put(user, new BlockPosition(0, floorY, 0), Material.STONE);
     PacketTerrain.put(user, new BlockPosition(1, floorY, 0), Material.STONE);
 

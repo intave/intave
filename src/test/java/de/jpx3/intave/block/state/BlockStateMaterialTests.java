@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -14,8 +14,8 @@ package de.jpx3.intave.block.state;
 import de.jpx3.intave.block.BlockRegistry;
 import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.type.Material;
-import de.jpx3.intave.share.PalettedContainer;
-import de.jpx3.intave.share.PalettedContainerType;
+import de.jpx3.intave.world.PalettedContainer;
+import de.jpx3.intave.world.PalettedContainerType;
 import de.jpx3.intave.world.PacketTerrain;
 import de.jpx3.intave.world.section.PalettedSection;
 import org.junit.jupiter.api.DynamicTest;
@@ -59,7 +59,7 @@ final class BlockStateMaterialTests {
         }
       }
       assertTrue(count >= 8);
-      PalettedSection section = new PalettedSection(registry, PalettedContainer.direct(PalettedContainerType.BLOCK_STATES, 16, states));
+      PalettedSection section = new PalettedSection(registry, PalettedContainer.withoutPalette(PalettedContainerType.BLOCK_STATES, 16, states));
       for (int i = 0; i < count; i++) {
         assertSame(registry.stateById(states[i]), section.stateAt(i & 15, i >> 8, i >> 4 & 15));
       }

@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -17,8 +17,6 @@ import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BlockUpdate;
-import de.jpx3.intave.share.ChunkColumnData;
-import de.jpx3.intave.share.ChunkSectionData;
 import de.jpx3.intave.world.section.PalettedSection;
 import de.jpx3.intave.world.section.Section;
 import de.jpx3.intave.world.section.SectionView;
@@ -32,22 +30,22 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
-final class NonSharedWorld implements World.Client {
+final class ClientWorld implements World.Client {
 	private final PalettedContainerPool containerPool;
-	private Long2ObjectOpenHashMap<ChunkColumn> columns = new Long2ObjectOpenHashMap<>();
+	private Long2ObjectOpenHashMap<ClientChunkColumn> columns = new Long2ObjectOpenHashMap<>();
 	// A scan at a chunk corner touches four columns. Cache their identities, never their block states.
-	private final ChunkColumn[] recentColumns = new ChunkColumn[4];
+	private final ClientChunkColumn[] recentColumns = new ClientChunkColumn[4];
 	private int centerX, centerZ;
 	private int radius;
 	private final Set<SectionPredictions> predictedSections = new HashSet<>();
 	private SectionPredictions sparePredictions;
-	private WorldHeight.Bounds bounds = DimensionTypes.LEGACY;
+	private WorldBounds bounds = DimensionTypes.LEGACY;
 	private String dimension;
 	private volatile long epoch;
 	private volatile long revision;
 	private EventLoop owner;
 
-	NonSharedWorld(PalettedContainerPool containerPool) {
+	ClientWorld(PalettedContainerPool containerPool) {
 		this.containerPool = Objects.requireNonNull(containerPool);
 	}
 
@@ -75,7 +73,7 @@ final class NonSharedWorld implements World.Client {
 	}
 
 	@Override
-	public void enterDimension(String dimension, WorldHeight.Bounds height, boolean join) {
+	public void enterDimension(String dimension, WorldBounds height, boolean join) {
 		requireEventLoopThread();
 		if (join || !dimension.equals(this.dimension) || bounds.minimum != height.minimum
 			|| bounds.maximumExclusive != height.maximumExclusive) {
@@ -114,13 +112,13 @@ final class NonSharedWorld implements World.Client {
 	}
 
 	@Override
-	public @Nullable WorldHeight.Bounds knownDimensionBounds() {
+	public @Nullable WorldBounds knownDimensionBounds() {
 		requireEventLoopThread();
 		return dimension == null ? null : bounds;
 	}
 
 	@Override
-	public WorldHeight.Bounds heightBounds() {
+	public WorldBounds heightBounds() {
 		requireEventLoopThread();
 		return bounds;
 	}
@@ -144,8 +142,8 @@ final class NonSharedWorld implements World.Client {
 			return;
 		}
 		radius = nextRadius;
-		Long2ObjectOpenHashMap<ChunkColumn> resized = new Long2ObjectOpenHashMap<>();
-		for (ChunkColumn column : columns.values()) {
+		Long2ObjectOpenHashMap<ClientChunkColumn> resized = new Long2ObjectOpenHashMap<>();
+		for (ClientChunkColumn column : columns.values()) {
 			if (isChunkInView(column.x, column.z)) {
 				resized.put(columnSlotKey(column.x, column.z), column);
 			} else {
@@ -171,20 +169,20 @@ final class NonSharedWorld implements World.Client {
 		return World.chunkKey(Math.floorMod(x, diameter), Math.floorMod(z, diameter));
 	}
 
-	private @Nullable ChunkColumn visibleColumnAt(int x, int z) {
+	private @Nullable ClientChunkColumn visibleColumnAt(int x, int z) {
 		int index = (x & 1) | ((z & 1) << 1);
-		ChunkColumn column = recentColumns[index];
+		ClientChunkColumn column = recentColumns[index];
 		if (column != null && column.x == x && column.z == z) {
 			return column;
 		}
 		return findAndCacheVisibleColumn(x, z, index);
 	}
 
-	private @Nullable ChunkColumn findAndCacheVisibleColumn(int x, int z, int index) {
+	private @Nullable ClientChunkColumn findAndCacheVisibleColumn(int x, int z, int index) {
 		if (!isChunkInView(x, z)) {
 			return null;
 		}
-		ChunkColumn column = columns.get(columnSlotKey(x, z));
+		ClientChunkColumn column = columns.get(columnSlotKey(x, z));
 		if (column == null || column.x != x || column.z != z) {
 			return null;
 		}
@@ -200,7 +198,7 @@ final class NonSharedWorld implements World.Client {
 	@Override
 	public ClientChunkState chunkLoadState(int x, int z) {
 		requireEventLoopThread();
-		ChunkColumn column = visibleColumnAt(x, z);
+		ClientChunkColumn column = visibleColumnAt(x, z);
 		if (column == null) {
 			return ClientChunkState.UNLOADED;
 		}
@@ -211,7 +209,7 @@ final class NonSharedWorld implements World.Client {
 	public Set<Long> loadedChunkKeys() {
 		requireEventLoopThread();
 		Set<Long> chunks = new HashSet<>();
-		for (ChunkColumn column : columns.values()) {
+		for (ClientChunkColumn column : columns.values()) {
 			if (column.loaded && isChunkInView(column.x, column.z)) {
 				chunks.add(World.chunkKey(column.x, column.z));
 			}
@@ -228,7 +226,7 @@ final class NonSharedWorld implements World.Client {
 	@Override
 	public void unloadChunk(int x, int z) {
 		requireEventLoopThread();
-		ChunkColumn previous = visibleColumnAt(x, z);
+		ClientChunkColumn previous = visibleColumnAt(x, z);
 		if (previous != null) {
 			columns.remove(columnSlotKey(x, z));
 			Arrays.fill(recentColumns, null);
@@ -239,17 +237,17 @@ final class NonSharedWorld implements World.Client {
 
 	/** Each full column has its own identity so an old acknowledgement cannot restore discarded data. */
 	@Override
-	public Runnable stageChunkUpdate(int x, int z, BlockRegistry registry, ChunkColumnData data, boolean full) {
+	public Runnable stageChunkUpdate(int x, int z, BlockRegistry registry, ChunkColumn data, boolean full) {
 		requireEventLoopThread();
 		if (!isChunkInView(x, z)) {
 			return () -> {};
 		}
-		ChunkColumn column = full ? new ChunkColumn(x, z, bounds.sectionCount(), registry) : visibleColumnAt(x, z);
+		ClientChunkColumn column = full ? new ClientChunkColumn(x, z, bounds.sectionCount(), registry) : visibleColumnAt(x, z);
 		if (column == null) {
 			return () -> {};
 		}
 		PalettedSection[] sections = full ? column.sections : new PalettedSection[column.sections.length];
-		for (ChunkSectionData section : data.sections()) {
+		for (ChunkSection section : data.sections()) {
 			int index = section.relativeSectionY();
 			if (index >= 0 && index < sections.length) {
 				sections[index] = new PalettedSection(registry, containerPool.intern(registry, section.blockStates()));
@@ -289,7 +287,7 @@ final class NonSharedWorld implements World.Client {
 	@Override
 	public Section sectionAt(int x, int y, int z) {
 		requireEventLoopThread();
-		ChunkColumn column = visibleColumnAt(x, z);
+		ClientChunkColumn column = visibleColumnAt(x, z);
 		int index = y - (bounds.minimum >> 4);
 		return column != null && column.canReadSection(index) ? column.sections[index] : null;
 	}
@@ -297,7 +295,7 @@ final class NonSharedWorld implements World.Client {
 	@Override
 	public SectionView sectionViewAt(int x, int y, int z) {
 		requireEventLoopThread();
-		ChunkColumn column = visibleColumnAt(x, z);
+		ClientChunkColumn column = visibleColumnAt(x, z);
 		int index = y - (bounds.minimum >> 4);
 		if (column == null || !column.canReadSection(index)) {
 			return SectionView.AIR;
@@ -313,7 +311,7 @@ final class NonSharedWorld implements World.Client {
 	@Override
 	public @Nullable BlockState knownStateAt(int x, int y, int z) {
 		requireEventLoopThread();
-		ChunkColumn column = visibleColumnAt(x >> 4, z >> 4);
+		ClientChunkColumn column = visibleColumnAt(x >> 4, z >> 4);
 		if (column == null || !column.loaded || !bounds.contains(y)) {
 			return null;
 		}
@@ -323,7 +321,7 @@ final class NonSharedWorld implements World.Client {
 	@Override
 	public int confirmedBlockStateIdAt(int x, int y, int z) {
 		requireEventLoopThread();
-		ChunkColumn column = visibleColumnAt(x >> 4, z >> 4);
+		ClientChunkColumn column = visibleColumnAt(x >> 4, z >> 4);
 		if (column == null || !column.loaded || column.pending != 0 || !bounds.contains(y)) {
 			return -1;
 		}
@@ -337,7 +335,7 @@ final class NonSharedWorld implements World.Client {
 		return new StagedBlockUpdates(updates);
 	}
 
-	private boolean applyBlockUpdate(ChunkColumn column, BlockUpdate update) {
+	private boolean applyBlockUpdate(ClientChunkColumn column, BlockUpdate update) {
 		BlockPosition position = update.position();
 		int sectionIndex = sectionIndexForBlockY(position.getY());
 		PalettedSection section = column.getOrCreateWritableSection(sectionIndex);
@@ -355,17 +353,17 @@ final class NonSharedWorld implements World.Client {
 
 	private final class StagedBlockUpdates implements World.Changes {
 		private final BlockUpdate[] updates;
-		private final ChunkColumn[] targets;
+		private final ClientChunkColumn[] targets;
 
 		private StagedBlockUpdates(List<BlockUpdate> changes) {
 			updates = changes.toArray(new BlockUpdate[changes.size()]);
-			targets = new ChunkColumn[updates.length];
+			targets = new ClientChunkColumn[updates.length];
 			for (int i = 0; i < updates.length; i++) {
 				BlockPosition position = updates[i].position();
 				if (!bounds.contains(position.getY())) {
 					continue;
 				}
-				ChunkColumn column = visibleColumnAt(position.getX() >> 4, position.getZ() >> 4);
+				ClientChunkColumn column = visibleColumnAt(position.getX() >> 4, position.getZ() >> 4);
 				if (column != null) {
 					targets[i] = column;
 					column.pending++;
@@ -380,7 +378,7 @@ final class NonSharedWorld implements World.Client {
 			boolean nearby = false;
 			boolean changed = false;
 			for (int i = 0; i < updates.length; i++) {
-				ChunkColumn column = targets[i];
+				ClientChunkColumn column = targets[i];
 				if (column == null) {
 					continue;
 				}
@@ -405,7 +403,7 @@ final class NonSharedWorld implements World.Client {
 	@Override
 	public boolean predictBlockState(int x, int y, int z, BlockState state, int sequence) {
 		requireEventLoopThread();
-		ChunkColumn column = visibleColumnAt(x >> 4, z >> 4);
+		ClientChunkColumn column = visibleColumnAt(x >> 4, z >> 4);
 		if (column == null || !column.loaded || !bounds.contains(y)) {
 			return false;
 		}
@@ -425,7 +423,7 @@ final class NonSharedWorld implements World.Client {
 	@Override
 	public boolean hasPredictionAt(int x, int y, int z, boolean sequencedOnly) {
 		requireEventLoopThread();
-		ChunkColumn column = visibleColumnAt(x >> 4, z >> 4);
+		ClientChunkColumn column = visibleColumnAt(x >> 4, z >> 4);
 		if (column == null || !bounds.contains(y)) {
 			return false;
 		}
@@ -436,7 +434,7 @@ final class NonSharedWorld implements World.Client {
 	@Override
 	public boolean discardPredictionAt(int x, int y, int z) {
 		requireEventLoopThread();
-		ChunkColumn column = visibleColumnAt(x >> 4, z >> 4);
+		ClientChunkColumn column = visibleColumnAt(x >> 4, z >> 4);
 		if (column == null || !bounds.contains(y)) {
 			return false;
 		}
@@ -456,7 +454,7 @@ final class NonSharedWorld implements World.Client {
 		}
 	}
 
-	private void discardColumnPredictions(@Nullable ChunkColumn column) {
+	private void discardColumnPredictions(@Nullable ClientChunkColumn column) {
 		if (column == null || !column.hasPredictionStorage()) {
 			return;
 		}
@@ -465,7 +463,7 @@ final class NonSharedWorld implements World.Client {
 		}
 	}
 
-	private void discardSectionPredictions(ChunkColumn column, int index) {
+	private void discardSectionPredictions(ClientChunkColumn column, int index) {
 		SectionPredictions predictions = column.sectionPredictionsAt(index);
 		if (predictions != null) {
 			predictedSections.remove(predictions);

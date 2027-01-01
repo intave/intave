@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -19,10 +19,6 @@ import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BlockUpdate;
-import de.jpx3.intave.share.ChunkColumnData;
-import de.jpx3.intave.share.PalettedContainer;
-import de.jpx3.intave.share.PalettedContainerType;
-import de.jpx3.intave.share.ChunkSectionData;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import org.openjdk.jmh.annotations.*;
@@ -41,7 +37,7 @@ public class PacketWorldBenchmark {
   private BlockView blocks;
   private final BlockPosition position = new BlockPosition(-1, -60, 2);
   private BlockRegistry registry;
-  private ChunkColumnData column;
+  private ChunkColumn column;
   private List<BlockUpdate> clear;
   private List<BlockUpdate> restore;
   private int cursor;
@@ -59,8 +55,8 @@ public class PacketWorldBenchmark {
     for (int i = 0; i < indices.length; i++) {
       indices[i] = i & 1;
     }
-    var palette = PalettedContainer.indirect(PalettedContainerType.BLOCK_STATES, 4, new int[]{dirt, stone}, indices);
-    column = new ChunkColumnData(List.of(new ChunkSectionData(4096, palette, null)));
+    var palette = PalettedContainer.withPalette(PalettedContainerType.BLOCK_STATES, 4, new int[]{dirt, stone}, indices);
+    column = new ChunkColumn(List.of(new ChunkSection(4096, palette, null)));
     world.enterDimension("test", DimensionTypes.OVERWORLD, true);
     world.updateViewDistance(16);
     for (int x = -16; x < 16; x++) {

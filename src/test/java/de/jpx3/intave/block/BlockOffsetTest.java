@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -33,6 +33,8 @@ import org.junit.jupiter.api.Test;
 
 import static de.jpx3.intave.share.Axis.*;
 import static de.jpx3.intave.share.BoundingBox.originFromX16;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_16_4;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_17;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class BlockOffsetTest {
@@ -82,6 +84,17 @@ final class BlockOffsetTest {
 		assertEquals(0.0D, offset.y());
 		assertEquals(-0.125D, offset.z());
 		assertSame(offset, state.getOffset(USER, new BlockPosition(7, -22, -3)));
+	}
+
+	@Test
+	void plantVerticalOffsetsMatchTheBlockAndProtocolPrecision() {
+		BlockShapeWorld legacy = new BlockShapeWorld(VER_1_16_4);
+		BlockShapeWorld modern = new BlockShapeWorld(VER_1_17);
+		for (Material plant : new Material[]{Material.SHORT_GRASS, Material.FERN}) {
+			assertEquals(-0.2D, legacy.state(plant).getOffset(legacy.user, ORIGIN).y());
+			assertEquals(-(double) 0.2F, modern.state(plant).getOffset(modern.user, ORIGIN).y());
+		}
+		assertEquals(-(double) 0.1F, modern.state(Material.SMALL_DRIPLEAF).getOffset(modern.user, ORIGIN).y());
 	}
 
 	@Test

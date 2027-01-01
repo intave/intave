@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -22,8 +22,6 @@ import static de.jpx3.intave.block.state.property.BlockStateProperties.MOISTURE;
 import static de.jpx3.intave.block.shape.BlockShapes.height;
 import static de.jpx3.intave.block.shape.BlockShapes.originCube;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_10;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_15;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_16;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_16_2;
 
 public final class FarmlandBlock extends Block {
@@ -44,7 +42,7 @@ public final class FarmlandBlock extends Block {
 
 	@Override
 	public BlockProperties properties(int protocolVersion) {
-		if (protocolVersion < VER_1_15 || (protocolVersion >= VER_1_16 && protocolVersion < VER_1_16_2)) {
+		if (protocolVersion < VER_1_16_2) {
 			return LEGACY_PROPERTIES;
 		}
 		return super.properties(protocolVersion);

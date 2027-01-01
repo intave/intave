@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -19,7 +19,6 @@ import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.world.Particles;
 
 import java.util.UUID;
 import java.util.function.IntConsumer;
@@ -75,7 +74,7 @@ final class WaterFlowMarker {
       RawVector3d delta = to.subtract(from);
       int steps = (int) Math.ceil(delta.length() / 0.12);
       for (int i = 0; i <= steps; i++) {
-        Particles.spawnVillagerHappyParticleAt(user, anchor.add(from.add(delta.scale((double) i / steps))));
+        DebugBoxRenderer.sendParticle(user, anchor.add(from.add(delta.scale((double) i / steps))));
       }
       return;
     }

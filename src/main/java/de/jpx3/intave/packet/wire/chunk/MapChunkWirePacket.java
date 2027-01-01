@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -17,10 +17,10 @@ import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.mutable.MutableMapChunkPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
-import de.jpx3.intave.share.ChunkBlockEntity;
-import de.jpx3.intave.share.ChunkColumnData;
-import de.jpx3.intave.share.ChunkLightData;
-import de.jpx3.intave.world.WorldHeight;
+import de.jpx3.intave.world.ChunkBlockEntity;
+import de.jpx3.intave.world.ChunkColumn;
+import de.jpx3.intave.world.ChunkLightData;
+import de.jpx3.intave.world.WorldBounds;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
@@ -33,7 +33,8 @@ public final class MapChunkWirePacket {
 
 	public static List<Class<?>> registeredClasses() {
 		return Collections.unmodifiableList(Arrays.<Class<?>>asList(
-			Protocol5.class, Protocol47.class,
+			Protocol5.class,
+			Protocol47.class,
 			Protocol107.class,
 			Protocol110.class,
 			Protocol393.class,
@@ -48,18 +49,19 @@ public final class MapChunkWirePacket {
 			Protocol769.class,
 			Protocol770.class,
 			Protocol775.class,
-			Protocol777.class, Protocol778.class
+			Protocol777.class,
+			Protocol778.class
 		));
 	}
 
 	static abstract class Base extends AbstractMutable implements MutableMapChunkPacket {
-		private static final StreamCodec<ByteBuf, ByteBuf, byte[]> SECTION_BYTES = ByteBufStreamCodecs.varIntByteArray(ChunkColumnData.MAX_BYTES);
+		private static final StreamCodec<ByteBuf, ByteBuf, byte[]> SECTION_BYTES = ByteBufStreamCodecs.varIntByteArray(ChunkColumn.MAX_BYTES);
 		protected final MapChunkFormat format;
 		protected int x, z;
 		protected boolean fullChunk, ignoreOldData, trustEdges;
 		protected long[] sectionMask = new long[0];
 		protected int[] biomeIds = new int[0];
-		protected ChunkColumnData chunkData = ChunkColumnData.EMPTY;
+		protected ChunkColumn chunkData = ChunkColumn.EMPTY;
 		private byte[] sectionBytes;
 		protected CompoundTag heightmapTag = new CompoundTag();
 		protected Map<Integer, long[]> heightmaps = Collections.emptyMap();
@@ -75,7 +77,7 @@ public final class MapChunkWirePacket {
 			this.format = format;
 		}
 
-		protected Base(int x, int z, ChunkColumnData chunkData) {
+		protected Base(int x, int z, ChunkColumn chunkData) {
 			this();
 			this.x = x;
 			this.z = z;
@@ -116,7 +118,7 @@ public final class MapChunkWirePacket {
 		}
 
 		@Override
-		public int readSections(WorldHeight.Bounds dimension) {
+		public int readSections(WorldBounds dimension) {
 			if (sectionBytes == null) {
 				return 0;
 			}
@@ -130,7 +132,7 @@ public final class MapChunkWirePacket {
 		private int decodeSections(int count) {
 			ByteBuf input = Unpooled.wrappedBuffer(sectionBytes);
 			try {
-				chunkData = ChunkColumnData.readSections(input, format.minimumProtocol, count);
+				chunkData = ChunkColumn.readSections(input, format.minimumProtocol, count);
 				return input.readableBytes();
 			} finally {
 				input.release();
@@ -138,7 +140,7 @@ public final class MapChunkWirePacket {
 		}
 
 		@Override
-		public ChunkColumnData chunkData() {
+		public ChunkColumn chunkData() {
 			if (chunkData == null) {
 				// Standalone packet readers have no connection or dimension.
 				decodeSections(-1);
@@ -147,13 +149,13 @@ public final class MapChunkWirePacket {
 		}
 
 		@Override
-		public ChunkColumnData chunkData(int chunkIndex) {
+		public ChunkColumn chunkData(int chunkIndex) {
 			checkIndex(chunkIndex);
 			return chunkData();
 		}
 
 		@Override
-		public void setChunkData(ChunkColumnData data) {
+		public void setChunkData(ChunkColumn data) {
 			markMutated();
 			chunkData = Objects.requireNonNull(data, "chunkData");
 			sectionBytes = null;
@@ -327,7 +329,7 @@ public final class MapChunkWirePacket {
 				sectionBytes = SECTION_BYTES.decode(input);
 				chunkData = null;
 			} else {
-				chunkData = ChunkColumnData.streamCodec(format.minimumProtocol, sectionCount(), fullChunk()).decode(input);
+				chunkData = ChunkColumn.streamCodec(format.minimumProtocol, sectionCount(), fullChunk()).decode(input);
 				applySectionMask();
 			}
 			if (format.packedBlockEntities) {
@@ -389,7 +391,7 @@ public final class MapChunkWirePacket {
 			if (sectionBytes != null) {
 				SECTION_BYTES.encode(output, sectionBytes);
 			} else {
-				ChunkColumnData.streamCodec(format.minimumProtocol, sectionCount(), fullChunk()).encode(output, chunkData);
+				ChunkColumn.streamCodec(format.minimumProtocol, sectionCount(), fullChunk()).encode(output, chunkData);
 			}
 			if (format.packedBlockEntities) {
 				writeList(output, blockEntities, entityCodec());
@@ -640,13 +642,6 @@ public final class MapChunkWirePacket {
 			super();
 		}
 
-		protected Protocol770(MapChunkFormat format) {
-			super(format);
-		}
-
-		public Protocol770(int x, int z, ChunkColumnData chunkData) {
-			super(x, z, chunkData);
-		}
 	}
 
 	static final class Protocol775 extends Base {

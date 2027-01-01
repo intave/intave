@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -31,6 +31,7 @@ public final class ShiftedBlockShape implements BlockShape {
 	// Keep the low bit compatible with the original world-space boolean.
 	private static final int WORLD_SPACE = 1;
 	private static final int POSITION_DEPENDENT = 2;
+	private static final int CUSTOM_VERTICAL_OFFSET = 4;
 	public static final StreamCodec<ByteBuf, ByteBuf, ShiftedBlockShape> STREAM_CODEC = StreamCodec.of(
 		(output, shape) -> {
 			BlockShape.STREAM_CODEC.encode(output, shape.base);
@@ -38,10 +39,19 @@ public final class ShiftedBlockShape implements BlockShape {
 			output.writeDouble(shape.offsetY);
 			output.writeDouble(shape.offsetZ);
 			int flags = shape.worldSpace ? WORLD_SPACE : 0;
-			output.writeByte(shape.properties == null ? flags : flags | POSITION_DEPENDENT);
-			if (shape.properties != null) {
-				OffsetType.STREAM_CODEC.encode(output, shape.properties.offsetType());
-				output.writeFloat(shape.properties.maxHorizontalOffset());
+			if (shape.properties == null) {
+				output.writeByte(flags);
+				return;
+			}
+			double vertical = shape.properties.maxVerticalOffset();
+			if (vertical != BlockProperties.DEFAULT.maxVerticalOffset()) {
+				flags |= CUSTOM_VERTICAL_OFFSET;
+			}
+			output.writeByte(flags | POSITION_DEPENDENT);
+			OffsetType.STREAM_CODEC.encode(output, shape.properties.offsetType());
+			output.writeFloat(shape.properties.maxHorizontalOffset());
+			if ((flags & CUSTOM_VERTICAL_OFFSET) != 0) {
+				output.writeDouble(vertical);
 			}
 		},
 		input -> {
@@ -50,10 +60,13 @@ public final class ShiftedBlockShape implements BlockShape {
 			int flags = input.readUnsignedByte();
 			BlockProperties properties = null;
 			if ((flags & POSITION_DEPENDENT) != 0) {
-				properties = BlockProperties.builder()
+				BlockProperties.Builder builder = BlockProperties.builder()
 					.offsetType(OffsetType.STREAM_CODEC.decode(input))
-					.maxHorizontalOffset(input.readFloat())
-					.build();
+					.maxHorizontalOffset(input.readFloat());
+				if ((flags & CUSTOM_VERTICAL_OFFSET) != 0) {
+					builder.maxVerticalOffset(input.readDouble());
+				}
+				properties = builder.build();
 			}
 			return new ShiftedBlockShape(base, x, y, z, (flags & WORLD_SPACE) != 0, properties);
 		}

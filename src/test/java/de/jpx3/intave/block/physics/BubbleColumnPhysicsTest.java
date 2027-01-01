@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -18,7 +18,7 @@ import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BlockUpdate;
-import de.jpx3.intave.share.ChunkColumnData;
+import de.jpx3.intave.world.ChunkColumn;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
@@ -50,7 +50,7 @@ final class BubbleColumnPhysicsTest {
     User user = UserFactory.createFallback();
     user.meta().protocol().setProtocolVersion(protocol);
     var registry = Blocks.forProtocol(protocol);
-    user.world().stageChunkUpdate(0, 0, registry, ChunkColumnData.EMPTY, true).run();
+    user.world().stageChunkUpdate(0, 0, registry, ChunkColumn.EMPTY, true).run();
     var position = new BlockPosition(0, 64, 0);
     user.world().stageBlockUpdates(java.util.List.of(new BlockUpdate(position.above(), registry.defaultStateId(above)))).run();
     var state = registry.get(Material.BUBBLE_COLUMN).defaultBlockState().withProperty(BlockStateProperties.DRAG, false);

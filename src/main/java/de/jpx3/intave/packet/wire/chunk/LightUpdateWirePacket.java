@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -15,7 +15,7 @@ import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.mutable.MutableLightUpdatePacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
-import de.jpx3.intave.share.ChunkLightData;
+import de.jpx3.intave.world.ChunkLightData;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Arrays;

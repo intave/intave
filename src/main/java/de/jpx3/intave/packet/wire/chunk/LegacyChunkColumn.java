@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -11,10 +11,10 @@
 
 package de.jpx3.intave.packet.wire.chunk;
 
-import de.jpx3.intave.share.ChunkColumnData;
-import de.jpx3.intave.share.PalettedContainer;
-import de.jpx3.intave.share.PalettedContainerType;
-import de.jpx3.intave.share.ChunkSectionData;
+import de.jpx3.intave.world.ChunkColumn;
+import de.jpx3.intave.world.PalettedContainer;
+import de.jpx3.intave.world.PalettedContainerType;
+import de.jpx3.intave.world.ChunkSection;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
@@ -42,14 +42,14 @@ final class LegacyChunkColumn {
 		this.full = full;
 	}
 
-	LegacyChunkColumn(int x, int z, int mask, boolean full, ChunkColumnData data) {
+	LegacyChunkColumn(int x, int z, int mask, boolean full, ChunkColumn data) {
 		this(x, z, mask, highMask(mask, data), full);
 	}
 
-	private static int highMask(int mask, ChunkColumnData data) {
+	private static int highMask(int mask, ChunkColumn data) {
 		if (Integer.bitCount(mask) != data.sections().size()) throw new IllegalArgumentException("Incorrect section count");
 		int result = 0;
-		for (ChunkSectionData section : data.sections()) {
+		for (ChunkSection section : data.sections()) {
 			PalettedContainer blocks = section.blockStates();
 			for (int i = 0; i < 4096; i++) {
 				if (blocks.value(i) > 4095) {
@@ -66,13 +66,13 @@ final class LegacyChunkColumn {
 		return count * (sky ? 10240 : 8192) + Integer.bitCount(addMask) * 2048 + (full ? 256 : 0);
 	}
 
-	ChunkColumnData read(ByteBuf input, boolean sky) {
-		if (count == 0 && full && !input.isReadable()) return ChunkColumnData.EMPTY;
+	ChunkColumn read(ByteBuf input, boolean sky) {
+		if (count == 0 && full && !input.isReadable()) return ChunkColumn.EMPTY;
 		ByteBuf ids = input.readSlice(count * 4096);
 		ByteBuf meta = input.readSlice(count * 2048);
 		ByteBuf light = input.readSlice(count * 2048);
 		ByteBuf skyLight = input.readSlice(sky ? count * 2048 : 0);
-		List<ChunkSectionData> sections = new ArrayList<>(count);
+		List<ChunkSection> sections = new ArrayList<>(count);
 		for (int bits = mask; bits != 0; bits &= bits - 1) {
 			boolean high = (Integer.lowestOneBit(bits) & addMask) != 0;
 			int[] states = new int[4096];
@@ -82,17 +82,17 @@ final class LegacyChunkColumn {
 				states[i] = (extra & 15) << 12 | ids.readUnsignedByte() << 4 | (variants & 15);
 				states[i + 1] = (extra >>> 4) << 12 | ids.readUnsignedByte() << 4 | (variants >>> 4);
 			}
-			PalettedContainer blocks = PalettedContainer.direct(PalettedContainerType.BLOCK_STATES, 16, states);
-			sections.add(new ChunkSectionData(-1, -1, blocks, null, bytes(light, 2048), sky ? bytes(skyLight, 2048) : null));
+			PalettedContainer blocks = PalettedContainer.withoutPalette(PalettedContainerType.BLOCK_STATES, 16, states);
+			sections.add(new ChunkSection(-1, -1, blocks, null, bytes(light, 2048), sky ? bytes(skyLight, 2048) : null));
 		}
 		int[] biomes = new int[full ? 256 : 0];
 		for (int i = 0; i < biomes.length; i++) biomes[i] = input.readUnsignedByte();
-		return new ChunkColumnData(sections, biomes);
+		return new ChunkColumn(sections, biomes);
 	}
 
-	void write(ByteBuf out, ChunkColumnData data, boolean sky) {
-		List<ChunkSectionData> sections = data.sections();
-		for (ChunkSectionData section : sections) {
+	void write(ByteBuf out, ChunkColumn data, boolean sky) {
+		List<ChunkSection> sections = data.sections();
+		for (ChunkSection section : sections) {
 			PalettedContainer blocks = section.blockStates();
 			for (int i = 0; i < 4096; i++) {
 				int state = blocks.value(i);
@@ -100,17 +100,17 @@ final class LegacyChunkColumn {
 				out.writeByte(state >>> 4);
 			}
 		}
-		for (ChunkSectionData section : sections) writeNibbles(out, section.blockStates(), 0);
-		for (ChunkSectionData section : sections) {
+		for (ChunkSection section : sections) writeNibbles(out, section.blockStates(), 0);
+		for (ChunkSection section : sections) {
 			byte[] light = section.blockLight();
 			if (light == null || section.biomes() != null || (section.skyLight() != null) != sky) {
 				throw new IllegalArgumentException("Invalid legacy section");
 			}
 			out.writeBytes(light);
 		}
-		if (sky) for (ChunkSectionData section : sections) out.writeBytes(section.skyLight());
+		if (sky) for (ChunkSection section : sections) out.writeBytes(section.skyLight());
 		int bits = mask;
-		for (ChunkSectionData section : sections) {
+		for (ChunkSection section : sections) {
 			if ((Integer.lowestOneBit(bits) & addMask) != 0) writeNibbles(out, section.blockStates(), 12);
 			bits &= bits - 1;
 		}

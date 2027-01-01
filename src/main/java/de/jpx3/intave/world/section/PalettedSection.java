@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -14,12 +14,11 @@ package de.jpx3.intave.world.section;
 import de.jpx3.intave.block.BlockRegistry;
 import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.state.BlockState;
-import de.jpx3.intave.share.PalettedContainer;
-import de.jpx3.intave.share.PalettedContainerType;
+import de.jpx3.intave.world.PalettedContainer;
+import de.jpx3.intave.world.PalettedContainerType;
 
 import java.util.Arrays;
 
-/** Keep the exact wire IDs, including legacy metadata aliases. Only edited layers need unpacking. */
 public final class PalettedSection extends AbstractSection {
 	private final BlockRegistry registry;
 	private final PalettedContainer palette;
@@ -106,6 +105,11 @@ public final class PalettedSection extends AbstractSection {
 
 	public PalettedContainer baseContainer() {
 		return palette;
+	}
+
+	@Override
+	public boolean hasPrivateLayer(int localY) {
+		return layers != null && layers[localY] != null;
 	}
 
 	public int layerBytes() {

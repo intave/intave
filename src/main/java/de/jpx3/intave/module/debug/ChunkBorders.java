@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -19,7 +19,7 @@ import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.world.WorldHeight;
+import de.jpx3.intave.world.WorldBounds;
 
 import java.util.function.Consumer;
 import java.util.function.IntUnaryOperator;
@@ -31,7 +31,7 @@ final class ChunkBorders implements DebugOverlay {
   private DebugWireframe chunk;
   private DebugWireframe section;
   private Position center;
-  private WorldHeight.Bounds bounds;
+  private WorldBounds bounds;
 
   @Override
   public IntStream entityIds() {
@@ -42,7 +42,7 @@ final class ChunkBorders implements DebugOverlay {
   void update(User user, Position position, IntUnaryOperator allocate, Consumer<int[]> destroy) {
     int blockY = position.getBlockY();
     Position next = Position.of((position.chunkX() << 4) + 8, (blockY & ~15) + 8, (position.chunkZ() << 4) + 8);
-    WorldHeight.Bounds height = user.blocks().heightBounds();
+    WorldBounds height = user.blocks().heightBounds();
     boolean inside = height.contains(blockY);
     if (next.equals(center) && bounds == height && inside == (section != null)) return;
     center = next;

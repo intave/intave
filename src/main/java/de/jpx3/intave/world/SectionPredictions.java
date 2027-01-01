@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -21,10 +21,10 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 final class SectionPredictions implements SectionView {
 	private static final int INITIAL_CAPACITY = 4;
 	private final Int2ObjectOpenHashMap<Prediction> blocks = new Int2ObjectOpenHashMap<>(INITIAL_CAPACITY);
-	private ChunkColumn column;
+	private ClientChunkColumn column;
 	private int sectionIndex;
 
-	void attachTo(ChunkColumn column, int sectionIndex) {
+	void attachTo(ClientChunkColumn column, int sectionIndex) {
 		this.column = column;
 		this.sectionIndex = sectionIndex;
 		column.setSectionPredictions(sectionIndex, this);

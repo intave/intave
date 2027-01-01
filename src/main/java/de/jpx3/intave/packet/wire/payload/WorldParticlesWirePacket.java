@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -31,22 +31,36 @@ public final class WorldParticlesWirePacket extends PassthroughWirePacket {
 		super(payload);
 	}
 
+	public static WorldParticlesWirePacket happyVillager(int protocol, Position position) {
+		return simpleParticle(protocol, position, "happyVillager", happyVillagerId(protocol), 0, 1);
+	}
+
 	public static WorldParticlesWirePacket stationaryMarker(int protocol, Position position) {
 		if (protocol >= VER_1_19_4) {
 			throw new IllegalArgumentException("Use display entities for protocol " + protocol);
 		}
-		ByteBuf output = Unpooled.buffer();
+		// Count zero passes the offsets directly to a single sprite. The stationary
+		// explosion particle uses 2 - xSpeed as its half-width, in blocks.
+		return simpleParticle(protocol, position, "largeexplode", explosionParticleId(protocol), 2.0f - 1.0f / 32, 0);
+	}
+
+	private static WorldParticlesWirePacket simpleParticle(int protocol, Position position, String legacyName,
+	                                                       int id, float offsetX, int count) {
+		ByteBuf output = Unpooled.buffer(64);
 		try {
+			boolean trailingId = protocol >= VER_1_20_5 && protocol < VER_26_3;
 			if (protocol == VER_1_7_10) {
-				VARINT_STRING.encode(output, "largeexplode");
+				VARINT_STRING.encode(output, legacyName);
 			} else {
-				int id = explosionParticleId(protocol);
-				if (protocol >= VER_1_19) {
-					VARINT.encode(output, id);
-				} else {
+				if (protocol < VER_1_19) {
 					output.writeInt(id);
+				} else if (!trailingId) {
+					VARINT.encode(output, id);
 				}
-				output.writeBoolean(false);
+				output.writeBoolean(false); // Override particle limiter
+				if (protocol >= VER_1_21_4) {
+					output.writeBoolean(false); // Always show
+				}
 			}
 			if (protocol >= VER_1_15) {
 				Position.STREAM_CODEC.encode(output, position);
@@ -56,17 +70,75 @@ public final class WorldParticlesWirePacket extends PassthroughWirePacket {
 				output.writeFloat((float) position.getZ());
 			}
 
-			// Count zero passes the offsets directly to a single sprite. The stationary
-			// explosion particle uses 2 - xSpeed as its half-width, in blocks.
-			output.writeFloat(2.0f - 1.0f / 32);
+			output.writeFloat(offsetX);
 			output.writeFloat(0);
 			output.writeFloat(0);
 			output.writeFloat(1);
-			output.writeInt(0);
-			return new WorldParticlesWirePacket(PAYLOAD.decode(output));
+			if (protocol >= VER_26_3) {
+				// Speed is per axis starting in 26.3.
+				output.writeFloat(1);
+				output.writeFloat(1);
+				VARINT.encode(output, count);
+				VARINT.encode(output, 0); // Default randomization
+			} else {
+				output.writeInt(count);
+			}
+			if (trailingId) {
+				VARINT.encode(output, id);
+			}
+			return STREAM_CODEC.decode(output);
 		} finally {
 			output.release();
 		}
+	}
+
+	private static int happyVillagerId(int protocol) {
+		if (protocol < VER_1_13) {
+			return 21;
+		}
+		if (protocol < VER_1_14) {
+			return 24;
+		}
+		if (protocol < VER_1_16) {
+			return 28;
+		}
+		if (protocol < VER_1_17) {
+			return 30;
+		}
+		if (protocol < VER_1_18) {
+			return 32;
+		}
+		if (protocol < VER_1_19) {
+			return 31;
+		}
+		if (protocol < VER_1_19_4) {
+			return 35;
+		}
+		if (protocol == VER_1_19_4 || protocol == VER_1_20_3) {
+			return 38;
+		}
+		if (protocol < VER_1_20_3) {
+			return 36;
+		}
+		if (protocol < VER_1_21_4) {
+			return 40;
+		}
+		if (protocol < VER_1_21_5) {
+			return 41;
+		}
+		if (protocol < VER_1_21_9) {
+			return 42;
+		}
+		if (protocol < VER_26_2) {
+			return 43;
+		}
+		if (protocol < VER_26_3) {
+			return 50;
+		}
+		if (protocol < VER_26_4) {
+			return 53;
+		}
+		return 54;
 	}
 
 	private static int explosionParticleId(int protocol) {

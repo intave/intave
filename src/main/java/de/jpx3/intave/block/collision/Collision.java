@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -36,7 +36,7 @@ import de.jpx3.intave.share.MutableBlockPosition;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.world.WorldHeight;
+import de.jpx3.intave.world.WorldBounds;
 import de.jpx3.intave.world.section.SectionView;
 
 import java.util.ArrayList;
@@ -114,7 +114,7 @@ public final class Collision {
     }
 
     BlockView blocks = user.blocks();
-    WorldHeight.Bounds bounds = blocks.heightBounds();
+    WorldBounds bounds = blocks.heightBounds();
     int minX = floor(box.minX);
     int maxX = floor(box.maxX);
     int minY = Math.max(floor(box.minY) - 1, bounds.minimum);
@@ -231,7 +231,7 @@ public final class Collision {
     int minZ = floor(playerBox.minZ);
     int maxZ = floor(playerBox.maxZ);
     BlockView stateAccess = user.blocks();
-    WorldHeight.Bounds bounds = stateAccess.heightBounds();
+    WorldBounds bounds = stateAccess.heightBounds();
     int ystart = Math.max(minY - 1, bounds.minimum);
     maxY = Math.min(maxY, bounds.maximumExclusive - 1);
     int collisionLimitAdjusted = scaleAdjustedCollisionLimitOf(user);

@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -14,6 +14,9 @@ package de.jpx3.intave.share;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableMapChunkPacket;
+import de.jpx3.intave.world.ChunkColumn;
+import de.jpx3.intave.world.ChunkSection;
+import de.jpx3.intave.world.PalettedContainer;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
@@ -24,11 +27,12 @@ import java.util.Collections;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.*;
 import static de.jpx3.intave.packet.wire.chunk.ChunkPacketFixtures.*;
-import static de.jpx3.intave.share.PalettedContainerType.BIOMES;
-import static de.jpx3.intave.share.PalettedContainerType.BLOCK_STATES;
+import static de.jpx3.intave.world.PalettedContainerFixtures.withValue;
+import static de.jpx3.intave.world.PalettedContainerType.BIOMES;
+import static de.jpx3.intave.world.PalettedContainerType.BLOCK_STATES;
 import static org.junit.jupiter.api.Assertions.*;
 
-final class ChunkColumnDataCodecTest {
+final class ChunkColumnCodecTest {
 	@Test
 	void protocol340RoundTripsWhenTheWrongSkyLightLayoutReadsAnOversizedVarInt() {
 		byte[] fullLight = new byte[2048];
@@ -64,7 +68,7 @@ final class ChunkColumnDataCodecTest {
 		ByteBuf input = Unpooled.buffer();
 		try {
 			input.writeByte(9).writeByte(4).writeLong(-1L);
-			assertThrows(RuntimeException.class, () -> ChunkColumnData.streamCodec(340, 1, false).decode(input));
+			assertThrows(RuntimeException.class, () -> ChunkColumn.streamCodec(340, 1, false).decode(input));
 		} finally { input.release(); }
 	}
 
@@ -73,11 +77,11 @@ final class ChunkColumnDataCodecTest {
 		for (int protocol : new int[] {47, 107, 110, 340, 393, 404, 477}) {
 			for (boolean full : new boolean[] {false, true}) for (boolean sky : new boolean[] {false, true}) {
 				MutableMapChunkPacket packet = roundTrip(CLIENTBOUND, PacketType.Server.MAP_CHUNK, protocol, output -> chunk(output, protocol, full, sky));
-				ChunkColumnData data = packet.chunkData();
+				ChunkColumn data = packet.chunkData();
 				assertEquals(full ? 256 : 0, data.biomeIds().length);
 				if (full) assertEquals(protocol < 393 ? 255 : 511, data.biomeIds()[255]);
 				for (int i = 0; i < 2; i++) {
-					ChunkSectionData section = data.sections().get(i);
+					ChunkSection section = data.sections().get(i);
 					assertEquals(256, section.blockStates().value(16));
 					if (protocol < 477) {
 						assertEquals(0x12 + i, section.blockLight()[0]);
@@ -95,10 +99,10 @@ final class ChunkColumnDataCodecTest {
 	@Test
 	void paletteEditsAreEncodedThroughTheChunkPacket() {
 		MutableMapChunkPacket packet = roundTrip(CLIENTBOUND, PacketType.Server.MAP_CHUNK, 770, output -> chunk(output, 770, true));
-		ChunkSectionData previous = packet.chunkData().sections().get(0);
-		PalettedContainer blocks = previous.blockStates().withValue(4095, 30000, 15);
-		PalettedContainer biomes = previous.biomes().withValue(63, 300, 9);
-		packet.setChunkData(new ChunkColumnData(Collections.singletonList(new ChunkSectionData(previous.nonAirCount(), blocks, biomes))));
+		ChunkSection previous = packet.chunkData().sections().get(0);
+		PalettedContainer blocks = withValue(previous.blockStates(), 4095, 30000, 15);
+		PalettedContainer biomes = withValue(previous.biomes(), 63, 300, 9);
+		packet.setChunkData(new ChunkColumn(Collections.singletonList(new ChunkSection(previous.nonAirCount(), blocks, biomes))));
 		ByteBuf output = Unpooled.buffer();
 		try {
 			encodePayload(packet, output);
@@ -116,14 +120,14 @@ final class ChunkColumnDataCodecTest {
 		ByteBuf input = Unpooled.buffer(), output = Unpooled.buffer();
 		try {
 			input.writeByte(0);
-			StreamCodec<ByteBuf, ByteBuf, ChunkColumnData> codec = ChunkColumnData.streamCodec(47, 0, true);
-			ChunkColumnData unload = codec.decode(input);
+			StreamCodec<ByteBuf, ByteBuf, ChunkColumn> codec = ChunkColumn.streamCodec(47, 0, true);
+			ChunkColumn unload = codec.decode(input);
 			assertTrue(unload.sections().isEmpty());
 			assertEquals(0, unload.biomeIds().length);
 			codec.encode(output, unload);
 			assertEquals(0, output.readUnsignedByte());
 			output.clear();
-			codec.encode(output, new ChunkColumnData(Collections.emptyList(), new int[256]));
+			codec.encode(output, new ChunkColumn(Collections.emptyList(), new int[256]));
 			assertEquals(256, codec.decode(output).biomeIds().length);
 			assertFalse(output.isReadable());
 		} finally {
@@ -140,22 +144,22 @@ final class ChunkColumnDataCodecTest {
 			int validSize = body.readableBytes();
 			varInt(input, validSize + 1);
 			input.writeBytes(body, 0, validSize).writeByte(0);
-			assertThrows(RuntimeException.class, () -> ChunkColumnData.streamCodec(770, -1, true).decode(input));
+			assertThrows(RuntimeException.class, () -> ChunkColumn.streamCodec(770, -1, true).decode(input));
 			input.clear();
 			varInt(input, validSize - 1);
 			input.writeBytes(body, 0, validSize - 1);
-			assertThrows(RuntimeException.class, () -> ChunkColumnData.streamCodec(770, -1, true).decode(input));
+			assertThrows(RuntimeException.class, () -> ChunkColumn.streamCodec(770, -1, true).decode(input));
 			input.clear();
 			varInt(input, validSize + 1);
 			input.writeBytes(body, 0, validSize);
-			assertThrows(IllegalArgumentException.class, () -> ChunkColumnData.streamCodec(770, -1, true).decode(input));
+			assertThrows(IllegalArgumentException.class, () -> ChunkColumn.streamCodec(770, -1, true).decode(input));
 			input.clear();
-			varInt(input, ChunkColumnData.MAX_BYTES + 1);
-			assertThrows(IllegalArgumentException.class, () -> ChunkColumnData.streamCodec(770, -1, true).decode(input));
+			varInt(input, ChunkColumn.MAX_BYTES + 1);
+			assertThrows(IllegalArgumentException.class, () -> ChunkColumn.streamCodec(770, -1, true).decode(input));
 			input.clear().writeByte(0);
-			assertThrows(RuntimeException.class, () -> ChunkColumnData.streamCodec(755, 1, true).decode(input));
+			assertThrows(RuntimeException.class, () -> ChunkColumn.streamCodec(755, 1, true).decode(input));
 			input.clear();
-			assertThrows(IllegalArgumentException.class, () -> ChunkColumnData.streamCodec(755, 1, true).encode(input, ChunkColumnData.EMPTY));
+			assertThrows(IllegalArgumentException.class, () -> ChunkColumn.streamCodec(755, 1, true).encode(input, ChunkColumn.EMPTY));
 		} finally {
 			input.release();
 			body.release();
@@ -164,31 +168,31 @@ final class ChunkColumnDataCodecTest {
 
 	@Test
 	void modernSectionsValidateCountsAndRequiredPalettes() {
-		PalettedContainer blocks = PalettedContainer.single(BLOCK_STATES, 0), biomes = PalettedContainer.single(BIOMES, 1);
+		PalettedContainer blocks = PalettedContainer.uniform(BLOCK_STATES, 0), biomes = PalettedContainer.uniform(BIOMES, 1);
 		ByteBuf input = Unpooled.buffer();
 		try {
-			StreamCodec<ByteBuf, ByteBuf, ChunkSectionData> codec = ChunkSectionData.streamCodec(774, false);
-			codec.encode(input, new ChunkSectionData(8192, blocks, biomes));
+			StreamCodec<ByteBuf, ByteBuf, ChunkSection> codec = ChunkSection.streamCodec(774, false);
+			codec.encode(input, new ChunkSection(8192, blocks, biomes));
 			assertEquals(8192, codec.decode(input).nonAirCount());
 			input.clear();
-			assertThrows(IllegalArgumentException.class, () -> new ChunkSectionData(Short.MIN_VALUE, blocks, biomes));
-			assertThrows(IllegalArgumentException.class, () -> new ChunkSectionData(0, -2, blocks, biomes, null, null));
-			assertThrows(IllegalArgumentException.class, () -> new ChunkSectionData(8193, blocks, biomes));
-			assertThrows(IllegalArgumentException.class, () -> new ChunkSectionData(8193, 0, blocks, biomes, null, null));
-			assertThrows(IllegalArgumentException.class, () -> new ChunkSectionData(0, 4097, blocks, biomes, null, null));
-			assertThrows(IllegalArgumentException.class, () -> codec.encode(input, new ChunkSectionData(-1, blocks, biomes)));
-			assertThrows(IllegalArgumentException.class, () -> ChunkSectionData.streamCodec(775, false).encode(input, new ChunkSectionData(0, blocks, biomes)));
+			assertThrows(IllegalArgumentException.class, () -> new ChunkSection(Short.MIN_VALUE, blocks, biomes));
+			assertThrows(IllegalArgumentException.class, () -> new ChunkSection(0, -2, blocks, biomes, null, null));
+			assertThrows(IllegalArgumentException.class, () -> new ChunkSection(8193, blocks, biomes));
+			assertThrows(IllegalArgumentException.class, () -> new ChunkSection(8193, 0, blocks, biomes, null, null));
+			assertThrows(IllegalArgumentException.class, () -> new ChunkSection(0, 4097, blocks, biomes, null, null));
+			assertThrows(IllegalArgumentException.class, () -> codec.encode(input, new ChunkSection(-1, blocks, biomes)));
+			assertThrows(IllegalArgumentException.class, () -> ChunkSection.streamCodec(775, false).encode(input, new ChunkSection(0, blocks, biomes)));
 			input.clear();
-			ChunkSectionData section = new ChunkSectionData(8192, 2, blocks, biomes, null, null);
-			ChunkSectionData.streamCodec(775, false).encode(input, section);
+			ChunkSection section = new ChunkSection(8192, 2, blocks, biomes, null, null);
+			ChunkSection.streamCodec(775, false).encode(input, section);
 			assertEquals(8192, input.getUnsignedShort(0));
 			assertEquals(2, input.getUnsignedShort(2));
-			ChunkSectionData decoded = ChunkSectionData.streamCodec(775, false).decode(input);
+			ChunkSection decoded = ChunkSection.streamCodec(775, false).decode(input);
 			assertEquals(8192, decoded.nonAirCount());
 			assertEquals(2, decoded.fluidCount());
 			assertFalse(input.isReadable());
 			input.clear();
-			assertThrows(NullPointerException.class, () -> ChunkSectionData.streamCodec(770, false).encode(input, new ChunkSectionData(0, blocks, null)));
+			assertThrows(NullPointerException.class, () -> ChunkSection.streamCodec(770, false).encode(input, new ChunkSection(0, blocks, null)));
 		} finally { input.release(); }
 	}
 
@@ -196,18 +200,18 @@ final class ChunkColumnDataCodecTest {
 	void sectionAndBiomeCollectionsDoNotExposeMutableState() {
 		byte[] light = new byte[2048];
 		light[0] = 12;
-		ChunkSectionData section = new ChunkSectionData(-1, -1, PalettedContainer.single(BLOCK_STATES, 1), null, light, null);
+		ChunkSection section = new ChunkSection(-1, -1, PalettedContainer.uniform(BLOCK_STATES, 1), null, light, null);
 		light[0] = 99;
 		section.blockLight()[0] = 99;
 		assertEquals(12, section.blockLight()[0]);
 		int[] biomes = new int[256];
 		biomes[0] = 7;
-		ChunkColumnData data = new ChunkColumnData(Collections.singletonList(section), biomes);
+		ChunkColumn data = new ChunkColumn(Collections.singletonList(section), biomes);
 		biomes[0] = 99;
 		data.biomeIds()[0] = 99;
 		assertEquals(7, data.biomeIds()[0]);
 		assertThrows(UnsupportedOperationException.class, () -> data.sections().clear());
-		assertThrows(IllegalArgumentException.class, () -> new ChunkColumnData(Collections.emptyList(), new int[255]));
+		assertThrows(IllegalArgumentException.class, () -> new ChunkColumn(Collections.emptyList(), new int[255]));
 	}
 }
 

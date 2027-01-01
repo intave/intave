@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -22,8 +22,14 @@ import static de.jpx3.intave.block.shape.BlockShapes.column;
 import static de.jpx3.intave.block.shape.BlockShapes.legacyColumn;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_13;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_11;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_17;
 
 public final class TallGrassBlock extends BushBlock {
+	private static final BlockProperties LEGACY_OFFSET = BlockProperties.builder()
+		.noCollision()
+		.offsetType(OffsetType.XYZ)
+		.maxVerticalOffset(0.2D)
+		.build();
 	private static final BlockShape SHAPE = column(12, 0, 13);
 	private static final BlockShape LEGACY = legacyColumn(6.4F, 12.8F);
 
@@ -40,7 +46,7 @@ public final class TallGrassBlock extends BushBlock {
 		if (protocolVersion < VER_1_11) {
 			return BlockProperties.NO_COLLISION;
 		}
-		return super.properties(protocolVersion);
+		return protocolVersion < VER_1_17 ? LEGACY_OFFSET : super.properties(protocolVersion);
 	}
 
 	@Override

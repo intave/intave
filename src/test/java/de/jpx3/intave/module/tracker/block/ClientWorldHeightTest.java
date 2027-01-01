@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -27,10 +27,10 @@ import de.jpx3.intave.packet.wire.connection.ConfigurationAckWirePacket;
 import de.jpx3.intave.packet.wire.connection.HandshakeWirePacket;
 import de.jpx3.intave.packet.wire.connection.JoinGameFixture;
 import de.jpx3.intave.registry.PacketTypeRegistries;
-import de.jpx3.intave.share.ChunkColumnData;
-import de.jpx3.intave.share.PalettedContainer;
-import de.jpx3.intave.share.PalettedContainerType;
-import de.jpx3.intave.share.ChunkSectionData;
+import de.jpx3.intave.world.ChunkColumn;
+import de.jpx3.intave.world.PalettedContainer;
+import de.jpx3.intave.world.PalettedContainerType;
+import de.jpx3.intave.world.ChunkSection;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
@@ -78,13 +78,13 @@ final class ClientWorldHeightTest {
       var world = user.world();
       linker.linkSubscriptionsIn(new BlockUpdateTracker());
       PacketEventBus.dispatch(new PacketSendEvent(user, join(protocol)));
-      ChunkSectionData empty = new ChunkSectionData(0, PalettedContainer.single(PalettedContainerType.BLOCK_STATES, 0), null);
-      ChunkSectionData section = new ChunkColumnData(List.of(empty, empty)).sections().get(1);
+      ChunkSection empty = new ChunkSection(0, PalettedContainer.uniform(PalettedContainerType.BLOCK_STATES, 0), null);
+      ChunkSection section = new ChunkColumn(List.of(empty, empty)).sections().get(1);
       assertEquals(protocol < 755 ? 1 : -7, section.absoluteSectionY(world.knownDimensionBounds()));
       assertEquals(1, section.relativeSectionY());
       var registry = Blocks.forProtocol(protocol);
-      world.stageChunkUpdate(-15, 15, registry, ChunkColumnData.EMPTY, true).run();
-      world.stageChunkUpdate(-16, 15, registry, ChunkColumnData.EMPTY, true).run();
+      world.stageChunkUpdate(-15, 15, registry, ChunkColumn.EMPTY, true).run();
+      world.stageChunkUpdate(-16, 15, registry, ChunkColumn.EMPTY, true).run();
       assertTrue(world.isChunkLoaded(-15, 15));
       assertEquals(protocol < 477, world.isChunkLoaded(-16, 15));
       if (protocol < 755) {
@@ -104,7 +104,7 @@ final class ClientWorldHeightTest {
       PacketEventBus.dispatch(new PacketSendEvent(user, respawn));
       assertEquals(protocol >= 759 && protocol < 766 ? 3 : -3, section.absoluteSectionY(world.knownDimensionBounds()));
       assertFalse(world.isChunkLoaded(-15, 15));
-      world.stageChunkUpdate(16, 0, registry, ChunkColumnData.EMPTY, true).run();
+      world.stageChunkUpdate(16, 0, registry, ChunkColumn.EMPTY, true).run();
       assertFalse(world.isChunkLoaded(16, 0));
       if (protocol >= 766) {
         respawn.setDimensionTypeId(1);

@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -9,7 +9,7 @@
  *   https://polyformproject.org/licenses/perimeter/1.0.0/
  */
 
-package de.jpx3.intave.share;
+package de.jpx3.intave.world;
 
 import com.viaversion.nbt.tag.CompoundTag;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;

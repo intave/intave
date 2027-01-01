@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -19,7 +19,7 @@ import de.jpx3.intave.block.view.BlockView;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.RawVector3d;
-import de.jpx3.intave.world.WorldHeight;
+import de.jpx3.intave.world.WorldBounds;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 
 import java.util.ArrayList;
@@ -40,7 +40,7 @@ final class NearbyBlockTracker {
 		new Long2ObjectLinkedOpenHashMap<>();
 	private double lookAheadDistance;
 	private BlockView previousView;
-	private WorldHeight.Bounds previousHeight;
+	private WorldBounds previousHeight;
 	private BlockView.Region previousRegion;
 	private boolean evicted;
 
@@ -75,7 +75,7 @@ final class NearbyBlockTracker {
 		int maxX = floor(playerBoundingBox.maxX + NEARBY_BLOCK_RADIUS + Math.max(0.0D, extendX));
 		int maxY = floor(playerBoundingBox.maxY + NEARBY_BLOCK_RADIUS + Math.max(0.0D, extendY));
 		int maxZ = floor(playerBoundingBox.maxZ + NEARBY_BLOCK_RADIUS + Math.max(0.0D, extendZ));
-		WorldHeight.Bounds height = blockView.heightBounds();
+		WorldBounds height = blockView.heightBounds();
 		BlockView.Region previous = previousView == blockView && previousHeight == height ? previousRegion : null;
 		BlockView.Region next = previous != null && previous.matches(minX, minY, minZ, maxX, maxY, maxZ)
 			? previous : new BlockView.Region(minX, minY, minZ, maxX, maxY, maxZ);

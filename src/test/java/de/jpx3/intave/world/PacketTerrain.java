@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -16,7 +16,6 @@ import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BlockUpdate;
-import de.jpx3.intave.share.ChunkColumnData;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -56,7 +55,7 @@ public final class PacketTerrain {
   public static Runnable pendingChunk(User user, int x, int z) {
     int protocol = user.protocolVersion();
     var registry = Blocks.forProtocol(Blocks.supportedProtocolVersions().contains(protocol) ? protocol : Blocks.LATEST_PROTOCOL);
-    return user.world().stageChunkUpdate(x, z, registry, ChunkColumnData.EMPTY, true);
+    return user.world().stageChunkUpdate(x, z, registry, ChunkColumn.EMPTY, true);
   }
 
   public static void put(User user, BlockPosition position, Material type) {
@@ -69,7 +68,7 @@ public final class PacketTerrain {
     int x = position.getX() >> 4;
     int z = position.getZ() >> 4;
     if (!world.isChunkLoaded(x, z)) {
-      world.stageChunkUpdate(x, z, registry, ChunkColumnData.EMPTY, true).run();
+      world.stageChunkUpdate(x, z, registry, ChunkColumn.EMPTY, true).run();
     }
     world.stageBlockUpdates(List.of(new BlockUpdate(position, registry.stateId(state)))).run();
   }

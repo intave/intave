@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -30,7 +30,7 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.world.WorldHeight;
+import de.jpx3.intave.world.WorldBounds;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
@@ -112,7 +112,7 @@ public final class DesyncWatchdog extends Module {
             if (!user.blocks().isChunkLoaded(x >> 4, z >> 4)) {
               return;
             }
-            WorldHeight.Bounds bounds = user.blocks().heightBounds();
+            WorldBounds bounds = user.blocks().heightBounds();
             while (bounds.contains(location.getBlockY()) && !user.blocks().typeAt(x, location.getBlockY(), z).isAir()) {
               location.add(0, 1, 0);
             }

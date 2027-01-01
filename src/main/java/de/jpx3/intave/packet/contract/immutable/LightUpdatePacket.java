@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -13,7 +13,7 @@ package de.jpx3.intave.packet.contract.immutable;
 
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
-import de.jpx3.intave.share.ChunkLightData;
+import de.jpx3.intave.world.ChunkLightData;
 
 public interface LightUpdatePacket extends Packet, ChunkAddressed {
 	ChunkLightData lightData();

@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -107,6 +107,13 @@ final class BlockShapeCodecTest {
 		BlockShape world = roundTrip(decoded.toWorldSpace(position));
 		assertSameBoxes(shape.toWorldSpace(position), world);
 		assertSameBoxes(shape.toWorldSpace(BlockPosition.ORIGIN), world.toLocalSpace(position).toWorldSpace(BlockPosition.ORIGIN));
+	}
+
+	@Test
+	void positionDependentOffsetsKeepTheirCustomVerticalRange() {
+		BlockProperties properties = BlockProperties.builder().offsetType(OffsetType.XYZ).maxVerticalOffset(0.1F).build();
+		BlockShape shape = new ShiftedBlockShape(BlockShapes.originCube(), properties);
+		assertSameBoxes(shape.toWorldSpace(BlockPosition.ORIGIN), roundTrip(shape).toWorldSpace(BlockPosition.ORIGIN));
 	}
 
 	@Test

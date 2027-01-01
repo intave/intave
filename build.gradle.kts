@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -252,6 +252,16 @@ registerBenchmarkTask(
 
 tasks.named<JavaExec>("benchmarkPacketWorld") {
   args("de.jpx3.intave.world.PacketWorldBenchmark")
+}
+
+registerBenchmarkTask(
+  "stressPacketWorld",
+  "Checks moving packet worlds under load. Optional arguments are client count, moves and event loop count.",
+  "de.jpx3.intave.world.PacketWorldStressTest",
+)
+
+tasks.named<JavaExec>("stressPacketWorld") {
+  maxHeapSize = "512m"
 }
 
 registerBenchmarkTask(
@@ -942,6 +952,7 @@ fun registerPaperTestTask(serverVersion: String, javaVersion: Int) {
       serverJar(File("libs/servers/paper-1.21.7-15.jar"))
     }
     runDirectory(File("runs/test_${serverVersion}-j$javaVersion"))
+    args("--host", "127.0.0.1", "--port", "0")
     jvmArgs("-Dcom.mojang.eula.agree=true")
     jvmArgs("-Dintave.test.success=shutdown")
     javaLauncher.set(

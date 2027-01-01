@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -15,7 +15,6 @@ import com.viaversion.nbt.tag.CompoundTag;
 import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.codec.NbtCodec;
 import de.jpx3.intave.share.MinecraftKey;
-import de.jpx3.intave.world.WorldHeight.Bounds;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -26,18 +25,18 @@ import static de.jpx3.intave.codec.NbtCodecs.entryListCodec;
 
 public final class DimensionTypes {
   public static final MinecraftKey REGISTRY_KEY = MinecraftKey.withDefaultNamespace("dimension_type");
-  public static final Bounds LEGACY = new Bounds(0, 256);
-  public static final Bounds OVERWORLD = new Bounds(-64, 320);
+  public static final WorldBounds LEGACY = new WorldBounds(0, 256);
+  public static final WorldBounds OVERWORLD = new WorldBounds(-64, 320);
 
-  private static final NbtCodec<Map<MinecraftKey, Bounds>> REGISTRY_CODEC = entryListCodec(
-    "name", MinecraftKey.NBT_CODEC, "element", Bounds.NBT_CODEC, null
+  private static final NbtCodec<Map<MinecraftKey, WorldBounds>> REGISTRY_CODEC = entryListCodec(
+    "name", MinecraftKey.NBT_CODEC, "element", WorldBounds.NBT_CODEC, null
   ).fieldOf("value").fieldOf(REGISTRY_KEY.fullKey());
 
-  private Map<MinecraftKey, Bounds> boundsByKey = Collections.emptyMap();
-  private final List<Bounds> boundsById = new ArrayList<>();
+  private Map<MinecraftKey, WorldBounds> boundsByKey = Collections.emptyMap();
+  private final List<WorldBounds> boundsById = new ArrayList<>();
 
-  public static @Nullable Bounds bounds(@Nullable CompoundTag type) {
-    return Bounds.NBT_CODEC.decodeOrNull(type);
+  public static @Nullable WorldBounds bounds(@Nullable CompoundTag type) {
+    return WorldBounds.NBT_CODEC.decodeOrNull(type);
   }
 
   /** 1.19 through 1.20.4 send a single registry compound and reference types by key. */
@@ -50,7 +49,7 @@ public final class DimensionTypes {
     boundsById.add(type == null ? knownPackBounds(key) : bounds(type));
   }
 
-  private static @Nullable Bounds knownPackBounds(MinecraftKey key) {
+  private static @Nullable WorldBounds knownPackBounds(MinecraftKey key) {
     switch (key.fullKey()) {
       case "minecraft:overworld":
       case "minecraft:overworld_caves":
@@ -63,11 +62,11 @@ public final class DimensionTypes {
     }
   }
 
-  public @Nullable Bounds get(MinecraftKey key) {
+  public @Nullable WorldBounds get(MinecraftKey key) {
     return boundsByKey.get(key);
   }
 
-  public @Nullable Bounds get(int id) {
+  public @Nullable WorldBounds get(int id) {
     return id >= 0 && id < boundsById.size() ? boundsById.get(id) : null;
   }
 }

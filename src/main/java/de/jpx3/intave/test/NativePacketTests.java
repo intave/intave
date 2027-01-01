@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -34,7 +34,7 @@ import de.jpx3.intave.packet.wire.connection.ResourcePackStatusWirePacket;
 import de.jpx3.intave.packet.wire.cookie.CookieResponseWirePacket;
 import de.jpx3.intave.player.ItemProperties;
 import de.jpx3.intave.share.BlockPosition;
-import de.jpx3.intave.share.ChunkColumnData;
+import de.jpx3.intave.world.ChunkColumn;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.user.User;
@@ -101,7 +101,7 @@ public final class NativePacketTests extends IntegrationTests {
     UserRepository.manuallyRegisterUser(player, user);
     try {
       BlockView blocks = user.blocks();
-      user.world().stageChunkUpdate(0, 0, Blocks.forProtocol(user.protocolVersion()), ChunkColumnData.EMPTY, true).run();
+      user.world().stageChunkUpdate(0, 0, Blocks.forProtocol(user.protocolVersion()), ChunkColumn.EMPTY, true).run();
       user.world().predictBlockState(0, 64, 0, Blocks.get(Material.STONE).defaultBlockState(), 37);
       user.world().predictBlockState(1, 64, 0, Blocks.get(Material.STONE).defaultBlockState(), 38);
       de.jpx3.intave.item.ItemStack stone = new de.jpx3.intave.item.ItemStack(

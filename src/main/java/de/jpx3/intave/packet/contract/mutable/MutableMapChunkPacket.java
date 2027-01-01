@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -12,10 +12,10 @@
 package de.jpx3.intave.packet.contract.mutable;
 
 import de.jpx3.intave.packet.contract.immutable.MapChunkPacket;
-import de.jpx3.intave.share.ChunkColumnData;
+import de.jpx3.intave.world.ChunkColumn;
 
 public interface MutableMapChunkPacket extends MapChunkPacket, MutableChunkAddressed, Mutable {
-	void setChunkData(ChunkColumnData chunkData);
+	void setChunkData(ChunkColumn chunkData);
 
 	void setFullChunk(boolean fullChunk);
 

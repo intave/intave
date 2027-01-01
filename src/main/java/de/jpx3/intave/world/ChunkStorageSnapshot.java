@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -11,7 +11,6 @@
 
 package de.jpx3.intave.world;
 
-import de.jpx3.intave.share.PalettedContainer;
 import de.jpx3.intave.world.section.PalettedSection;
 
 import java.util.ArrayList;
@@ -25,11 +24,11 @@ public final class ChunkStorageSnapshot {
 	public final List<PalettedContainer> containers;
 	public final long layerBytes;
 
-	ChunkStorageSnapshot(Collection<ChunkColumn> columns) {
+	ChunkStorageSnapshot(Collection<ClientChunkColumn> columns) {
 		columnCount = columns.size();
 		List<PalettedContainer> bases = new ArrayList<>();
 		long bytes = 0;
-		for (ChunkColumn column : columns) {
+		for (ClientChunkColumn column : columns) {
 			for (PalettedSection section : column.sections) {
 				if (section != null) {
 					bases.add(section.baseContainer());

@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -410,6 +410,8 @@ public final class BaseStage extends CommandStage {
     COLLISIONS(MessageChannel.DEBUG_COLLISIONS),
     WATER(MessageChannel.DEBUG_WATER),
     BLOCK(MessageChannel.DEBUG_BLOCK),
+    BLOCKS(MessageChannel.DEBUG_BLOCKS),
+    PRIVATE_BLOCKS(MessageChannel.DEBUG_PRIVATE_BLOCKS),
     ENTITY(MessageChannel.DEBUG_ENTITY),
     NERFS(MessageChannel.DEBUG_NERFS),
     HITBOXES(MessageChannel.DEBUG_HITBOXES),

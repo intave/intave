@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -29,8 +29,9 @@ import de.jpx3.intave.share.*;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
+import de.jpx3.intave.world.ChunkColumn;
 import de.jpx3.intave.world.World;
-import de.jpx3.intave.world.WorldHeight;
+import de.jpx3.intave.world.WorldBounds;
 
 import java.util.List;
 import java.util.Set;
@@ -69,8 +70,8 @@ public final class BlockUpdateTracker extends Module {
   @OnSend(stage = AFTER)
   public void dimensionChange(User user, DimensionChange packet) {
     Binding binding = user.binding();
-    WorldHeight.Bounds bounds = packet.readDimension(binding.protocolVersion(), binding.registries().dimensionTypes());
-    if (bounds == null || bounds.maximumExclusive <= bounds.minimum || bounds.sectionCount() > ChunkColumnData.MAX_SECTIONS) {
+    WorldBounds bounds = packet.readDimension(binding.protocolVersion(), binding.registries().dimensionTypes());
+    if (bounds == null || bounds.maximumExclusive <= bounds.minimum || bounds.sectionCount() > ChunkColumn.MAX_SECTIONS) {
       user.world().resetWorldState();
       return;
     }
@@ -102,7 +103,7 @@ public final class BlockUpdateTracker extends Module {
 
   @OnSend(stage = BEFORE, priority = FIRST)
   public void readChunkSections(User user, MapChunkPacket packet) {
-    WorldHeight.Bounds dimension = user.world().knownDimensionBounds();
+    WorldBounds dimension = user.world().knownDimensionBounds();
     if (dimension == null) {
       return;
     }

@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -22,11 +22,11 @@ import de.jpx3.intave.cloud.Session;
 import de.jpx3.intave.cloud.protocol.CloudTokenFixture;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BlockUpdate;
-import de.jpx3.intave.share.ChunkColumnData;
-import de.jpx3.intave.share.ChunkSectionData;
+import de.jpx3.intave.world.ChunkColumn;
+import de.jpx3.intave.world.ChunkSection;
 import de.jpx3.intave.share.Motion;
-import de.jpx3.intave.share.PalettedContainer;
-import de.jpx3.intave.share.PalettedContainerType;
+import de.jpx3.intave.world.PalettedContainer;
+import de.jpx3.intave.world.PalettedContainerType;
 import de.jpx3.intave.test.MockEmptyInventory;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
@@ -94,8 +94,8 @@ final class DiagnosticsStageTest {
     for (int x = 0; x < 128; x++) {
       int[] ids = new int[4096];
       ids[0] = x;
-      var blocks = PalettedContainer.direct(PalettedContainerType.BLOCK_STATES, 16, ids);
-      var data = new ChunkColumnData(List.of(new ChunkSectionData(1, blocks, null)));
+      var blocks = PalettedContainer.withoutPalette(PalettedContainerType.BLOCK_STATES, 16, ids);
+      var data = new ChunkColumn(List.of(new ChunkSection(1, blocks, null)));
       world.stageChunkUpdate(x, 0, registry, data, true).run();
       world.stageChunkUpdate(x, 1, registry, data, true).run();
     }
@@ -131,8 +131,8 @@ final class DiagnosticsStageTest {
     var registry = Blocks.forProtocol(Blocks.LATEST_PROTOCOL);
     try {
       for (var world : List.of(World.create(), World.create(), World.create(PalettedContainerPool.UNSHARED))) {
-        var blocks = PalettedContainer.direct(PalettedContainerType.BLOCK_STATES, 16, new int[4096]);
-        var data = new ChunkColumnData(List.of(new ChunkSectionData(0, blocks, null)));
+        var blocks = PalettedContainer.withoutPalette(PalettedContainerType.BLOCK_STATES, 16, new int[4096]);
+        var data = new ChunkColumn(List.of(new ChunkSection(0, blocks, null)));
         world.stageChunkUpdate(0, 0, registry, data, true).run();
         if (players.isEmpty()) {
           world.stageBlockUpdates(List.of(new BlockUpdate(new BlockPosition(1, 2, 3), 1))).run();

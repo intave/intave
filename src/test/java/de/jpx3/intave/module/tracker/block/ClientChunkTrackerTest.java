@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -12,7 +12,7 @@
 package de.jpx3.intave.module.tracker.block;
 
 import de.jpx3.intave.block.Blocks;
-import de.jpx3.intave.share.ChunkColumnData;
+import de.jpx3.intave.world.ChunkColumn;
 import de.jpx3.intave.world.World;
 import org.junit.jupiter.api.Test;
 
@@ -26,7 +26,7 @@ final class ClientChunkTrackerTest {
   void exposesChunkOnlyAfterFeedback() {
     var world = World.create();
 
-    Runnable confirmation = world.stageChunkUpdate(-4, 7, Blocks.forProtocol(Blocks.LATEST_PROTOCOL), ChunkColumnData.EMPTY, true);
+    Runnable confirmation = world.stageChunkUpdate(-4, 7, Blocks.forProtocol(Blocks.LATEST_PROTOCOL), ChunkColumn.EMPTY, true);
 
     assertEquals(PENDING, world.chunkLoadState(-4, 7));
     assertFalse(world.isChunkLoaded(-4, 7));
@@ -45,7 +45,7 @@ final class ClientChunkTrackerTest {
   @Test
   void ignoresConfirmationAfterUnload() {
     var world = World.create();
-    Runnable confirmation = world.stageChunkUpdate(2, 3, Blocks.forProtocol(Blocks.LATEST_PROTOCOL), ChunkColumnData.EMPTY, true);
+    Runnable confirmation = world.stageChunkUpdate(2, 3, Blocks.forProtocol(Blocks.LATEST_PROTOCOL), ChunkColumn.EMPTY, true);
 
     world.unloadChunk(2, 3);
     confirmation.run();
@@ -57,8 +57,8 @@ final class ClientChunkTrackerTest {
   @Test
   void ignoresSupersededConfirmation() {
     var world = World.create();
-    Runnable oldConfirmation = world.stageChunkUpdate(2, 3, Blocks.forProtocol(Blocks.LATEST_PROTOCOL), ChunkColumnData.EMPTY, true);
-    Runnable currentConfirmation = world.stageChunkUpdate(2, 3, Blocks.forProtocol(Blocks.LATEST_PROTOCOL), ChunkColumnData.EMPTY, true);
+    Runnable oldConfirmation = world.stageChunkUpdate(2, 3, Blocks.forProtocol(Blocks.LATEST_PROTOCOL), ChunkColumn.EMPTY, true);
+    Runnable currentConfirmation = world.stageChunkUpdate(2, 3, Blocks.forProtocol(Blocks.LATEST_PROTOCOL), ChunkColumn.EMPTY, true);
 
     oldConfirmation.run();
     assertEquals(PENDING, world.chunkLoadState(2, 3));
@@ -70,7 +70,7 @@ final class ClientChunkTrackerTest {
   @Test
   void clearingChunksInvalidatesPendingConfirmations() {
     var world = World.create();
-    Runnable confirmation = world.stageChunkUpdate(2, 3, Blocks.forProtocol(Blocks.LATEST_PROTOCOL), ChunkColumnData.EMPTY, true);
+    Runnable confirmation = world.stageChunkUpdate(2, 3, Blocks.forProtocol(Blocks.LATEST_PROTOCOL), ChunkColumn.EMPTY, true);
 
     world.resetWorldState();
     confirmation.run();

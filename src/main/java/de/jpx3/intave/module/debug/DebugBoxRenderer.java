@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -11,6 +11,8 @@
 
 package de.jpx3.intave.module.debug;
 
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.google.common.collect.MapMaker;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntavePlugin;
@@ -32,6 +34,7 @@ import de.jpx3.intave.packet.contract.immutable.RespawnPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableSingleBlockChangePacket;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.packet.wire.payload.WorldParticlesWirePacket;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BlockUpdate;
 import de.jpx3.intave.share.BoundingBox;
@@ -43,8 +46,8 @@ import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
+import de.jpx3.intave.user.UserLocal;
 import de.jpx3.intave.user.meta.MovementMetadata;
-import de.jpx3.intave.world.Particles;
 import de.jpx3.intave.world.raytrace.Raytracing;
 import io.netty.channel.EventLoop;
 import org.bukkit.ChatColor;
@@ -52,6 +55,7 @@ import org.bukkit.ChatColor;
 import java.util.*;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 
 import static de.jpx3.intave.packet.ListenerPriority.LATER;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
@@ -64,13 +68,15 @@ public final class DebugBoxRenderer extends Module {
   private static final OverlayKind[] TICK_OVERLAYS = OverlayKind.values();
   private static final Material SELF = Material.LIME_CONCRETE;
   private static final Material ENTITY = Material.LIGHT_BLUE_CONCRETE;
-  private static final Material COLLISION = Material.ORANGE_CONCRETE;
+  static final Material COLLISION = Material.ORANGE_CONCRETE;
   private static final Material[] GHOST_BLOCKS = {
     Material.DIAMOND_BLOCK, Material.GOLD_BLOCK, Material.EMERALD_BLOCK, Material.LAPIS_BLOCK,
     Material.REDSTONE_BLOCK, Material.IRON_BLOCK, Material.COAL_BLOCK
   };
   private static final int MAX_ENTITY_WIREFRAMES = 8;
   private static final int BLOCK_UPDATE_RADIUS = 16;
+  private static final UserLocal<Cache<Position, Boolean>> RECENT_PARTICLES = UserLocal.withInitial(() ->
+    CacheBuilder.newBuilder().expireAfterWrite(200, TimeUnit.MILLISECONDS).build());
   // Weak identity keys keep reconnects separate and release sessions that disconnect with debug enabled.
   private final ConcurrentMap<User, ViewerDisplays> viewers = new MapMaker().weakKeys().makeMap();
   private volatile boolean enabled;
@@ -109,11 +115,15 @@ public final class DebugBoxRenderer extends Module {
   }
 
   void renderCollisions(User user, BlockShape shape) {
+    render(user, DEBUG_COLLISIONS, COLLISION, mergedCollisionBoxes(shape.elementaryBoxes()));
+  }
+
+  static Map<BoundingBox, BoundingBox> mergedCollisionBoxes(List<BoundingBox> input) {
     Map<BoundingBox, BoundingBox> boxes = new LinkedHashMap<>();
-    for (BoundingBox box : BlockShapes.optimize(shape).elementaryBoxes()) {
+    for (BoundingBox box : BlockShapes.optimizedMerge(input).elementaryBoxes()) {
       boxes.put(box, box);
     }
-    render(user, DEBUG_COLLISIONS, COLLISION, boxes);
+    return boxes;
   }
 
   @OnReceive(stage = AFTER)
@@ -178,15 +188,23 @@ public final class DebugBoxRenderer extends Module {
   }
 
   static void particles(User user, BoundingBox box) {
-    box.vertices().forEach(vertex -> Particles.spawnVillagerHappyParticleAt(user, vertex));
+    box.vertices().forEach(vertex -> sendParticle(user, vertex));
+  }
+
+  static void sendParticle(User user, Position position) {
+    if (RECENT_PARTICLES.get(user).asMap().putIfAbsent(position, Boolean.TRUE) == null) {
+      PacketSender.sendSilently(user, WorldParticlesWirePacket.happyVillager(user.protocolVersion(), position));
+    }
   }
 
   public void showHitRay(User user, RawVector3d from, RawVector3d to) {
-    if (!enabled) return;
+    if (!enabled) {
+      return;
+    }
     if (user.protocolVersion() < VER_1_19_4) {
       RawVector3d delta = to.subtract(from);
       for (int i = 0; i < 10; i++) {
-        Particles.spawnVillagerHappyParticleAt(user, from.add(delta.scale(i / 10.0)).toPosition());
+        sendParticle(user, from.add(delta.scale(i / 10.0)).toPosition());
       }
       return;
     }

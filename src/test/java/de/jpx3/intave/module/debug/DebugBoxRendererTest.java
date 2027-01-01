@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -1678,25 +1678,100 @@ class DebugBoxRendererTest {
   }
 
   @Test
+  void boxParticlesUseTheViewersRegistryAndPacketLayoutOnEveryProtocol() throws Exception {
+    var box = new BoundingBox(-2.5, 65, 1.25, -1.5, 65.5, 2.25);
+    for (int protocol : Blocks.supportedProtocolVersions()) {
+      try (var viewer = new Viewer(protocol)) {
+        DebugBoxRenderer.particles(viewer.user, box);
+        assertHappyVillagerCorners(viewer, box);
+        assertNull(viewer.wire.readOutbound());
+      }
+    }
+  }
+
+  private static void assertHappyVillagerCorners(Viewer viewer, BoundingBox box) {
+    var corners = new HashSet<Position>();
+    for (int i = 0; i < 8; i++) {
+      corners.add(readHappyVillager(viewer));
+    }
+    assertEquals(Set.copyOf(box.vertices()), corners);
+  }
+
+  private static Position readHappyVillager(Viewer viewer) {
+    int protocol = viewer.user.protocolVersion();
+    ByteBuf packet = viewer.wire.readOutbound();
+    assertNotNull(packet, "Missing particle on protocol " + protocol);
+    try {
+      assertEquals(PacketTypeRegistries.clientbound().idOf(PLAY, Server.WORLD_PARTICLES, protocol), VARINT.decode(packet));
+      int expectedId = switch (protocol) {
+        case 393, 401, 404 -> 24;
+        case 477, 480, 485, 490, 498, 573, 575, 578 -> 28;
+        case 735, 736, 751, 753, 754 -> 30;
+        case 755, 756 -> 32;
+        case 757, 758 -> 31;
+        case 759, 760, 761 -> 35;
+        case 762, 765 -> 38;
+        case 763, 764 -> 36;
+        case 766, 767, 768 -> 40;
+        case 769 -> 41;
+        case 770, 771, 772 -> 42;
+        case 773, 774, 775 -> 43;
+        case 776 -> 50;
+        case 777 -> 53;
+        case 778, 779 -> 54;
+        default -> 21;
+      };
+      if (protocol == 5) {
+        assertEquals("happyVillager", VARINT_STRING.decode(packet));
+      } else {
+        if (protocol < 759) {
+          assertEquals(expectedId, packet.readInt());
+        } else if (protocol <= 765 || protocol >= 777) {
+          assertEquals(expectedId, VARINT.decode(packet));
+        }
+        assertFalse(packet.readBoolean());
+        if (protocol >= 769) {
+          assertFalse(packet.readBoolean());
+        }
+      }
+      Position position = protocol < 573 ? Position.of(packet.readFloat(), packet.readFloat(), packet.readFloat())
+        : Position.STREAM_CODEC.decode(packet);
+      for (int axis = 0; axis < 3; axis++) {
+        assertEquals(0f, packet.readFloat());
+      }
+      if (protocol >= 777) {
+        for (int axis = 0; axis < 3; axis++) {
+          assertEquals(1f, packet.readFloat());
+        }
+        assertEquals(1, VARINT.decode(packet));
+        assertEquals(0, VARINT.decode(packet));
+      } else {
+        assertEquals(1f, packet.readFloat());
+        assertEquals(1, packet.readInt());
+        if (protocol >= 766) {
+          assertEquals(expectedId, VARINT.decode(packet));
+        }
+      }
+      assertFalse(packet.isReadable(), "Trailing bytes on protocol " + protocol);
+      return position;
+    } finally {
+      packet.release();
+    }
+  }
+
+  @Test
   void hitRayKeepsTheTenParticleSamplesBeforeDisplayEntities() throws Exception {
     try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer(761)) {
-      var samples = new ArrayList<Location>();
-      var world = FakeWorldFactory.createWorld((name, args) -> null);
-      var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
-        case "getWorld" -> world;
-        case "spawnParticle" -> samples.add((Location) args[1]);
-        case "playEffect" -> samples.add((Location) args[0]);
-        default -> null;
-      });
       var renderer = new DebugBoxRenderer();
       modules.register(renderer);
       renderer.enable();
-      var user = debugUser(viewer, player, null);
+      var user = debugUser(viewer, FakePlayerFactory.createPlayer(), null);
       try {
         BaseStage.singletonInstance().debug(user, BaseStage.DebugType.HITRAY);
         renderer.showHitRay(user, new RawVector3d(1, 2, 3), new RawVector3d(1, 2, 8));
-        assertEquals(10, samples.size());
-        for (int i = 0; i < 10; i++) assertEquals(new Location(world, 1, 2, 3 + i * 0.5), samples.get(i));
+        for (int i = 0; i < 10; i++) {
+          assertEquals(Position.of(1, 2, 3 + i * 0.5), readHappyVillager(viewer));
+        }
         assertNull(viewer.wire.readOutbound());
       } finally {
         renderer.disable();
@@ -1825,45 +1900,25 @@ class DebugBoxRendererTest {
 
   @Test
   void olderClientShowsEntityCornersAndReportsEachAcquisitionOnce() throws Exception {
-    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
-      var world = FakeWorldFactory.createWorld((name, args) -> switch (name) {
-        case "getMinHeight" -> 0;
-        case "getMaxHeight" -> 256;
-        case "isChunkLoaded" -> true;
-        default -> null;
-      });
-      var corners = new HashSet<Object>();
-      var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
-        case "getWorld" -> world;
-        case "getEntityId" -> 99;
-        case "spawnParticle" -> corners.add(args[1]);
-        case "playEffect" -> corners.add(args[0]);
-        default -> null;
-      });
-      var cache = BlockView.EMPTY;
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer(761)) {
+      var player = FakePlayerFactory.createPlayer((name, args) -> name.equals("getEntityId") ? 99 : null);
       var messages = new ArrayList<String>();
-      var user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
-        (proxy, method, args) -> switch (method.getName()) {
-          case "player" -> player;
-          case "blocks" -> cache;
-          case "protocolVersion" -> 761;
-          case "entityId", "sendTranslatedMessage", "translation", "language" -> InvocationHandler.invokeDefault(proxy, method, args);
-          case "sendMessage" -> messages.add((String) args[0]);
-          default -> method.invoke(viewer.user, args);
-        });
+      var user = debugUser(viewer.user, player, BlockView.EMPTY, messages::add);
       viewer.meta.protocol().setProtocolVersion(761);
       viewer.meta.movement().setPosition(0.5, 64, 0.5);
       viewer.meta.movement().setRotation(0, 0);
       var target = trackedEntity(viewer, 7, 2);
       var overlay = new EntityInspectionOverlay();
       Runnable sample = () -> {
-        for (int i = 0; i < 4; i++) overlay.update(user, count -> fail("Legacy client allocated a display"), ids -> fail());
+        for (int i = 0; i < 4; i++) {
+          overlay.update(user, count -> fail("Legacy client allocated a display"), ids -> fail());
+        }
       };
       sample.run();
-      assertEquals(8, corners.size());
+      assertHappyVillagerCorners(viewer, target.boundingBox());
       target.setPosition(0.5, 64, 2.5);
       sample.run();
-      assertEquals(16, corners.size());
+      assertHappyVillagerCorners(viewer, target.boundingBox());
       assertEquals(1, messages.size());
       assertTrue(messages.get(0).contains("Zombie #7"));
       setDebugFlags(user, target, (byte) 1);
@@ -2122,20 +2177,7 @@ class DebugBoxRendererTest {
 
   @Test
   void olderClientShowsCornersAndReportsTheBlockStateOnce() throws Exception {
-    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
-      var world = FakeWorldFactory.createWorld((name, args) -> switch (name) {
-        case "getMinHeight" -> 0;
-        case "getMaxHeight" -> 256;
-        case "isChunkLoaded" -> (int) args[1] == 0;
-        default -> null;
-      });
-      var corners = new HashSet<Object>();
-      var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
-        case "getWorld" -> world;
-        case "spawnParticle" -> corners.add(args[1]);
-        case "playEffect" -> corners.add(args[0]);
-        default -> null;
-      });
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer(761)) {
       var cells = new HashMap<BlockPosition, BlockState>();
       cells.put(new BlockPosition(1, 65, 15), Blocks.get(Material.ICE).defaultBlockState());
       var cache = new BlockView() {
@@ -2166,22 +2208,16 @@ class DebugBoxRendererTest {
         }
       };
       var messages = new ArrayList<String>();
-      var user = (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
-        (proxy, method, args) -> switch (method.getName()) {
-          case "player" -> player;
-          case "blocks" -> cache;
-          case "protocolVersion" -> 761;
-          case "entityId", "sendTranslatedMessage", "translation", "language" -> InvocationHandler.invokeDefault(proxy, method, args);
-          case "sendMessage" -> messages.add((String) args[0]);
-          default -> method.invoke(viewer.user, args);
-        });
+      var user = debugUser(viewer.user, FakePlayerFactory.createPlayer(), cache, messages::add);
       viewer.meta.protocol().setProtocolVersion(761);
       viewer.meta.movement().setPosition(1.5, 64, 13.5);
       viewer.meta.movement().setRotation(0, 0);
       var overlay = new BlockInspectionOverlay();
       Runnable sample = () -> overlay.update(user, count -> fail("Legacy client allocated a display"), ids -> assertEquals(0, ids.length));
-      for (int i = 0; i < 5; i++) sample.run();
-      assertEquals(8, corners.size());
+      for (int i = 0; i < 5; i++) {
+        sample.run();
+      }
+      assertHappyVillagerCorners(viewer, new BoundingBox(1, 65, 15, 2, 66, 16));
       assertEquals(1, messages.size());
       String info = messages.get(0);
       assertFalse(info.contains("·"), info);
@@ -2190,7 +2226,9 @@ class DebugBoxRendererTest {
         assertTrue(info.contains(value), info);
       }
       cells.clear();
-      for (int i = 0; i < 4; i++) sample.run();
+      for (int i = 0; i < 4; i++) {
+        sample.run();
+      }
       assertEquals(1, messages.size());
       assertNull(viewer.wire.readOutbound());
     }
@@ -2663,6 +2701,137 @@ class DebugBoxRendererTest {
   }
 
   @Test
+  void blocksCommandMergesAcrossChunksAndTracksNearbyTerrainWithoutFillingGaps() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      modules.linker.linkSubscriptionsIn(renderer);
+      renderer.enable();
+      var player = FakePlayerFactory.createPlayer();
+      var user = debugUser(viewer, player, new PacketBlockView(viewer.user));
+      viewer.meta.protocol().setProtocolVersion(777);
+      viewer.meta.movement().setPosition(-0.5, 64, 0.5);
+      PacketTerrain.put(user, new BlockPosition(-1, 63, 0), Material.STONE);
+      PacketTerrain.put(user, new BlockPosition(0, 63, 0), Material.DIRT);
+      PacketTerrain.put(user, new BlockPosition(1, 63, 0), Material.WATER);
+      PacketTerrain.put(user, new BlockPosition(3, 65, 0), Material.STONE);
+      Runnable tick = () -> PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777)));
+      var command = BaseStage.singletonInstance();
+      var type = (BaseStage.DebugType) TypeTranslators.tryTranslate(player, BaseStage.DebugType.class, "blocks", "");
+      assertTrue(TypeTranslators.findTabCompletes(player, BaseStage.DebugType.class, "", "").containsAll(List.of("block", "blocks")));
+      try {
+        command.debug(user, type);
+        assertTrue(user.receives(MessageChannel.DEBUG_BLOCKS));
+        assertFalse(user.receives(MessageChannel.DEBUG_BLOCK));
+        assertFalse(user.receives(MessageChannel.DEBUG_COLLISIONS));
+        tick.run();
+        var floor = readDisplayIds(viewer.wire);
+        tick.run();
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+
+        PacketTerrain.put(user, new BlockPosition(2, 63, 0), Material.STONE);
+        tick.run();
+        tick.run();
+        var separate = readDisplayIds(viewer.wire);
+        assertTrue(Collections.disjoint(floor, separate));
+        assertNull(viewer.wire.readOutbound());
+
+        viewer.meta.movement().setPosition(-1.5, 64, 0.5);
+        tick.run();
+        tick.run();
+        assertRemoved(viewer.wire, separate);
+        PacketTerrain.put(user, new BlockPosition(0, 63, 0), Material.AIR);
+        tick.run();
+        tick.run();
+        assertEdgeUpdates(viewer.wire, floor, 8);
+        command.debug(user, type);
+        assertFalse(user.receives(MessageChannel.DEBUG_BLOCKS));
+        assertRemoved(viewer.wire, floor);
+      } finally {
+        renderer.disable();
+      }
+    }
+  }
+
+  @Test
+  void privateBlocksOutlinesEachCellOfAnAllocatedLayerEvenAfterItReturnsToAir() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
+      var renderer = new DebugBoxRenderer();
+      modules.register(renderer);
+      modules.linker.linkSubscriptionsIn(renderer);
+      renderer.enable();
+      var player = FakePlayerFactory.createPlayer();
+      var user = debugUser(viewer, player, new PacketBlockView(viewer.user));
+      viewer.meta.protocol().setProtocolVersion(777);
+      viewer.meta.movement().setPosition(1.5, 0, 2.5);
+      var world = user.world();
+      world.enterDimension("overworld", DimensionTypes.OVERWORLD, true);
+      PacketTerrain.pendingChunk(user, -1, -1).run();
+      var registry = Blocks.forProtocol(777);
+      var type = (BaseStage.DebugType) TypeTranslators.tryTranslate(player, BaseStage.DebugType.class, "privateblocks", "");
+      assertTrue(TypeTranslators.findTabCompletes(player, BaseStage.DebugType.class, "", "").contains("privateblocks"));
+      var command = BaseStage.singletonInstance();
+      Runnable tick = () -> PacketEventBus.dispatch(new PacketReceiveEvent(user, WirePackets.createPlayPacket(CLIENT_TICK_END, 777)));
+      try {
+        command.debug(user, type);
+        assertTrue(user.receives(MessageChannel.DEBUG_PRIVATE_BLOCKS));
+        assertFalse(user.receives(MessageChannel.DEBUG_BLOCKS));
+        assertTrue(world.predictBlockState(-1, -1, -1, registry.get(Material.STONE).defaultBlockState(), 1));
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+        world.acknowledgeBlockPredictions(world.epoch(), 1);
+
+        // The edit is outside the scan. The same layer includes two nearby cells at x = -2 and -1.
+        var edit = new BlockPosition(-16, -1, -16);
+        PacketTerrain.put(user, edit, Material.STONE);
+        PacketTerrain.put(user, edit, Material.AIR);
+        tick.run();
+        var ids = new HashSet<Integer>();
+        var startsByX = new HashMap<Double, Integer>();
+        for (int i = 0; i < 16; i++) {
+          var line = assertInstanceOf(EntitySpawnData.class, read(viewer.wire));
+          assertTrue(ids.add(line.entityId()));
+          startsByX.merge(line.position().getX() + 1.0 / 128, 1, Integer::sum);
+          assertDisplayState(viewer.wire, 777, line, registry.defaultStateId(Material.MAGENTA_CONCRETE));
+        }
+        // Four edges in the middle separate the two boxes.
+        assertEquals(Map.of(-2.0, 8, -1.0, 4, 0.0, 4), startsByX);
+        tick.run();
+        assertNull(viewer.wire.readOutbound());
+
+        world.unloadChunk(-1, -1);
+        tick.run();
+        assertRemoved(viewer.wire, ids);
+        viewer.meta.movement().setPosition(2.5, 0, 2.5);
+        PacketTerrain.put(user, edit, Material.STONE);
+        tick.run();
+        var single = readDisplayIds(viewer.wire);
+        command.debug(user, type);
+        assertFalse(user.receives(MessageChannel.DEBUG_PRIVATE_BLOCKS));
+        assertRemoved(viewer.wire, single);
+      } finally {
+        renderer.disable();
+      }
+    }
+  }
+
+  @Test
+  void nearbySlabsShowOnlyTheMergedHalfHeightCornersBeforeDisplays() throws Exception {
+    try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer(761)) {
+      var user = viewer.user;
+      viewer.meta.protocol().setProtocolVersion(761);
+      viewer.meta.movement().setPosition(0.5, 64, 0.5);
+      PacketTerrain.put(user, new BlockPosition(1, 65, 2), Material.STONE_SLAB);
+      PacketTerrain.put(user, new BlockPosition(2, 65, 2), Material.STONE_SLAB);
+      var overlay = new NearbyBlocksOverlay();
+      overlay.update(user, count -> fail("Legacy client allocated a display"), ids -> fail("Unexpected destroy"));
+      assertHappyVillagerCorners(viewer, new BoundingBox(1, 65, 2, 3, 65.5, 3));
+      assertNull(viewer.wire.readOutbound());
+    }
+  }
+
+  @Test
   void blockCommandPicksTheVisibleShapeAndRefreshesAndClearsOnIdleTicks() throws Exception {
     try (var modules = new NativeFeedbackTestSupport(); var viewer = new Viewer()) {
       var renderer = new DebugBoxRenderer();
@@ -2857,6 +3026,21 @@ class DebugBoxRendererTest {
         assertRemoved(viewer.wire, Set.of(dot.entityId()));
       } finally {
         renderer.disable();
+      }
+    }
+  }
+
+  @Test
+  void legacyWaterMarkerSendsEachPointOncePerViewer() throws Exception {
+    try (var first = new Viewer(340); var second = new Viewer(340)) {
+      for (var viewer : List.of(first, second)) {
+        var marker = new WaterFlowMarker(new BlockPosition(2, 63, -32), 0);
+        for (int i = 0; i < 2; i++) {
+          marker.update(viewer.user, 0, 0.5f, new Motion(), id -> fail("Unexpected display"));
+        }
+        assertEquals(Position.of(2.5, 63.5, -31.5), readHappyVillager(viewer));
+        assertEquals(Position.of(2.5, 63.57f, -31.5), readHappyVillager(viewer));
+        assertNull(viewer.wire.readOutbound());
       }
     }
   }

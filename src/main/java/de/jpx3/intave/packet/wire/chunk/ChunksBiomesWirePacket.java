@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -15,7 +15,7 @@ import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.mutable.MutableChunksBiomesPacket;
 import de.jpx3.intave.packet.wire.AbstractMutable;
-import de.jpx3.intave.share.ChunkBiomeData;
+import de.jpx3.intave.world.ChunkBiomeData;
 import io.netty.buffer.ByteBuf;
 
 import java.util.*;
@@ -39,32 +39,49 @@ public final class ChunksBiomesWirePacket {
 			return StreamCodec.of(
 				(output, packet) -> {
 					ByteBufStreamCodecs.VARINT.encode(output, packet.chunks().size());
-					for (ChunkBiomeData chunk : packet.chunks()) chunkCodec.encode(output, chunk);
+					for (ChunkBiomeData chunk : packet.chunks()) {
+						chunkCodec.encode(output, chunk);
+					}
 				}, input -> {
 					int count = ByteBufStreamCodecs.count(input, input.readableBytes() / 9);
 					List<ChunkBiomeData> chunks = new ArrayList<>(count);
-					for (int i = 0; i < count; i++) chunks.add(chunkCodec.decode(input));
+					for (int i = 0; i < count; i++) {
+						chunks.add(chunkCodec.decode(input));
+					}
 					return factory.apply(chunks);
 				}
 			);
 		}
 
 		protected List<ChunkBiomeData> chunks;
-		protected Base() { this(Collections.emptyList()); }
 
-		protected Base(List<ChunkBiomeData> chunks) { this.chunks = copy(chunks); }
+		protected Base() {
+			this(Collections.emptyList());
+		}
 
-		@Override
-		public int chunkCount() { return chunks.size(); }
-
-		@Override
-		public int chunkX(int index) { return chunks.get(index).x(); }
-
-		@Override
-		public int chunkZ(int index) { return chunks.get(index).z(); }
+		protected Base(List<ChunkBiomeData> chunks) {
+			this.chunks = copy(chunks);
+		}
 
 		@Override
-		public List<ChunkBiomeData> chunks() { return chunks; }
+		public int chunkCount() {
+			return chunks.size();
+		}
+
+		@Override
+		public int chunkX(int index) {
+			return chunks.get(index).x();
+		}
+
+		@Override
+		public int chunkZ(int index) {
+			return chunks.get(index).z();
+		}
+
+		@Override
+		public List<ChunkBiomeData> chunks() {
+			return chunks;
+		}
 
 		@Override
 		public void setChunks(List<ChunkBiomeData> chunks) {
@@ -91,22 +108,34 @@ public final class ChunksBiomesWirePacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol762> STREAM_CODEC =
 			streamCodec(ChunkBiomeData.LENGTH_PREFIXED_STORAGE_STREAM_CODEC, Protocol762::new);
 
-		public Protocol762() {}
-		public Protocol762(List<ChunkBiomeData> chunks) { super(chunks); }
+		public Protocol762() {
+		}
+
+		public Protocol762(List<ChunkBiomeData> chunks) {
+			super(chunks);
+		}
 
 		@Override
-		public boolean appliesTo(int protocolVersion) { return protocolVersion >= 762 && protocolVersion < 769; }
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion >= 762 && protocolVersion < 769;
+		}
 	}
 
 	static final class Protocol769 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol769> STREAM_CODEC =
 			streamCodec(ChunkBiomeData.SEVEN_BIT_BIOMES_STREAM_CODEC, Protocol769::new);
 
-		Protocol769() {}
-		Protocol769(List<ChunkBiomeData> chunks) { super(chunks); }
+		Protocol769() {
+		}
+
+		Protocol769(List<ChunkBiomeData> chunks) {
+			super(chunks);
+		}
 
 		@Override
-		public boolean appliesTo(int protocolVersion) { return protocolVersion == 769; }
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion == 769;
+		}
 	}
 
 	static final class Protocol770 extends Base {
@@ -121,16 +150,24 @@ public final class ChunksBiomesWirePacket {
 		}
 
 		@Override
-		public boolean appliesTo(int protocolVersion) { return protocolVersion >= 770 && protocolVersion < 778; }
+		public boolean appliesTo(int protocolVersion) {
+			return protocolVersion >= 770 && protocolVersion < 778;
+		}
 	}
 
 	static final class Protocol778 extends Base {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC = streamCodec(ChunkBiomeData.BLOCK_RESOLUTION_STREAM_CODEC, Protocol778::new);
 
-		Protocol778() {}
-		Protocol778(List<ChunkBiomeData> chunks) { super(chunks); }
+		Protocol778() {
+		}
+
+		Protocol778(List<ChunkBiomeData> chunks) {
+			super(chunks);
+		}
 
 		@Override
-		public boolean appliesTo(int protocol) { return protocol >= 778; }
+		public boolean appliesTo(int protocol) {
+			return protocol >= 778;
+		}
 	}
 }

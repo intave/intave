@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -9,7 +9,7 @@
  *   https://polyformproject.org/licenses/perimeter/1.0.0/
  */
 
-package de.jpx3.intave.share;
+package de.jpx3.intave.world;
 
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
@@ -30,7 +30,7 @@ public final class ChunkBiomeData {
 	private final List<PalettedContainer> sections;
 
 	public ChunkBiomeData(int x, int z, List<PalettedContainer> sections) {
-		if (sections.size() > ChunkColumnData.MAX_SECTIONS) {
+		if (sections.size() > ChunkColumn.MAX_SECTIONS) {
 			throw new IllegalArgumentException("Too many biome sections");
 		}
 		List<PalettedContainer> copy = new ArrayList<>(sections);
@@ -54,8 +54,8 @@ public final class ChunkBiomeData {
 			for (PalettedContainer value : values) {
 				palette.encode(output, value);
 			}
-		}, input -> ChunkColumnData.readSections(input, protocol, -1, value -> value,
-			bits -> PalettedContainer.streamCodec(PalettedContainerType.biomesForProtocol(protocol), protocol, bits))), ChunkColumnData.MAX_BYTES);
+		}, input -> ChunkColumnCodecs.readSections(input, protocol, -1, value -> value,
+			bits -> PalettedContainer.streamCodec(PalettedContainerType.biomesForProtocol(protocol), protocol, bits))), ChunkColumn.MAX_BYTES);
 		return StreamCodec.compound(
 			ByteBufStreamCodecs.INTEGER, ChunkBiomeData::z,
 			ByteBufStreamCodecs.INTEGER, ChunkBiomeData::x,

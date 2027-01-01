@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -19,7 +19,7 @@ import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.world.ClientChunkState;
-import de.jpx3.intave.world.WorldHeight;
+import de.jpx3.intave.world.WorldBounds;
 import de.jpx3.intave.world.section.Section;
 import de.jpx3.intave.world.section.SectionView;
 
@@ -50,7 +50,7 @@ public final class PacketBlockView implements BlockView {
   }
 
   @Override
-  public WorldHeight.Bounds heightBounds() {
+  public WorldBounds heightBounds() {
     return user.world().heightBounds();
   }
 

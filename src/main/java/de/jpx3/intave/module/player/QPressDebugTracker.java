@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -35,7 +35,7 @@ import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.user.MessageChannel;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserRepository;
-import de.jpx3.intave.world.WorldHeight;
+import de.jpx3.intave.world.WorldBounds;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
@@ -97,7 +97,7 @@ public final class QPressDebugTracker extends Module {
 		long chunk = chunks.get(random.nextInt(chunks.size()));
 		int x = ((int) chunk << 4) + random.nextInt(16);
 		int z = ((int) (chunk >> 32) << 4) + random.nextInt(16);
-		WorldHeight.Bounds bounds = user.world().heightBounds();
+		WorldBounds bounds = user.world().heightBounds();
 		int y = bounds.maximumExclusive - 1;
 		while (y >= bounds.minimum && user.world().stateAt(x, y, z).material().isAir()) {
 			y--;

@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -16,7 +16,7 @@ import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.world.DimensionTypes;
-import de.jpx3.intave.world.WorldHeight;
+import de.jpx3.intave.world.WorldBounds;
 
 public interface DimensionChange {
 	boolean isLegacyDimensionIdAvailable();
@@ -92,5 +92,5 @@ public interface DimensionChange {
 	int seaLevel();
 
 	@Nullable
-	WorldHeight.Bounds readDimension(int protocol, DimensionTypes types);
+	WorldBounds readDimension(int protocol, DimensionTypes types);
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -37,6 +37,7 @@ public final class SoulSandBlock extends Block {
 	private static final BlockProperties BEFORE_1_16 = BlockProperties.builder()
 		.hardness(0.5F)
 		.speedFactor(0.4F)
+		.doesNotSuffocate()
 		.build();
 	private static final BlockProperties BEFORE_1_16_2 = BlockProperties.builder()
 		.hardness(0.5F)

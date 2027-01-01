@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -16,16 +16,13 @@ import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BlockUpdate;
-import de.jpx3.intave.share.ChunkColumnData;
-import de.jpx3.intave.share.PalettedContainer;
-import de.jpx3.intave.share.ChunkSectionData;
 import de.jpx3.intave.world.section.PalettedSection;
 import de.jpx3.intave.world.section.SectionView;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
-import static de.jpx3.intave.share.PalettedContainerType.BLOCK_STATES;
+import static de.jpx3.intave.world.PalettedContainerType.BLOCK_STATES;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class PacketWorldTest {
@@ -38,8 +35,8 @@ final class PacketWorldTest {
   @Test
   void cachedColumnsFollowVisibilityAndReplacementEvenWhenTheirCoordinatesAlias() {
     world.updateViewDistance(2);
-    world.stageChunkUpdate(-1, -1, registry, ChunkColumnData.EMPTY, true).run();
-    world.stageChunkUpdate(1, -1, registry, ChunkColumnData.EMPTY, true).run();
+    world.stageChunkUpdate(-1, -1, registry, ChunkColumn.EMPTY, true).run();
+    world.stageChunkUpdate(1, -1, registry, ChunkColumn.EMPTY, true).run();
     var other = pos.add(32, 0, 0);
     world.stageBlockUpdates(List.of(new BlockUpdate(pos, stone), new BlockUpdate(other, dirt))).run();
     assertSame(registry.stateById(stone), world.stateAt(pos));
@@ -49,7 +46,7 @@ final class PacketWorldTest {
     assertSame(registry.stateById(stone), world.stateAt(pos));
     world.updateViewCenter(0, 0);
     assertSame(registry.stateById(dirt), world.stateAt(other));
-    var replacement = world.stageChunkUpdate(1, -1, registry, ChunkColumnData.EMPTY, true);
+    var replacement = world.stageChunkUpdate(1, -1, registry, ChunkColumn.EMPTY, true);
     assertNull(world.knownStateAt(other.getX(), other.getY(), other.getZ()));
     replacement.run();
     assertEquals(Material.AIR, world.stateAt(other).material());
@@ -59,14 +56,14 @@ final class PacketWorldTest {
 
   @Test
   void changesWaitForFeedbackAndSkipReplacedColumns() {
-    world.stageChunkUpdate(-1, -1, registry, ChunkColumnData.EMPTY, true).run();
-    var pending = world.stageChunkUpdate(0, -1, registry, ChunkColumnData.EMPTY, true);
+    world.stageChunkUpdate(-1, -1, registry, ChunkColumn.EMPTY, true).run();
+    var pending = world.stageChunkUpdate(0, -1, registry, ChunkColumn.EMPTY, true);
     var changes = world.stageBlockUpdates(List.of(new BlockUpdate(pos, stone), new BlockUpdate(pos.east(), dirt)));
     assertEquals(Material.AIR, world.stateAt(pos).material());
     assertEquals(-1, world.confirmedBlockStateIdAt(-1, 64, -16));
     pending.run();
     world.unloadChunk(0, -1);
-    world.stageChunkUpdate(0, -1, registry, ChunkColumnData.EMPTY, true).run();
+    world.stageChunkUpdate(0, -1, registry, ChunkColumn.EMPTY, true).run();
     changes.run();
     assertEquals(stone, world.confirmedBlockStateIdAt(-1, 64, -16));
     assertEquals(0, world.confirmedBlockStateIdAt(0, 64, -16));
@@ -75,7 +72,7 @@ final class PacketWorldTest {
   @Test
   void sectionBatchPreservesRetainedLayersAndAppliesRepeatedPositionsInOrder() {
     world.enterDimension("overworld", DimensionTypes.OVERWORLD, true);
-    var data = new ChunkColumnData(List.of(new ChunkSectionData(4096, PalettedContainer.single(BLOCK_STATES, stone), null)));
+    var data = new ChunkColumn(List.of(new ChunkSection(4096, PalettedContainer.uniform(BLOCK_STATES, stone), null)));
     world.stageChunkUpdate(-1, -1, registry, data, true).run();
     var original = world.sectionAt(-1, -4, -1);
     long hash = original.hash();
@@ -102,8 +99,8 @@ final class PacketWorldTest {
 
   @Test
   void acknowledgedPredictionsDoNotLeakBetweenColumns() {
-    world.stageChunkUpdate(-1, -1, registry, ChunkColumnData.EMPTY, true).run();
-    world.stageChunkUpdate(0, -1, registry, ChunkColumnData.EMPTY, true).run();
+    world.stageChunkUpdate(-1, -1, registry, ChunkColumn.EMPTY, true).run();
+    world.stageChunkUpdate(0, -1, registry, ChunkColumn.EMPTY, true).run();
     var other = pos.add(16, 0, 0);
     assertTrue(world.predictBlockState(pos, registry.stateById(stone), 1));
     world.acknowledgeBlockPredictions(world.epoch(), 1);
@@ -118,7 +115,7 @@ final class PacketWorldTest {
   @Test
   void sectionViewsOverlayPredictionsOnConfirmedBlocksOnlyInTheirOwnSection() {
     world.enterDimension("overworld", DimensionTypes.OVERWORLD, true);
-    world.stageChunkUpdate(-1, -1, registry, ChunkColumnData.EMPTY, true).run();
+    world.stageChunkUpdate(-1, -1, registry, ChunkColumn.EMPTY, true).run();
     var lower = new BlockPosition(-1, -16, -16);
     var upper = lower.up(16);
     world.stageBlockUpdates(List.of(
@@ -153,8 +150,8 @@ final class PacketWorldTest {
 
   @Test
   void sectionViewsMaskTerrainOutsidePartialHeightBounds() {
-    world.enterDimension("test", new WorldHeight.Bounds(-12, -2), true);
-    var data = new ChunkColumnData(List.of(new ChunkSectionData(4096, PalettedContainer.single(BLOCK_STATES, stone), null)));
+    world.enterDimension("test", new WorldBounds(-12, -2), true);
+    var data = new ChunkColumn(List.of(new ChunkSection(4096, PalettedContainer.uniform(BLOCK_STATES, stone), null)));
     var load = world.stageChunkUpdate(-1, -1, registry, data, true);
     assertSame(SectionView.AIR, world.sectionViewAt(-1, -1, -1));
     load.run();
@@ -169,10 +166,10 @@ final class PacketWorldTest {
   @Test
   void replacingOrEvictingAColumnDropsAllOfItsPredictedSections() {
     world.updateViewDistance(2);
-    world.stageChunkUpdate(-1, -1, registry, ChunkColumnData.EMPTY, true).run();
+    world.stageChunkUpdate(-1, -1, registry, ChunkColumn.EMPTY, true).run();
     world.predictBlockState(pos, registry.stateById(stone), 1);
     world.predictBlockState(pos.up(16), registry.stateById(dirt), 2);
-    var replacement = world.stageChunkUpdate(-1, -1, registry, ChunkColumnData.EMPTY, true);
+    var replacement = world.stageChunkUpdate(-1, -1, registry, ChunkColumn.EMPTY, true);
     assertEquals(0, world.pendingPredictionCount());
     replacement.run();
     world.predictBlockState(pos, registry.stateById(dirt), 3);
@@ -186,7 +183,7 @@ final class PacketWorldTest {
 
   @Test
   void onlyTheLastPredictionRestoresDirectReadsOfAnEmptySection() {
-    world.stageChunkUpdate(-1, -1, registry, ChunkColumnData.EMPTY, true).run();
+    world.stageChunkUpdate(-1, -1, registry, ChunkColumn.EMPTY, true).run();
     world.predictBlockState(pos, registry.stateById(stone), 3);
     world.predictBlockState(pos, registry.stateById(dirt), 2);
     world.predictBlockState(pos.up(), registry.stateById(stone), -1);
@@ -204,7 +201,7 @@ final class PacketWorldTest {
 
   @Test
   void repeatedWireIdsKeepTheRevisionUnlessTheyClearAPrediction() {
-    world.stageChunkUpdate(-1, -1, registry, ChunkColumnData.EMPTY, true).run();
+    world.stageChunkUpdate(-1, -1, registry, ChunkColumn.EMPTY, true).run();
     var updates = List.of(new BlockUpdate(pos, stone));
     world.stageBlockUpdates(updates).run();
     long revision = world.terrainRevision();
@@ -228,9 +225,9 @@ final class PacketWorldTest {
       indices[i] = (i ^ (i >> 4) ^ (i >> 8)) & 1;
       ids[i] = indices[i] == 1 ? dirt : stone;
     }
-    var indirect = PalettedContainer.indirect(BLOCK_STATES, 4, new int[]{stone, dirt}, indices);
-    var direct = PalettedContainer.direct(BLOCK_STATES, 16, ids);
-    var data = new ChunkColumnData(List.of(new ChunkSectionData(4096, indirect, null), new ChunkSectionData(4096, direct, null)));
+    var indirect = PalettedContainer.withPalette(BLOCK_STATES, 4, new int[]{stone, dirt}, indices);
+    var direct = PalettedContainer.withoutPalette(BLOCK_STATES, 16, ids);
+    var data = new ChunkColumn(List.of(new ChunkSection(4096, indirect, null), new ChunkSection(4096, direct, null)));
     for (var recipient : List.of(world, other)) {
       recipient.enterDimension("overworld", DimensionTypes.OVERWORLD, true);
       recipient.stageChunkUpdate(-1, -1, registry, data, true).run();
@@ -252,7 +249,7 @@ final class PacketWorldTest {
 
   @Test
   void updatesBehindChunkDataWaitAndStaleOrRepeatedFeedbackCannotRollBackBlocks() {
-    Runnable first = world.stageChunkUpdate(-1, -1, registry, ChunkColumnData.EMPTY, true);
+    Runnable first = world.stageChunkUpdate(-1, -1, registry, ChunkColumn.EMPTY, true);
     var update = world.stageBlockUpdates(List.of(new BlockUpdate(pos, stone)));
     assertNull(world.knownStateAt(-1, 64, -16));
     first.run();
@@ -263,22 +260,22 @@ final class PacketWorldTest {
     assertFalse(update.applyAndReportNearbyUpdates(pos));
     assertEquals(stone, world.confirmedBlockStateIdAt(-1, 64, -16));
     var oldUpdate = world.stageBlockUpdates(List.of(new BlockUpdate(pos, dirt)));
-    world.stageChunkUpdate(-1, -1, registry, ChunkColumnData.EMPTY, true).run();
+    world.stageChunkUpdate(-1, -1, registry, ChunkColumn.EMPTY, true).run();
     assertFalse(oldUpdate.applyAndReportNearbyUpdates(pos));
     assertEquals(0, world.confirmedBlockStateIdAt(-1, 64, -16));
     world.unloadChunk(-1, -1);
     world.stageBlockUpdates(List.of(new BlockUpdate(pos, dirt))).run();
-    world.stageChunkUpdate(-1, -1, registry, ChunkColumnData.EMPTY, false).run();
+    world.stageChunkUpdate(-1, -1, registry, ChunkColumn.EMPTY, false).run();
     assertFalse(world.isChunkLoaded(-1, -1));
     assertFalse(world.predictBlockState(pos, registry.stateById(stone), 1));
   }
 
   @Test
   void partialColumnsInvalidatePredictionsOnlyInSectionsTheyReplace() {
-    world.stageChunkUpdate(-1, -1, registry, ChunkColumnData.EMPTY, true).run();
+    world.stageChunkUpdate(-1, -1, registry, ChunkColumn.EMPTY, true).run();
     world.predictBlockState(pos, registry.stateById(dirt), 1);
     world.predictBlockState(pos.up(16), registry.stateById(dirt), 1);
-    var data = new ChunkColumnData(List.of(new ChunkSectionData(4096, PalettedContainer.single(BLOCK_STATES, stone), null)));
+    var data = new ChunkColumn(List.of(new ChunkSection(4096, PalettedContainer.uniform(BLOCK_STATES, stone), null)));
     Runnable merge = world.stageChunkUpdate(-1, -1, registry, data.withSectionMask(1 << 4), false);
     assertEquals(2, world.pendingPredictionCount());
     assertEquals(Material.DIRT, world.stateAt(pos).material());
@@ -299,13 +296,13 @@ final class PacketWorldTest {
   void respawnAndDimensionChangesPreserveOnlyTheCurrentWorld() {
     world.enterDimension("a", DimensionTypes.OVERWORLD, true);
     long epoch = world.epoch();
-    world.stageChunkUpdate(-1, -1, registry, ChunkColumnData.EMPTY, true).run();
+    world.stageChunkUpdate(-1, -1, registry, ChunkColumn.EMPTY, true).run();
     world.enterDimension("a", DimensionTypes.OVERWORLD, false);
     assertTrue(world.isChunkLoaded(-1, -1));
     var earlier = world.stageBlockUpdates(List.of(new BlockUpdate(pos, dirt)));
     world.enterDimension("b", DimensionTypes.OVERWORLD, false);
     assertFalse(world.isChunkLoaded(-1, -1));
-    world.stageChunkUpdate(-1, -1, registry, ChunkColumnData.EMPTY, true).run();
+    world.stageChunkUpdate(-1, -1, registry, ChunkColumn.EMPTY, true).run();
     world.predictBlockState(pos, registry.stateById(stone), 1);
     earlier.run();
     world.acknowledgeBlockPredictions(epoch, 1);
@@ -314,7 +311,7 @@ final class PacketWorldTest {
     world.enterDimension("b", DimensionTypes.OVERWORLD, true);
     assertFalse(world.isChunkLoaded(-1, -1));
     assertEquals(0, world.pendingPredictionCount());
-    world.stageChunkUpdate(-1, -1, registry, ChunkColumnData.EMPTY, true).run();
+    world.stageChunkUpdate(-1, -1, registry, ChunkColumn.EMPTY, true).run();
     world.enterDimension("b", DimensionTypes.LEGACY, false);
     assertFalse(world.isChunkLoaded(-1, -1));
   }
@@ -327,8 +324,8 @@ final class PacketWorldTest {
       alias = legacy.stateIdAtOrAfter(alias + 1);
     }
     assertTrue(alias >= 0);
-    var palette = PalettedContainer.single(BLOCK_STATES, alias);
-    var data = new ChunkColumnData(List.of(new ChunkSectionData(4096, palette, null)));
+    var palette = PalettedContainer.uniform(BLOCK_STATES, alias);
+    var data = new ChunkColumn(List.of(new ChunkSection(4096, palette, null)));
     world.stageChunkUpdate(-1, -1, legacy, data.withSectionMask(1 << 4), true).run();
     var section = (PalettedSection) world.sectionAt(-1, 4, -1);
     long before = section.hash();

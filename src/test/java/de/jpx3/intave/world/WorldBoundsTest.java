@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class WorldHeightTest {
+class WorldBoundsTest {
 
   @BeforeEach
   void setupVersion() {
@@ -32,31 +32,31 @@ class WorldHeightTest {
 
   @Test
   void boundsCodecStoresHeightRelativeToTheMinimum() {
-    WorldHeight.Bounds bounds = new WorldHeight.Bounds(-64, 320);
+    WorldBounds bounds = new WorldBounds(-64, 320);
     CompoundTag dimension = new CompoundTag();
     dimension.putString("effects", "minecraft:overworld");
-    assertSame(dimension, WorldHeight.Bounds.NBT_CODEC.encodeInto(dimension, bounds));
+    assertSame(dimension, WorldBounds.NBT_CODEC.encodeInto(dimension, bounds));
 
     assertEquals(-64, dimension.getInt("min_y"));
     assertEquals(384, dimension.getInt("height"));
     assertEquals("minecraft:overworld", dimension.getString("effects"));
-    WorldHeight.Bounds decoded = WorldHeight.Bounds.NBT_CODEC.decode(dimension);
+    WorldBounds decoded = WorldBounds.NBT_CODEC.decode(dimension);
     assertEquals(bounds.minimum, decoded.minimum);
     assertEquals(bounds.maximumExclusive, decoded.maximumExclusive);
   }
 
   @Test
   void countsEverySectionIntersectingTheDimension() {
-    assertEquals(24, new WorldHeight.Bounds(-64, 320).sectionCount());
-    assertEquals(16, new WorldHeight.Bounds(0, 256).sectionCount());
-    assertEquals(2, new WorldHeight.Bounds(-1, 1).sectionCount());
-    assertEquals(1, new WorldHeight.Bounds(-32, -16).sectionCount());
-    assertThrows(IllegalArgumentException.class, () -> new WorldHeight.Bounds(32, 32).sectionCount());
+    assertEquals(24, new WorldBounds(-64, 320).sectionCount());
+    assertEquals(16, new WorldBounds(0, 256).sectionCount());
+    assertEquals(2, new WorldBounds(-1, 1).sectionCount());
+    assertEquals(1, new WorldBounds(-32, -16).sectionCount());
+    assertThrows(IllegalArgumentException.class, () -> new WorldBounds(32, 32).sectionCount());
   }
 
   @Test
   void containsUsesInclusiveMinimumAndExclusiveMaximum() {
-    var bounds = new WorldHeight.Bounds(-64, 320);
+    var bounds = new WorldBounds(-64, 320);
     assertTrue(bounds.contains(-64));
     assertFalse(bounds.contains(-65));
     assertTrue(bounds.contains(319));
@@ -69,11 +69,11 @@ class WorldHeightTest {
   void terrainBoundsAreScopedToTheConnectionAndDimension() {
     var world = World.create();
     var other = World.create();
-    world.enterDimension("custom", new WorldHeight.Bounds(-3000, 3001), true);
+    world.enterDimension("custom", new WorldBounds(-3000, 3001), true);
     assertTrue(world.heightBounds().contains(-3000));
     assertFalse(other.heightBounds().contains(-3000));
     long original = world.epoch();
-    world.enterDimension("custom", new WorldHeight.Bounds(-3000, 3001), false);
+    world.enterDimension("custom", new WorldBounds(-3000, 3001), false);
     assertEquals(original, world.epoch());
     world.enterDimension("custom", DimensionTypes.OVERWORLD, false);
     assertEquals(original + 1, world.epoch());

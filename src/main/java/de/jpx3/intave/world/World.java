@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -18,7 +18,6 @@ import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BlockUpdate;
-import de.jpx3.intave.share.ChunkColumnData;
 import de.jpx3.intave.world.section.Section;
 import de.jpx3.intave.world.section.SectionView;
 import io.netty.channel.EventLoop;
@@ -33,15 +32,15 @@ public interface World {
 	}
 
 	static Client create(PalettedContainerPool pool) {
-		return new NonSharedWorld(pool);
+		return new ClientWorld(pool);
 	}
 
 	static long chunkKey(int x, int z) {
 		return (x & 0xFFFFFFFFL) | ((long) z << 32);
 	}
 
-	default WorldHeight.Bounds heightBounds() {
-		return WorldHeight.Bounds.UNBOUNDED;
+	default WorldBounds heightBounds() {
+		return WorldBounds.UNBOUNDED;
 	}
 
 	default boolean isChunkLoaded(int chunkX, int chunkZ) {
@@ -117,11 +116,11 @@ public interface World {
 
 		long terrainRevision();
 
-		void enterDimension(String dimension, WorldHeight.Bounds height, boolean join);
+		void enterDimension(String dimension, WorldBounds height, boolean join);
 
 		void resetWorldState();
 
-		@Nullable WorldHeight.Bounds knownDimensionBounds();
+		@Nullable WorldBounds knownDimensionBounds();
 
 		void updateViewCenter(int chunkX, int chunkZ);
 
@@ -134,7 +133,7 @@ public interface World {
 		void unloadChunk(int chunkX, int chunkZ);
 
 		/** Run the returned confirmation when the client acknowledges the chunk data. */
-		Runnable stageChunkUpdate(int chunkX, int chunkZ, BlockRegistry registry, ChunkColumnData data, boolean full);
+		Runnable stageChunkUpdate(int chunkX, int chunkZ, BlockRegistry registry, ChunkColumn data, boolean full);
 
 		Changes stageBlockUpdates(List<BlockUpdate> updates);
 

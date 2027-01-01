@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -111,23 +111,35 @@ public final class ExplosionWirePacket {
 			if (!appliesTo(protocol) || protocol > 779) {
 				throw new IllegalArgumentException("Unsupported explosion effects protocol: " + protocol);
 			}
-			if (protocol < 765) return;
+			if (protocol < 765) {
+				return;
+			}
 			ByteBuf output = Unpooled.buffer();
 			try {
 				// AMBIENT_ENTITY_EFFECT was removed in 1.20.5; sulfur particles precede CLOUD in 26.2.
 				int cloudParticleId = protocol == 765 ? 5 : protocol >= 776 ? 11 : 4;
-				if (protocol >= 778) output.writeBoolean(true); // optional particle
+				if (protocol >= 778) {
+					output.writeBoolean(true); // optional particle
+				}
 				if (protocol < 768) {
 					ByteBufStreamCodecs.VARINT.encode(output, 0); // KEEP block interaction
 					ByteBufStreamCodecs.VARINT.encode(output, cloudParticleId); // small CLOUD particle
 				}
 				ByteBufStreamCodecs.VARINT.encode(output, cloudParticleId);
-				if (protocol >= 778) output.writeBoolean(true); // optional sound
-				if (protocol >= 766) ByteBufStreamCodecs.VARINT.encode(output, 0); // direct SoundEvent holder
+				if (protocol >= 778) {
+					output.writeBoolean(true); // optional sound
+				}
+				if (protocol >= 766) {
+					ByteBufStreamCodecs.VARINT.encode(output, 0); // direct SoundEvent holder
+				}
 				ByteBufStreamCodecs.VARINT_STRING.encode(output, "minecraft:entity.generic.explode");
 				output.writeBoolean(false); // no fixed sound range
-				if (protocol >= 773) ByteBufStreamCodecs.VARINT.encode(output, 0); // empty WeightedList
-				if (protocol == 777) output.writeBoolean(true); // playSound
+				if (protocol >= 773) {
+					ByteBufStreamCodecs.VARINT.encode(output, 0); // empty WeightedList
+				}
+				if (protocol == 777) {
+					output.writeBoolean(true); // playSound
+				}
 				byte[] payload = new byte[output.readableBytes()];
 				output.readBytes(payload);
 				setEffects(payload);
@@ -142,8 +154,12 @@ public final class ExplosionWirePacket {
 			setPower(0);
 			setAffectedBlockOffsets(new ArrayList<>());
 			setDefaultEffects(protocol);
-			if (protocol == 777) effects[effects.length - 1] = 0;
-			if (protocol >= 778) setEffects(new byte[3]); // absent particle, absent sound, empty weighted list
+			if (protocol == 777) {
+				effects[effects.length - 1] = 0;
+			}
+			if (protocol >= 778) {
+				setEffects(new byte[3]); // absent particle, absent sound, empty weighted list
+			}
 		}
 
 		@Override
@@ -392,9 +408,13 @@ public final class ExplosionWirePacket {
 
 		protected final void write(ByteBuf output, boolean hasRadius) {
 			output.writeDouble(x).writeDouble(y).writeDouble(z);
-			if (hasRadius) output.writeFloat(power).writeInt(blockCount);
+			if (hasRadius) {
+				output.writeFloat(power).writeInt(blockCount);
+			}
 			output.writeBoolean(motion != null);
-			if (motion != null) Motion.STREAM_CODEC.encode(output, motion);
+			if (motion != null) {
+				Motion.STREAM_CODEC.encode(output, motion);
+			}
 			output.writeBytes(effects);
 		}
 	}
@@ -435,7 +455,9 @@ public final class ExplosionWirePacket {
 
 		@Override
 		public void setMotion(Motion value) {
-			if (value != null) throw new IllegalArgumentException("26.4 sends knockback in ADD_ENTITY_MOTION");
+			if (value != null) {
+				throw new IllegalArgumentException("26.4 sends knockback in ADD_ENTITY_MOTION");
+			}
 			markMutated();
 		}
 

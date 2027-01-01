@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -43,6 +43,7 @@ public final class BlockProperties {
 	private final boolean hasCollision;
 	private final OffsetType offsetType;
 	private final float maxHorizontalOffset;
+	private final double maxVerticalOffset;
 	private final AtomicReferenceArray<RawVector3d> offsets;
 
 	private BlockProperties(Builder builder) {
@@ -60,6 +61,7 @@ public final class BlockProperties {
 		hasCollision = builder.hasCollision;
 		offsetType = builder.offsetType;
 		maxHorizontalOffset = builder.maxHorizontalOffset;
+		maxVerticalOffset = builder.maxVerticalOffset;
 		offsets = offsetType == OffsetType.NONE ? null : new AtomicReferenceArray<>(offsetType.count());
 	}
 
@@ -121,6 +123,10 @@ public final class BlockProperties {
 		return maxHorizontalOffset;
 	}
 
+	public double maxVerticalOffset() {
+		return maxVerticalOffset;
+	}
+
 	RawVector3d offsetAt(BlockPosition position) {
 		return offsetAt(position.getX(), position.getZ());
 	}
@@ -136,7 +142,7 @@ public final class BlockProperties {
 		}
 		double x = horizontalOffset(index & 15);
 		double z = horizontalOffset((index >> 4) & 15);
-		double y = offsetType == OffsetType.XYZ ? ((index >> 8) / 15.0F - 1.0D) * 0.2F : 0.0D;
+		double y = offsetType == OffsetType.XYZ ? ((index >> 8) / 15.0F - 1.0D) * maxVerticalOffset : 0.0D;
 		offset = new RawVector3d(x, y, z);
 		if (offsets.compareAndSet(index, null, offset)) {
 			return offset;
@@ -168,6 +174,7 @@ public final class BlockProperties {
 		private boolean hasCollision = true;
 		private OffsetType offsetType = OffsetType.NONE;
 		private float maxHorizontalOffset = 0.25F;
+		private double maxVerticalOffset = 0.2F;
 
 		private Builder() {
 		}
@@ -242,6 +249,14 @@ public final class BlockProperties {
 				throw new IllegalArgumentException("Invalid maximum horizontal offset " + maxHorizontalOffset);
 			}
 			this.maxHorizontalOffset = maxHorizontalOffset;
+			return this;
+		}
+
+		public Builder maxVerticalOffset(double maxVerticalOffset) {
+			if (!Double.isFinite(maxVerticalOffset) || maxVerticalOffset < 0.0D) {
+				throw new IllegalArgumentException("Invalid maximum vertical offset " + maxVerticalOffset);
+			}
+			this.maxVerticalOffset = maxVerticalOffset;
 			return this;
 		}
 

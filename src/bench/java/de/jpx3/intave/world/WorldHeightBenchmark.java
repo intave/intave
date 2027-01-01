@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -111,7 +111,7 @@ public final class WorldHeightBenchmark {
 
   private static World worldWithBounds(int minimum, int maximumExclusive) {
     var world = World.create();
-    world.enterDimension("benchmark", new WorldHeight.Bounds(minimum, maximumExclusive), true);
+    world.enterDimension("benchmark", new WorldBounds(minimum, maximumExclusive), true);
     return world;
   }
 }

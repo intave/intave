@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -15,10 +15,10 @@ import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableChunksBiomesPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableLightUpdatePacket;
 import de.jpx3.intave.packet.wire.WirePackets;
-import de.jpx3.intave.share.ChunkBiomeData;
-import de.jpx3.intave.share.ChunkLightData;
-import de.jpx3.intave.share.PalettedContainer;
-import de.jpx3.intave.share.PalettedContainerType;
+import de.jpx3.intave.world.ChunkBiomeData;
+import de.jpx3.intave.world.ChunkLightData;
+import de.jpx3.intave.world.PalettedContainer;
+import de.jpx3.intave.world.PalettedContainerType;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
@@ -137,7 +137,7 @@ final class ChunkControlWirePacketCodecsTest {
 		byte[] bytes = {1, 2};
 		List<ChunkBiomeData> chunks = new ArrayList<>();
 		List<PalettedContainer> sections = new ArrayList<>();
-		sections.add(PalettedContainer.single(PalettedContainerType.BIOMES, 7));
+		sections.add(PalettedContainer.uniform(PalettedContainerType.BIOMES, 7));
 		chunks.add(new ChunkBiomeData(1, 2, sections));
 		MutableChunksBiomesPacket packet = WirePackets.createPlayPacket(PacketType.Server.CHUNKS_BIOMES, 770);
 		packet.setChunks(chunks);

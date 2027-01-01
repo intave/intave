@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -14,6 +14,7 @@ package de.jpx3.intave.test;
 import de.jpx3.intave.IntaveControl;
 import de.jpx3.intave.IntaveLogger;
 import de.jpx3.intave.IntavePlugin;
+import de.jpx3.intave.block.shape.LiveBlockTests;
 import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.entity.size.EntitySizeTests;
 import de.jpx3.intave.executor.BackgroundExecutors;
@@ -169,6 +170,7 @@ public final class IntegrationTestService extends Module {
       List<IntegrationTestRunner.TestCase> tests = new ArrayList<>();
       addTests(tests, EntitySizeTests.class);
       if (IS_INTEGRATION_TEST_RUN) {
+        addTests(tests, LiveBlockTests.class);
         addTests(tests, LiveEntityHitboxTests.class);
       }
       addTests(tests, NativePacketTests.class);

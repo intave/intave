@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -9,19 +9,25 @@
  *   https://polyformproject.org/licenses/perimeter/1.0.0/
  */
 
-package de.jpx3.intave.share;
+package de.jpx3.intave.world;
 
 public enum PalettedContainerType {
-	BLOCK_STATES(4096, 4, 8),
-	BIOMES(64, 1, 3),
-	BLOCK_RESOLUTION_BIOMES(4096, 1, 8);
-	private final int size;
+	BLOCK_STATES(16, 4, 8),
+	BIOMES(4, 1, 3),
+	BIOMES_HIGH_RESOLUTION(16, 1, 8);
+
+	private final int side, size;
 	final int minimumBits, maximumLocalBits;
 
-	PalettedContainerType(int size, int minimumBits, int maximumLocalBits) {
-		this.size = size;
+	PalettedContainerType(int side, int minimumBits, int maximumLocalBits) {
+		this.side = side;
+		this.size = side * side * side;
 		this.minimumBits = minimumBits;
 		this.maximumLocalBits = maximumLocalBits;
+	}
+
+	int side() {
+		return side;
 	}
 
 	public int size() {
@@ -54,6 +60,6 @@ public enum PalettedContainerType {
 	}
 
 	public static PalettedContainerType biomesForProtocol(int protocol) {
-		return protocol >= 778 ? BLOCK_RESOLUTION_BIOMES : BIOMES;
+		return protocol >= 778 ? BIOMES_HIGH_RESOLUTION : BIOMES;
 	}
 }

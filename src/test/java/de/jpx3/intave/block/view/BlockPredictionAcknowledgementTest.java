@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -16,7 +16,7 @@ import de.jpx3.intave.block.Blocks;
 import de.jpx3.intave.block.type.Material;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BlockUpdate;
-import de.jpx3.intave.share.ChunkColumnData;
+import de.jpx3.intave.world.ChunkColumn;
 import de.jpx3.intave.world.World;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,7 +31,7 @@ class BlockPredictionAcknowledgementTest {
 
   @BeforeEach
   void setup() {
-    world.stageChunkUpdate(0, 0, registry, ChunkColumnData.EMPTY, true).run();
+    world.stageChunkUpdate(0, 0, registry, ChunkColumn.EMPTY, true).run();
   }
 
   @Test
@@ -119,7 +119,7 @@ class BlockPredictionAcknowledgementTest {
   void clearingTheWorldPreventsLateAcknowledgementsFromRestoringOldBlocks() {
     predict(0, Material.AIR, Material.STONE, 10);
     world.resetWorldState();
-    world.stageChunkUpdate(0, 0, registry, ChunkColumnData.EMPTY, true).run();
+    world.stageChunkUpdate(0, 0, registry, ChunkColumn.EMPTY, true).run();
     assertFalse(world.hasPredictionAt(0, 64, 0, true));
     update(Material.DIRT);
     world.acknowledgeBlockPredictions(epoch, 10);

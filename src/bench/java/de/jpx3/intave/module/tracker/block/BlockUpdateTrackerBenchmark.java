@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -26,7 +26,7 @@ import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BlockUpdate;
-import de.jpx3.intave.share.ChunkColumnData;
+import de.jpx3.intave.world.ChunkColumn;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
@@ -81,12 +81,12 @@ public class BlockUpdateTrackerBenchmark {
     BlockRegistry registry = Blocks.forProtocol(CLIENT_PROTOCOL);
     int stone = registry.defaultStateId(Material.STONE);
     int granite = registry.defaultStateId(Material.GRANITE);
-    user.world().stageChunkUpdate(0, 0, registry, ChunkColumnData.EMPTY, true).run();
+    user.world().stageChunkUpdate(0, 0, registry, ChunkColumn.EMPTY, true).run();
     nearby = single(1, 0, stone);
     for (int i = 0; i < batches.length; i++) {
       int x = 640 + (i % 32) * 16;
       int z = (i / 32) * 16;
-      user.world().stageChunkUpdate(x >> 4, z >> 4, registry, ChunkColumnData.EMPTY, true).run();
+      user.world().stageChunkUpdate(x >> 4, z >> 4, registry, ChunkColumn.EMPTY, true).run();
       singles[i] = single(x, z, stone);
       batches[i] = batch(x, z, stone, stone);
       graniteBatches[i] = batch(x, z, granite, granite);

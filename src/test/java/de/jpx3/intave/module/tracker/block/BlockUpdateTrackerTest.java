@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -33,8 +33,7 @@ import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.user.UserRepository;
-import de.jpx3.intave.world.ClientChunkState;
-import de.jpx3.intave.world.DimensionTypes;
+import de.jpx3.intave.world.*;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
@@ -333,14 +332,14 @@ final class BlockUpdateTrackerTest {
     for (int protocol : new int[]{5, 47, 107, 340, 754}) {
       Harness h = client(protocol);
       var registry = Blocks.forProtocol(protocol);
-      var stone = PalettedContainer.single(PalettedContainerType.BLOCK_STATES, registry.defaultStateId(Material.STONE));
-      var ice = PalettedContainer.single(PalettedContainerType.BLOCK_STATES, registry.defaultStateId(Material.ICE));
+      var stone = PalettedContainer.uniform(PalettedContainerType.BLOCK_STATES, registry.defaultStateId(Material.STONE));
+      var ice = PalettedContainer.uniform(PalettedContainerType.BLOCK_STATES, registry.defaultStateId(Material.ICE));
       var chunk = h.chunk(-1, 0);
       chunk.setSectionMask(new long[]{1 << 4 | 1 << 8});
-      chunk.setChunkData(new ChunkColumnData(List.of(new ChunkSectionData(4096, stone, null), new ChunkSectionData(4096, ice, null))));
+      chunk.setChunkData(new ChunkColumn(List.of(new ChunkSection(4096, stone, null), new ChunkSection(4096, ice, null))));
       h.send(MAP_CHUNK, chunk, false);
       assertNull(h.user.world().knownStateAt(-1, 64, 0));
-      chunk.setChunkData(ChunkColumnData.EMPTY);
+      chunk.setChunkData(ChunkColumn.EMPTY);
       h.acknowledge();
       assertEquals(Material.STONE, h.type(-1));
       assertEquals(Material.ICE, h.user.world().stateAt(-1, 128, 0).material());
@@ -349,7 +348,7 @@ final class BlockUpdateTrackerTest {
       var partial = h.chunk(-1, 0);
       partial.setFullChunk(false);
       partial.setSectionMask(new long[]{1 << 4});
-      partial.setChunkData(new ChunkColumnData(List.of(new ChunkSectionData(4096, ice, null))));
+      partial.setChunkData(new ChunkColumn(List.of(new ChunkSection(4096, ice, null))));
       h.send(MAP_CHUNK, partial, false);
       assertEquals(Material.STONE, h.type(-1));
       h.acknowledge();
@@ -440,10 +439,10 @@ final class BlockUpdateTrackerTest {
     MutableMapChunkBulkPacket packet = WirePackets.createPlayPacket(MAP_CHUNK_BULK, 47);
     h.send(MAP_CHUNK_BULK, packet, false);
     assertTrue(h.pending.isEmpty());
-    var empty = new ChunkColumnData(List.of(), new int[256]);
-    var stone = PalettedContainer.single(PalettedContainerType.BLOCK_STATES, Blocks.forProtocol(47).defaultStateId(Material.STONE));
-    var filled = new ChunkColumnData(List.of(new ChunkSectionData(-1, -1, stone, null, new byte[2048], null)), new int[256]);
-    packet.setChunks(false, List.of(new ChunkBulkData(0, 0, 1 << 4, filled), new ChunkBulkData(10, 10, 0, empty)));
+    var empty = new ChunkColumn(List.of(), new int[256]);
+    var stone = PalettedContainer.uniform(PalettedContainerType.BLOCK_STATES, Blocks.forProtocol(47).defaultStateId(Material.STONE));
+    var filled = new ChunkColumn(List.of(new ChunkSection(-1, -1, stone, null, new byte[2048], null)), new int[256]);
+    packet.setChunks(false, List.of(new PositionedChunkColumn(0, 0, 1 << 4, filled), new PositionedChunkColumn(10, 10, 0, empty)));
     h.send(MAP_CHUNK_BULK, packet, false);
     assertEquals(1, h.pending.size());
     packet.setChunks(false, List.of());
@@ -638,7 +637,7 @@ final class BlockUpdateTrackerTest {
     }
 
     private void load(int chunkX) {
-      user.world().stageChunkUpdate(chunkX, 0, Blocks.forProtocol(user.protocolVersion()), ChunkColumnData.EMPTY, true).run();
+      user.world().stageChunkUpdate(chunkX, 0, Blocks.forProtocol(user.protocolVersion()), ChunkColumn.EMPTY, true).run();
     }
 
     private Material type(int x) {

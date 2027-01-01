@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -14,6 +14,7 @@ package de.jpx3.intave.block;
 import de.jpx3.intave.block.shape.BlockShape;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.check.movement.environment.MockSimulationEnvironment;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.RailShape;
 import de.jpx3.intave.share.RedstoneSide;
@@ -23,10 +24,51 @@ import org.junit.jupiter.api.Test;
 
 import static de.jpx3.intave.block.state.property.BlockStateProperties.*;
 import static de.jpx3.intave.share.Axis.*;
+import static de.jpx3.intave.version.ProtocolVersions.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class BlockVersionShapesTest {
 	private static final BlockPosition POS = new BlockPosition(-7, 64, 15);
+
+	@Test
+	void tripwireAndEndPortalsUseTheirOutlineForEntityContactSinceOneTwentyOneTwo() {
+		for (int protocol : new int[]{VER_1_21, VER_1_21_2}) {
+			BlockShapeWorld world = new BlockShapeWorld(protocol);
+			MockSimulationEnvironment environment = new MockSimulationEnvironment(world.user);
+			BlockState wire = world.state(Material.TRIPWIRE);
+			for (BlockState state : new BlockState[]{wire, wire.withProperty(ATTACHED, true), world.state(Material.END_PORTAL)}) {
+				BlockShape inside = state.block().entityInsideCollisionShape(state, world, POS, environment);
+				if (protocol < VER_1_21_2) {
+					assertTrue(inside.isCubic());
+				} else {
+					assertSame(state.outlineShape(world.user, world, POS), inside);
+				}
+			}
+		}
+	}
+
+	@Test
+	void filledCauldronsIncludeTheirWallsAndContentsSinceOneTwentyOneSix() {
+		for (int protocol : new int[]{VER_1_21_5, VER_1_21_6}) {
+			BlockShapeWorld world = new BlockShapeWorld(protocol);
+			MockSimulationEnvironment environment = new MockSimulationEnvironment(world.user);
+			for (Material type : new Material[]{Material.CAULDRON, Material.LAVA_CAULDRON, Material.POWDER_SNOW_CAULDRON, Material.WATER_CAULDRON}) {
+				BlockState base = world.state(type);
+				for (int level = base.property(LEVEL_CAULDRON) == null ? 3 : 1; level <= 3; level++) {
+					BlockState state = base.property(LEVEL_CAULDRON) == null ? base : base.withProperty(LEVEL_CAULDRON, level);
+					BlockShape inside = state.block().entityInsideCollisionShape(state, world, POS, environment);
+					if (protocol < VER_1_21_6 || type == Material.CAULDRON) {
+						assertTrue(inside.isCubic());
+						continue;
+					}
+					double surface = (6 + 3 * level) / 16.0;
+					assertTrue(inside.elementaryBoxes().stream().anyMatch(box -> box.strictlyInside(0.05, 0.97, 0.5)));
+					assertTrue(inside.elementaryBoxes().stream().anyMatch(box -> box.strictlyInside(0.5, surface - 0.01, 0.5)));
+					assertFalse(inside.elementaryBoxes().stream().anyMatch(box -> box.strictlyInside(0.5, surface + 0.01, 0.5)));
+				}
+			}
+		}
+	}
 
 	@Test
 	void tripwireUsesTheSuspendedBitUntilOneNine() {

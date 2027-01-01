@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -50,7 +50,7 @@ import de.jpx3.intave.player.effect.Effect;
 import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.BlockUpdate;
 import de.jpx3.intave.share.Cancellable;
-import de.jpx3.intave.share.ChunkColumnData;
+import de.jpx3.intave.world.ChunkColumn;
 import de.jpx3.intave.share.Direction;
 import de.jpx3.intave.share.GameMode;
 import de.jpx3.intave.share.MinecraftKey;
@@ -1599,7 +1599,7 @@ final class BreakSpeedPacketTest {
     setHotbarItem(user, 0, null);
     user.meta().movement().setOnGround(true);
     int idOnWire = protocol == 47 ? 19 : serverStateId;
-    user.world().stageChunkUpdate(TARGET.getX() >> 4, TARGET.getZ() >> 4, Blocks.forProtocol(protocol), ChunkColumnData.EMPTY, true).run();
+    user.world().stageChunkUpdate(TARGET.getX() >> 4, TARGET.getZ() >> 4, Blocks.forProtocol(protocol), ChunkColumn.EMPTY, true).run();
     var updates = new ArrayList<BlockUpdate>();
     updates.add(new BlockUpdate(TARGET, idOnWire));
     for (Direction side : Direction.values()) {
