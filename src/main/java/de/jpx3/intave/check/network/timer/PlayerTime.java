@@ -151,7 +151,7 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
   private EmptyFeedbackCallback awaitJoinAcknowledgement(PlayerTimeMeta timer) {
     int sequence = ++timer.joinSequence;
     timer.gameJoinReceived = false;
-    timer.catchUp.reset(nanoTime.getAsLong());
+    timer.catchUp.resetForJoin(nanoTime.getAsLong());
     return () -> {
       if (sequence == timer.joinSequence) {
         timer.gameJoinReceived = true;

@@ -32,7 +32,9 @@ import de.jpx3.intave.packet.contract.immutable.ClientTickEndPacket;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
 import de.jpx3.intave.packet.contract.mutable.MutableAttackEntityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerLookPacket;
+import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.Cancellable;
@@ -1455,10 +1457,74 @@ final class PlayerTimeClientTickEndTest {
     }
 
     @Test
+    void firstTeleportDoesNotChargeATickAlreadyDueBeforeLogin() throws Exception {
+      loginBeforeFirstTick();
+      // The client had already scheduled two ticks when it processed login and the teleport.
+      now += TimeUnit.MILLISECONDS.toNanos(20);
+      client.user.meta().movement().activeTick(TELEPORT);
+      sendTick();
+      sendTick();
+
+      assertEquals(0, statistics.totalFails());
+      assertEquals(1, statistics.totalPasses());
+      assertNextTickFlags();
+    }
+
+    @Test
+    void firstTeleportAfterLoginAllowsTenOwedTicksButNoExtraTick() throws Exception {
+      loginBeforeFirstTick();
+      long start = now;
+      stallDuringTeleport(1, 10);
+      assertEquals(0, statistics.totalFails());
+      assertEquals(10, statistics.totalPasses());
+      assertTrue(client.teleports.isEmpty());
+      assertEquals(start + 11 * TICK_NANOS, timer.time);
+
+      handleRepliesAt(start + 12 * TICK_NANOS);
+      sendTick();
+      assertEquals(now, timer.time);
+      assertNextTickFlags();
+    }
+
+    @Test
+    void shorterLoginStallPreservesTheFortyNineMillisecondBoundary() throws Exception {
+      loginBeforeFirstTick();
+      long start = now;
+      stallDuringTeleport(1, 4);
+      assertEquals(0, statistics.totalFails());
+      assertEquals(4, statistics.totalPasses());
+      assertEquals(start + 5 * TICK_NANOS, timer.time);
+
+      handleRepliesAt(start + 6 * TICK_NANOS);
+      sendTick();
+      now += TICK_NANOS - MAX_LEAD_NANOS;
+      sendTick();
+      assertEquals(MAX_LEAD_NANOS, timer.time - now);
+      assertEquals(0, statistics.totalFails());
+      now += TICK_NANOS - 1;
+      assertNextTickFlags();
+    }
+
+    private void loginBeforeFirstTick() throws Exception {
+      client.close();
+      client = new FeedbackTestClient(777); // 26.3
+      timer = metaOf(client);
+      timer.queuedLimit = now;
+      timer.limitToBeApplied = now;
+      nextHeartbeat = now + TimeUnit.MILLISECONDS.toNanos(40);
+      linkMovementTickEnd();
+      var login = WirePackets.createPlayPacket(PacketType.Server.LOGIN, client.protocol);
+      var sent = PacketEventBus.dispatch(new PacketSendEvent(client.user, login));
+      assertFalse(timer.gameJoinReceived);
+      assertFalse(client.receive(NativeFeedbackTestSupport.acknowledgement(client.user, sent.getLast())));
+      assertTrue(timer.gameJoinReceived);
+    }
+
+    @Test
     void teleportDuringPacketProcessingKeepsTheOriginalTickSchedule() throws Exception {
       joinWithTeleports();
       long start = now;
-      stallDuringTeleport(1);
+      stallDuringTeleport(1, 10);
       assertEquals(0, statistics.totalFails());
       assertTrue(client.teleports.isEmpty());
       assertEquals(20, statistics.totalPasses());
@@ -1474,7 +1540,7 @@ final class PlayerTimeClientTickEndTest {
     void secondTickBeforeTheHeartbeatStillCountsAfterTeleport() throws Exception {
       joinWithTeleports();
       long start = now;
-      stallDuringTeleport(2);
+      stallDuringTeleport(2, 9);
       assertEquals(0, statistics.totalFails());
       assertEquals(start + 11 * TICK_NANOS, timer.time);
       assertSustainedTimerFlags(Math.round(TICK_NANOS / 1.05));
@@ -1535,21 +1601,22 @@ final class PlayerTimeClientTickEndTest {
       runTicks(10, TICK_NANOS);
     }
 
-    private void stallDuringTeleport(int firstFrameTicks) {
+    private void stallDuringTeleport(int firstFrameTicks, int owedTicks) {
       long start = now;
       // The client determines the frame's tick count before processing the teleport and pings.
       handleRepliesAt(start + firstFrameTicks * TICK_NANOS);
       client.user.meta().movement().applyTeleportMovement(
         new PositionMoveRotation(new Position(1, 64, 0), Motion.newEmpty(), new Rotation(0, 0)), false);
-      handleRepliesAt(start + 11 * TICK_NANOS);
+      long resume = now + owedTicks * TICK_NANOS;
+      handleRepliesAt(resume);
       for (int tick = 0; tick < firstFrameTicks; tick++) {
         sendTick();
       }
 
       // The next reply applies the deferred limit before the remaining ticks run.
-      handleRepliesAt(start + TimeUnit.MILLISECONDS.toNanos(560));
-      assertEquals(start + TimeUnit.MILLISECONDS.toNanos(440), timer.time);
-      for (int tick = firstFrameTicks; tick < 11; tick++) {
+      handleRepliesAt(resume + TimeUnit.MILLISECONDS.toNanos(10));
+      assertEquals(resume - TimeUnit.MILLISECONDS.toNanos(110), timer.time);
+      for (int tick = 0; tick < owedTicks; tick++) {
         sendTick();
       }
     }

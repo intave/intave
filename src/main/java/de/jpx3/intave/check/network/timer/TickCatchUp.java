@@ -20,6 +20,7 @@ final class TickCatchUp {
 
   private long lastExcludedTick = Long.MIN_VALUE;
   private long lastTickAt = Long.MIN_VALUE;
+  private boolean firstTickAfterJoin;
   private long heartbeatAgeAtTick;
   private long lastHeartbeatSentAt;
   private long peakReplyDelay;
@@ -28,16 +29,25 @@ final class TickCatchUp {
   private final Deque<Credit> credits = new ArrayDeque<>(2);
   private long availableNanos;
 
+  void resetForJoin(long now) {
+    reset(now);
+    firstTickAfterJoin = true;
+  }
+
   void reset(long now) {
     lastExcludedTick = now;
     lastTickAt = Long.MIN_VALUE;
+    firstTickAfterJoin = false;
     peakReplyDelay = 0;
     recoveredDelay = 0;
     clearCredits();
   }
 
   long teleportTick(long time, long now) {
-    if (lastTickAt == Long.MIN_VALUE) {
+    // Login can arrive in a frame that already owes ticks. Only count the first
+    // teleport if a full tick elapsed on the new clock before the frame ended.
+    boolean delayedJoin = firstTickAfterJoin && now - Math.max(time, lastExcludedTick) >= PlayerTime.TICK_NANOS;
+    if (lastTickAt == Long.MIN_VALUE && !delayedJoin) {
       reset(now);
       return time;
     }
@@ -93,6 +103,7 @@ final class TickCatchUp {
 
   long adjustTick(long tickTime, long now) {
     lastTickAt = now;
+    firstTickAfterJoin = false;
     if (availableNanos == 0) {
       return tickTime;
     }
