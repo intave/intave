@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -15,7 +15,6 @@ import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.interaction.interaction.BlockInteraction;
 import de.jpx3.intave.check.interaction.interaction.InteractionType;
-import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.packet.ConnectionState;
@@ -101,10 +100,7 @@ final class PlayerTimeFeedbackTest {
   }
 
   private static PlayerTime linkPlayerTime(NativeFeedbackTestSupport feedback) throws Exception {
-    // The Timer constructor loads plugin configuration.
-    var factory = ReflectionFactory.getReflectionFactory();
-    var timer = (Timer) factory.newConstructorForSerialization(Timer.class, Object.class.getConstructor()).newInstance();
-    var check = new PlayerTime(timer, System::nanoTime);
+    var check = new TimerTestSupport(System::nanoTime).playerTime;
     feedback.linker.linkSubscriptionsIn(check);
     return check;
   }

@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -13,8 +13,6 @@ package de.jpx3.intave.command.stages;
 
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.Check;
-import de.jpx3.intave.check.movement.Movement;
-import de.jpx3.intave.check.network.Timer;
 import de.jpx3.intave.command.CommandStage;
 import de.jpx3.intave.command.SubCommand;
 import de.jpx3.intave.user.i18n.MessageRecipient;
@@ -36,7 +34,7 @@ public final class CheckStage extends CommandStage {
     permission = COMMAND_CHECK_DISABLE
   )
   public void disableCheck(MessageRecipient sender, Check check) {
-    if (check instanceof Movement || check instanceof Timer) {
+    if (check.required()) {
       sender.sendTranslatedMessage("check.locked", check.name());
       return;
     }

@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -14,19 +14,15 @@ package de.jpx3.intave.module.dispatch;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.check.interaction.Interaction;
 import de.jpx3.intave.check.movement.Movement;
-import de.jpx3.intave.check.network.Timer;
-import de.jpx3.intave.check.network.timer.MicroBlink;
-import de.jpx3.intave.check.network.timer.PlayerTime;
+import de.jpx3.intave.check.network.timer.TimerTestSupport;
 import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.config.ConfigurationService;
 import de.jpx3.intave.module.debug.DebugBoxRenderer;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.tracker.player.PacketLogging;
 import de.jpx3.intave.module.trustfactor.TrustFactorTestSupport;
-import sun.reflect.ReflectionFactory;
 
 import java.lang.reflect.Field;
-import java.util.function.LongSupplier;
 
 public final class MovementDispatcherTestSupport implements AutoCloseable {
   private final IntavePlugin previousPlugin = IntavePlugin.singletonInstance();
@@ -52,20 +48,9 @@ public final class MovementDispatcherTestSupport implements AutoCloseable {
     var dispatcher = new MovementDispatcher();
     field(MovementDispatcher.class, "physicsCheck").set(dispatcher, new Movement());
     field(MovementDispatcher.class, "teleportController").set(dispatcher, teleports);
-    field(MovementDispatcher.class, "timerCheck").set(dispatcher, timerWithoutHeartbeat());
+    field(MovementDispatcher.class, "timerCheck").set(dispatcher, new TimerTestSupport(System::nanoTime).timer);
     field(MovementDispatcher.class, "interactionRaytraceCheck").set(dispatcher, interaction);
     modules.linker.linkSubscriptionsIn(dispatcher);
-  }
-
-  private static Timer timerWithoutHeartbeat() throws ReflectiveOperationException {
-    // The normal constructor schedules a repeating Bukkit task.
-    var timer = (Timer) ReflectionFactory.getReflectionFactory()
-      .newConstructorForSerialization(Timer.class, Object.class.getConstructor()).newInstance();
-    var constructor = PlayerTime.class.getDeclaredConstructor(Timer.class, LongSupplier.class);
-    constructor.setAccessible(true);
-    field(Timer.class, "playerTime").set(timer, constructor.newInstance(timer, (LongSupplier) System::nanoTime));
-    field(Timer.class, "microBlink").set(timer, new MicroBlink(timer));
-    return timer;
   }
 
   @Override

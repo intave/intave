@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.module.dispatch;
 
+import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.check.movement.search.SimulationSearch;
 import de.jpx3.intave.check.movement.search.TickSearch;
@@ -64,6 +65,9 @@ final class MovementFailureTest {
     // Skip the live plugin configuration and inject the failing simulation search.
     check = (Movement) ReflectionFactory.getReflectionFactory()
       .newConstructorForSerialization(Movement.class, Object.class.getConstructor()).newInstance();
+    var enabled = Check.class.getDeclaredField("enabled");
+    enabled.setAccessible(true);
+    enabled.setBoolean(check, true);
     var physics = MovementDispatcher.class.getDeclaredField("physicsCheck");
     physics.setAccessible(true);
     physics.set(dispatcher, check);
