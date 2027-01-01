@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -146,7 +146,7 @@ public final class SulfurGeyserPhysics {
 		if (material != POTENT_SULFUR) {
 			return false;
 		}
-		BlockVariant variant = VolatileBlockAccess.variantAccess(user, user.player().getWorld(), blockX, blockY, blockZ);
+		BlockVariant variant = VolatileBlockAccess.variantAccess(user, blockX, blockY, blockZ);
 		PotentSulfurState state = variant.enumProperty(PotentSulfurState.class, "potent_sulfur_state");
 		return state != null && state.activeGeyser();
 	}

@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -11,6 +11,8 @@
 
 package de.jpx3.intave.module.tracker.entity;
 
+import de.jpx3.intave.check.Check;
+import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.packet.contract.immutable.EntityEquipmentPacket;
@@ -61,6 +63,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.RepetitionInfo;
 import org.junit.jupiter.api.Test;
+import sun.reflect.ReflectionFactory;
 
 import java.util.ArrayDeque;
 import java.util.EnumSet;
@@ -343,6 +346,14 @@ class EntityMountTrackerTest {
     feedback.register(new Nayoro());
     feedback.register(new PacketLogging());
     var dispatcher = new MovementDispatcher();
+    var check = ReflectionFactory.getReflectionFactory()
+      .newConstructorForSerialization(Movement.class, Object.class.getConstructor()).newInstance();
+    var enabled = Check.class.getDeclaredField("enabled");
+    enabled.setAccessible(true);
+    enabled.setBoolean(check, true);
+    var physicsCheck = MovementDispatcher.class.getDeclaredField("physicsCheck");
+    physicsCheck.setAccessible(true);
+    physicsCheck.set(dispatcher, check);
     var controller = MovementDispatcher.class.getDeclaredField("teleportController");
     controller.setAccessible(true);
     controller.set(dispatcher, new TeleportController());

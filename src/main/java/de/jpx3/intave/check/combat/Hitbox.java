@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -56,7 +56,6 @@ import de.jpx3.intave.world.raytrace.ItemAttackRay;
 import de.jpx3.intave.world.raytrace.Raytrace;
 import de.jpx3.intave.world.raytrace.Raytracing;
 import org.bukkit.ChatColor;
-import org.bukkit.entity.Player;
 
 import java.util.*;
 import java.util.function.Function;
@@ -383,7 +382,6 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
 
   // Block any latency abusing cheats
   private boolean entityInTimeout(User user, Entity attackedEntity, long pendingFeedbacks) {
-    Player player = user.player();
     MetadataBundle meta = user.meta();
     ViolationMetadata violationLevel = meta.violationLevel();
     ConnectionMetadata connection = meta.connection();
@@ -394,7 +392,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
 
     boolean isPlayer = attackedEntity.isPlayer;
 
-    int maximumPendingFeedbackPackets = trustFactorSetting("pending-allowance", player) + (int) MathHelper.minmax(1, LatencyStudy.cachedAverage(), 20) + 2;
+    int maximumPendingFeedbackPackets = trustFactorSetting("pending-allowance", user) + (int) MathHelper.minmax(1, LatencyStudy.cachedAverage(), 20) + 2;
     LatencyStudy.enterHit((short) pendingFeedbacks);
 
     // protection 1: absolute limit
@@ -402,7 +400,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
 
     if (pendingFeedbacks >= maximumPendingFeedbackPackets + 2 && isPlayer) {
       Violation violation = Violation.builderFor(Hitbox.class)
-        .forPlayer(player).withCustomThreshold("timeout")
+        .forUser(user).withCustomThreshold("timeout")
         .withVL(0.5)
         .withTranslatedMessage("violation.oldPosition")
         .withDetails("already " + pendingFeedbacks + " new packets, latency: " +user.latency() + "ms")
@@ -413,7 +411,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     }
 
     // protection 2: entity too far away
-    double trustfactorBaseDistanceLimit = trustFactorSetting("pending-distance", player);
+    double trustfactorBaseDistanceLimit = trustFactorSetting("pending-distance", user);
     double actualDistance = attackedEntity.serverClientPositionOffset();
     boolean distanceOverLimit = actualDistance > trustfactorBaseDistanceLimit;
 
@@ -421,7 +419,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
 //      boolean needsToBeBlocked = user.trustFactor().atOrBelow(TrustFactor.RED);
 //
 //      Violation violation = Violation.builderFor(Hitbox.class)
-//        .forPlayer(player).withCustomThreshold("timeout")
+//        .forUser(user).withCustomThreshold("timeout")
 //        .withVL(0.5)
 //        .withMessage("attacked high-risk player position")
 //        .withDetails("client/server offset is " + formatDouble(actualDistance, 2) + " blocks")
@@ -450,7 +448,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
 
       if (Math.abs(general - combat) > 75) {
         Violation violation = Violation.builderFor(Hitbox.class)
-          .forPlayer(player).withCustomThreshold("timeout")
+          .forUser(user).withCustomThreshold("timeout")
           .withVL(2)
           .withTranslatedMessage("violation.latency")
           .withDetails(((int)general) + "ms to " + ((int)combat) + "ms combat")
@@ -489,7 +487,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
         // Message: attacked expired position of <entity>
         // Details: Latency ~ N(μ, σ²) shows attack outlier probability of <probability>%
         Violation violation = Violation.builderFor(Hitbox.class)
-          .forPlayer(player).withCustomThreshold("timeout")
+          .forUser(user).withCustomThreshold("timeout")
           .withVL((violationLevel.backtrackVL - 3) * 0.5)
           .withTranslatedMessage("violation.delayed", entityName.toLowerCase(Locale.ROOT))
 //            .withDetails("N("+((int)highest)+" | " + ((int)mean) + ", " + ((int)stdDev) + ") = " + formatDouble(latencyProbability * 100, 9) + "%")
@@ -552,7 +550,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
   private void processAttackRaytraceBruteforceFor(User user, Entity entity, Attack attack) {
     Raytrace lowestRaytrace = attack.raytrace(user, 0.25f);
     if (!lowestRaytrace.withinReach(attack.maximumReach())) {
-      int maxEntriesBack = trustFactorSetting("pending-allowance", user.player())
+      int maxEntriesBack = trustFactorSetting("pending-allowance", user)
         + (int) MathHelper.minmax(0, LatencyStudy.cachedAverage(), 20);
       lowestRaytrace = attack.traceHistory(user, attack.origin, maxEntriesBack, lowestRaytrace);
       if (!lowestRaytrace.withinReach(attack.maximumReach())) {
@@ -594,7 +592,6 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     Entity attacked, Attack attack,
     float expansion, boolean estimated
   ) {
-    Player player = user.player();
     MetadataBundle meta = user.meta();
     String entityName = attacked.entityName();
     double maximumReach = attack.maximumReachAtPitch(meta.movement().rotationPitch);
@@ -677,7 +674,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
     if (startsWithVowel(entityName)) messageKey += "An";
     if (estimated) messageKey += "Estimated";
     Violation violation = Violation.builderFor(Hitbox.class)
-      .forPlayer(player).withTranslatedMessage(messageKey, entityName.toLowerCase()).withDetails(details)
+      .forUser(user).withTranslatedMessage(messageKey, entityName.toLowerCase()).withDetails(details)
       .withCustomThreshold(thresholdKey).withVL(vl)
       .withGranulars(granular)
       .withPlaceholder("reach", formatDouble(reach, 4))
@@ -719,8 +716,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
   }
 
   /**
-   * Computes violation points for an evaluated {@link Raytrace} which will get applied to a {@link
-   * Player}
+   * Computes the violation points to apply to the {@link User} for an evaluated {@link Raytrace}.
    *
    * @param user      The user to compute violation points for
    * @param raytrace  The raytrace
@@ -978,7 +974,7 @@ public final class Hitbox extends MetaCheck<Hitbox.HitboxMeta> {
   }
 
   /**
-   * Used to evaluate a {@link Raytrace} for applying violation levels to a {@link Player}
+   * Used to evaluate a {@link Raytrace} for applying violation levels to a {@link User}
    *
    * @author Lennox
    * @since 14.5.8

@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -391,7 +391,7 @@ public final class MovementDispatcher extends Module {
     }
 
     double distance = position == null ? 0 : movement.verifiedLastPosition().distance(position);
-    if (distance > 50) {
+    if (distance > 50 && physicsCheck.enabled()) {
       movement.invalidMovement = true;
       movement.recoverPendingTeleport();
       if (DEBUG_MOVEMENT_IGNORE) {
@@ -407,7 +407,7 @@ public final class MovementDispatcher extends Module {
       granulars.put("FROM_ORIGIN", movement.verifiedPositionOrigin);
       granulars.put("TO", position.getX() + " " + position.getY() + " " + position.getZ());
       granulars.put("MOTION", movement.baseMotionX + " " + movement.baseMotionY + " " + movement.baseMotionZ);
-      Violation violation = Violation.builderFor(Movement.class)
+      Violation violation = Violation.builderFor(physicsCheck)
         .forUser(user).withTranslatedMessage("violation.unsafePosition").withDetails(details)
         .withGranulars(granulars).withVL(25).build();
       Modules.violationProcessor().processViolation(violation);
@@ -623,7 +623,10 @@ public final class MovementDispatcher extends Module {
           requiredFallDistance = 0.5;
         }
         if (movement.artificialFallDistance > requiredFallDistance && !movement.onGround && claimsToBeOnGround) {
-          Violation violation = Violation.builderFor(Movement.class)
+          if (!physicsCheck.enabled()) {
+            return;
+          }
+          Violation violation = Violation.builderFor(physicsCheck)
             .forUser(user)
             .withTranslatedMessage("violation.midair")
             .withDetails("falling " + formatDouble(movement.artificialFallDistance, 2) + " blocks")
@@ -631,6 +634,9 @@ public final class MovementDispatcher extends Module {
             .appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)
             .build();
           Modules.violationProcessor().processViolation(violation);
+          if (!physicsCheck.enabled()) {
+            return;
+          }
         }
         boolean correctGround = movement.artificialFallDistance > requiredFallDistance || Math.abs(movement.offsetMotionY()) > 0.01
           || (movement.onGround && !shulkerInteraction && hasStableFooting(user, movement));
@@ -856,8 +862,8 @@ public final class MovementDispatcher extends Module {
         This fix is an attempt to decrease this bugs effectiveness, somewhat working
        */
       int pendingVelocityPackets = movementData.pendingVelocityPackets.get();
-      if (pendingVelocityPackets > 1 && user.meta().attack().wasRecentlyAttackedByEntity()) {
-        Violation violation = Violation.builderFor(Movement.class)
+      if (pendingVelocityPackets > 1 && user.meta().attack().wasRecentlyAttackedByEntity() && physicsCheck.enabled()) {
+        Violation violation = Violation.builderFor(physicsCheck)
           .forPlayer(player)
           .withTranslatedMessage("violation.velocity")
           .withDetails("pending: " + pendingVelocityPackets)
@@ -865,6 +871,9 @@ public final class MovementDispatcher extends Module {
           .build();
 
         Modules.violationProcessor().processViolation(violation);
+        if (!physicsCheck.enabled()) {
+          return;
+        }
         if (pendingVelocityPackets < 6) {
           Motion motion = packet.motionSnapshot();
           if (motion.horizontalLength() > 0 || motion.motionY() > 0) {

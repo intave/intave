@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -13,6 +13,7 @@ package de.jpx3.intave.check.network.protocol;
 
 import de.jpx3.intave.block.cache.BlockCache;
 import de.jpx3.intave.check.interaction.InteractionTestSupport;
+import de.jpx3.intave.check.movement.Movement;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
 import de.jpx3.intave.module.dispatch.MovementDispatcherTestSupport;
@@ -67,6 +68,7 @@ final class LegacyMovementScenarios extends LegacyPacketScenarios {
     var dispatcher = new MovementDispatcher();
     var teleports = new TestTeleportController(Runnable::run, sent -> {});
     field(MovementDispatcher.class, "teleportController").set(dispatcher, teleports);
+    field(MovementDispatcher.class, "physicsCheck").set(dispatcher, enabledCheck(Movement.class));
     linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
       "classifyMovement", User.class, PlayerMovement.class, PacketReceiveEvent.class));
     linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
