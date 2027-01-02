@@ -42,7 +42,9 @@ import java.util.function.Predicate;
 import java.util.stream.Collector;
 
 import static de.jpx3.intave.IntaveControl.FIRST_TICK_MUST_BE_FULLY_SIMULATED;
+import static de.jpx3.intave.check.movement.environment.MoveMetric.EDGE_SNEAKING;
 import static de.jpx3.intave.math.MathHelper.formatDouble;
+import static de.jpx3.intave.math.MathHelper.minmax;
 
 public final class ThreeTickSimulationSearch implements SimulationSearch {
 	private final static double STRICT_ACCURACY = 0.0001;
@@ -529,14 +531,21 @@ public final class ThreeTickSimulationSearch implements SimulationSearch {
 		boolean activeFlight = environment.flying() && !environment.isInVehicle();
 		Motion inputMotion;
 		if (activeFlight || motionType == PostTickMotionType.SIMULATED_MOTION) {
-			inputMotion = result.actualMotion();
+			inputMotion = result.actualMotion().copy();
 		} else if (result != null && result.pistonPush(environment) != null) {
-			inputMotion = result.travelOffset();
+			inputMotion = result.travelOffset().copy();
 		} else {
 			inputMotion = environment.sentOffsetMotion();
+			boolean afterEdge = environment.lastSneaking() && environment.ticksPast(EDGE_SNEAKING) == 1;
+			if (result != null && result.isValid() && (result.edgeSneak() || afterEdge)) {
+				// Never carry excess displacement from an edge or its release into the next tick.
+				Motion maximum = result.actualMotion();
+				inputMotion.motionX = minmax(Math.min(0, maximum.motionX), inputMotion.motionX, Math.max(0, maximum.motionX));
+				inputMotion.motionZ = minmax(Math.min(0, maximum.motionZ), inputMotion.motionZ, Math.max(0, maximum.motionZ));
+			}
 		}
 		return simulator.simulateAfterTickWithBlockEntities(
-			user, environment, configuration, position, inputMotion.copy()
+			user, environment, configuration, position, inputMotion
 		);
 	}
 

@@ -20,6 +20,7 @@ import de.jpx3.intave.diagnostic.timings.Timings;
 import de.jpx3.intave.math.Hypot;
 import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.player.collider.complex.SimulationResult;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MetadataBundle;
@@ -499,17 +500,18 @@ public final class DefaultSimulationEvaluator implements SimulationEvaluator {
         tags.add(EvaluationTag.VELOCITY_FLYING);
       }
 
-      if (movement.ticks(SNEAKING) <= 1 && movement.isSneaking() || movement.lastSneaking()) {
+      if ((movement.ticks(SNEAKING) <= 1 && movement.isSneaking()) || movement.lastSneaking()) {
         double limit = 0;
         boolean recentEdgeSneak = movement.ticksPast(EDGE_SNEAKING) <= 1;
         boolean delayedEdgeSneak = movement.ticksPast(EDGE_SNEAKING) <= 3
           && !protocol.emptyFlyingPacketsAreExplicitlySent()
           && movement.receivedFlyingPacketIn(3);
-        if ((abs(motionX) < 0.08 || abs(motionZ) < 0.08) || (movement.isSprinting() && protocol.cavesAndCliffsUpdate())) {
+        boolean sprinting = protocol.cavesAndCliffsUpdate() && movement.lastMovementConfiguration().isSprinting();
+        if (abs(motionX) < 0.08 || abs(motionZ) < 0.08 || sprinting) {
           boolean smallMovement = abs(motionX) < 0.08 && abs(motionZ) < 0.08 && movement.onGround();
           if (recentEdgeSneak) {
             limit = 0.12;
-            if (motionY >= 0.1 && protocol.cavesAndCliffsUpdate() && movement.isSprinting() && distanceMoved <= 0.5) {
+            if (motionY >= 0.1 && sprinting && distanceMoved <= 0.5) {
               limit = 0.4;
             }
           } else if (smallMovement) {
@@ -527,9 +529,21 @@ public final class DefaultSimulationEvaluator implements SimulationEvaluator {
           if (movement.inWater() || movement.inWeb()) {
             limit *= 0.25;
           }
-          motionXTolerance = Math.max(motionXTolerance, limit);
-          motionZTolerance = Math.max(motionZTolerance, limit);
-          tags.add(EvaluationTag.SNEAKING);
+          double allowanceX = limit;
+          double allowanceZ = limit;
+          if (recentEdgeSneak || delayedEdgeSneak) {
+            SimulationResult result = movement.simulationResult();
+            boolean clipped = movement.isSneaking() && result != null && result.edgeSneak();
+            double unclippedX = clipped && !result.resetMotionX() ? result.actualMotion().motionX : predictedX;
+            double unclippedZ = clipped && !result.resetMotionZ() ? result.actualMotion().motionZ : predictedZ;
+            allowanceX = edgeAllowance(predictedX, motionX, unclippedX, limit);
+            allowanceZ = edgeAllowance(predictedZ, motionZ, unclippedZ, limit);
+          }
+          if (allowanceX > motionXTolerance || allowanceZ > motionZTolerance) {
+            motionXTolerance = Math.max(motionXTolerance, allowanceX);
+            motionZTolerance = Math.max(motionZTolerance, allowanceZ);
+            tags.add(EvaluationTag.SNEAKING);
+          }
         }
       }
 
@@ -605,6 +619,12 @@ public final class DefaultSimulationEvaluator implements SimulationEvaluator {
   //  private static final double RIPTIDE_TOLERANCE = 3.005;
   private static final double RIPTIDE_TOLERANCE_2 = 0.05;
   private static final double RIPTIDE_GROUND_TOLERANCE_2 = 2.5;
+
+  private double edgeAllowance(double predicted, double reported, double unclipped, double limit) {
+    // Backing off an edge can shorten an axis down to zero, never reverse it or add speed.
+    double bounded = MathHelper.minmax(Math.min(0, unclipped), reported, Math.max(0, unclipped));
+    return Math.min(limit, abs(bounded - predicted));
+  }
 
   private boolean needsRiptideTolerance(SimulationEnvironment movement) {
     // A simulated launch already includes the impulse and any ground lift.

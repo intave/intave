@@ -1542,9 +1542,13 @@ final class MovementValidationTest {
     assertEquals(0.0, slowVl);
     assertTrue(tags.contains(EvaluationTag.SNEAKING));
 
-    // Active edge-sneaking (EDGE_SNEAKING on this tick).
+    // The client may have retained the motion that the simulated edge clipped.
     movement.setSprinting(true);
     movement.activeTick(MoveMetric.EDGE_SNEAKING);
+    movement.setSimulationResult(new SimulationResult(
+      new Motion(0.18, 0, 0), new Motion(0.08, 0, 0), null,
+      true, false, false, false, false, false, true, 0
+    ));
     movement.setPosition(Position.of(4.18, 64.0, 4.0));
     tags.clear();
     double edgeVl = evaluator.calculateHorizontalViolationIncrease(
@@ -1552,6 +1556,71 @@ final class MovementValidationTest {
     );
     assertEquals(0.0, edgeVl);
     assertTrue(tags.contains(EvaluationTag.SNEAKING));
+  }
+
+  @Test
+  void diagonalEdgeAllowanceUsesTheSimulatedSprintState() {
+    createUser(ProtocolVersions.VER_26_3);
+    var movement = user.meta().movement();
+    movement.setOnGround(true);
+    movement.setSneaking(true);
+    movement.setSprinting(true);
+    movement.activeTick(MoveMetric.EDGE_SNEAKING);
+    movement.setVerifiedLastPosition(Position.of(4, 64, 4), "diagonal edge");
+    movement.setPosition(Position.of(4.18, 64, 4.18));
+    movement.setSimulationResult(new SimulationResult(
+      new Motion(0.18, 0, 0.18), new Motion(0.08, 0, 0.08), null,
+      true, false, true, false, false, false, true, 0
+    ));
+    var evaluator = new DefaultSimulationEvaluator();
+    var tags = java.util.EnumSet.noneOf(EvaluationTag.class);
+    movement.setLastMovementConfiguration(MovementConfiguration.blank());
+    assertTrue(evaluator.calculateHorizontalViolationIncrease(
+      user, movement, 0.08, 0.08, 0.18, 0.18, false, false, tags
+    ) > 0);
+    movement.setLastMovementConfiguration(MovementConfiguration.blank().withSprinting());
+    assertEquals(0, evaluator.calculateHorizontalViolationIncrease(
+      user, movement, 0.08, 0.08, 0.18, 0.18, false, false, tags
+    ));
+  }
+
+  @Test
+  void edgeSneakingCannotAddSpeedOnEitherAxisOrOnRelease() {
+    var evaluator = new DefaultSimulationEvaluator();
+    for (int protocol : new int[]{ProtocolVersions.VER_1_8, ProtocolVersions.VER_1_21_4, ProtocolVersions.VER_26_3}) {
+      createUser(protocol);
+      var movement = user.meta().movement();
+      movement.setOnGround(true);
+      movement.setLastOnGround(true);
+      movement.setSprinting(true);
+      movement.setSneaking(true);
+      movement.activeTick(MoveMetric.EDGE_SNEAKING);
+      movement.setVerifiedLastPosition(Position.of(4, 64, 4), "edge");
+      Motion unclipped = new Motion(-0.28, 0, 0.05);
+      Motion clipped = new Motion(-0.28, 0, 0);
+      movement.setSimulationResult(new SimulationResult(
+        unclipped, clipped, clipped, true, false, true, false, false, false, true, 0
+      ));
+      var tags = java.util.EnumSet.noneOf(EvaluationTag.class);
+      for (double[] sent : new double[][]{{-0.395, 0}, {-0.28, 0.10}, {-0.28, -0.05}}) {
+        movement.setPosition(Position.of(4 + sent[0], 64, 4 + sent[1]));
+        tags.clear();
+        assertTrue(evaluator.calculateHorizontalViolationIncrease(
+          user, movement, -0.28, 0, sent[0], sent[1], false, false, tags
+        ) > 0, "edge overspeed on " + protocol);
+      }
+
+      movement.setSneaking(false);
+      movement.lastSneaking = true;
+      movement.inactiveTick(MoveMetric.EDGE_SNEAKING);
+      movement.setSimulationResult(SimulationResult.untouched(clipped));
+      movement.setPosition(Position.of(3.605, 64, 4));
+      tags.clear();
+      assertTrue(evaluator.calculateHorizontalViolationIncrease(
+        user, movement, -0.28, 0, -0.395, 0, false, false, tags
+      ) > 0, "release overspeed on " + protocol);
+      assertFalse(tags.contains(EvaluationTag.SNEAKING));
+    }
   }
 
   private TickSearch search(double predictedX) {

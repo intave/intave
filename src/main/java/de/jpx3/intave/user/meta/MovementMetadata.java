@@ -944,7 +944,7 @@ public final class MovementMetadata implements SimulationEnvironment {
     // <tolerances>
     Motion offsetMotion = collider.travelOffset();
     Motion actualMotion = simulation.actualMotion();
-    if (offsetMotion.horizontalDistance(actualMotion) > 0.1) {
+    if (!collider.edgeSneak() && offsetMotion.horizontalDistance(actualMotion) > 0.1) {
       maskedMotionTolerance.set(
         actualMotion.motionX,
         actualMotion.motionZ

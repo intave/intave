@@ -13,12 +13,14 @@ package de.jpx3.intave.check.movement.search;
 
 import de.jpx3.intave.block.cache.MockFullBlockStaticPlane;
 import de.jpx3.intave.check.movement.config.MovementConfiguration;
+import de.jpx3.intave.check.movement.environment.MoveMetric;
 import de.jpx3.intave.check.movement.environment.PostTickSimulation;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
 import de.jpx3.intave.check.movement.simulator.Simulation;
 import de.jpx3.intave.check.movement.simulator.Simulator;
 import de.jpx3.intave.check.movement.simulator.Simulators;
 import de.jpx3.intave.player.collider.complex.SimulationResult;
+import de.jpx3.intave.share.Input;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.PositionMoveRotation;
@@ -194,6 +196,60 @@ final class ThreeTickSimulationSearchTest {
     assertTrue(candidates.stream().allMatch(candidate -> candidate.motion().equals(MOTION)));
     assertTrue(candidates.stream().anyMatch(PostTickSimulation::priorSprinting));
     assertTrue(candidates.stream().anyMatch(candidate -> !candidate.priorSprinting()));
+  }
+
+  @Test
+  void oneTickSneakReleaseCannotSelectFullSpeedInput() {
+    for (int protocol : new int[]{VER_1_20_1, VER_26_3}) {
+      User user = user(protocol);
+      var movement = user.meta().movement();
+      movement.setSimulator(Simulators.PLAYER);
+      movement.setLastPosition(POSITION);
+      movement.updateMovement(POSITION.add(new Motion(0, 0, 0.098)), Rotation.zero());
+      movement.setVerifiedLastPosition(POSITION, "sneak release");
+      movement.setLastOnGround(true);
+      movement.setOnGround(true);
+      movement.lastSneaking = true;
+      movement.setSneaking(false);
+      movement.activeTick(MoveMetric.SNEAKING);
+      movement.input = new Input(true, false, false, false, false, false, false);
+      var search = new ThreeTickSimulationSearch(false);
+      var tap = search.greedyFullTickSearch(user, movement.mutableView(), Simulators.PLAYER).simulation();
+      assertTrue(tap.offsetMotion().motionZ > 0 && tap.offsetMotion().motionZ < 0.04, "one tick on " + protocol);
+
+      movement.activeTick(MoveMetric.SNEAKING);
+      var held = search.greedyFullTickSearch(user, movement.mutableView(), Simulators.PLAYER).simulation();
+      assertTrue(held.offsetMotion().motionZ > 0.09, "held release on " + protocol);
+    }
+  }
+
+  @Test
+  void edgeAndReleaseDoNotCarryExcessSpeedIntoTheNextTick() {
+    User user = user(VER_26_3);
+    var environment = user.meta().movement();
+    var search = new ThreeTickSimulationSearch(false);
+    var unclipped = new Motion(-0.28, 0, 0.05);
+    environment.setLastMovementConfiguration(MovementConfiguration.blank());
+    for (boolean sneaking : new boolean[]{true, false, true, false}) {
+      environment.setLastPosition(POSITION);
+      environment.updateMovement(POSITION.add(new Motion(-0.395, 0.125, 0.025)), Rotation.zero());
+      environment.setVerifiedLastPosition(POSITION, "sneak toggle");
+      environment.setSneaking(sneaking);
+      environment.lastSneaking = !sneaking;
+      environment.tick(MoveMetric.EDGE_SNEAKING, sneaking);
+      environment.setSimulationResult(sneaking ? new SimulationResult(
+        unclipped, new Motion(-0.28, 0, 0), null, true, false, true, false, false, false, true, 0
+      ) : SimulationResult.untouched(unclipped));
+      var candidates = search.afterTickMotionCandidates(
+        user, environment, new SprintIndependentAfterTickSimulator(), environment.position(), SENT_OFFSET_MOTION
+      );
+      assertFalse(candidates.isEmpty());
+      for (var candidate : candidates) {
+        assertEquals(-0.28, candidate.motion().motionX, 1e-10);
+        assertEquals(0.125, candidate.motion().motionY, 1e-10);
+        assertEquals(0.025, candidate.motion().motionZ, 1e-10);
+      }
+    }
   }
 
   @Test

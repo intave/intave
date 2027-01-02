@@ -11,9 +11,9 @@
 
 package de.jpx3.intave.check.movement.branch;
 
+import de.jpx3.intave.check.movement.environment.MoveMetric;
 import de.jpx3.intave.check.movement.environment.Pose;
 import de.jpx3.intave.check.movement.environment.SimulationEnvironment;
-import de.jpx3.intave.user.meta.ProtocolMetadata;
 
 import java.util.Collection;
 
@@ -24,22 +24,14 @@ final class CrouchingInputBrancher extends MovementSearchBrancher {
 		MovementSearchBranch inputBranch,
 		Collection<MovementSearchBranch> outputBranches
 	) {
+		outputBranches.add(inputBranch);
 		SimulationEnvironment environment = input.environment();
-		ProtocolMetadata protocol = input.user().meta().protocol();
-    if (!protocol.trailsAndTailsUpdate()) {
-			outputBranches.add(inputBranch);
-			return;
-    }
-    boolean ambiguousRelease = protocol.beeUpdate()
-      && environment.lastSneaking()
-      && !environment.isSneaking()
-      && environment.isPoseClear(Pose.STANDING);
-    if (!ambiguousRelease) {
-      outputBranches.add(inputBranch);
-      return;
-    }
-
-    outputBranches.add(inputBranch);
-		outputBranches.add(inputBranch.withoutCrouchingInputSlowdown());
+		// A one-tick tap first slows input on release. Skipping it would leave both ticks at full speed.
+		if (input.user().meta().protocol().trailsAndTailsUpdate()
+			&& environment.lastSneaking() && !environment.isSneaking()
+			&& environment.ticks(MoveMetric.SNEAKING) > 1
+			&& environment.isPoseClear(Pose.STANDING)) {
+			outputBranches.add(inputBranch.withoutCrouchingInputSlowdown());
+		}
 	}
 }
