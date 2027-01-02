@@ -14,6 +14,7 @@ package de.jpx3.intave.module.nayoro;
 import ac.intave.samples.event.AttackEvent;
 import ac.intave.samples.event.ClickEvent;
 import ac.intave.samples.event.EntityInteractEvent;
+import ac.intave.samples.event.EntitySpawnEvent;
 import ac.intave.samples.event.Event;
 import ac.intave.samples.event.FlyStateUpdateEvent;
 import ac.intave.samples.event.HeaderEvent;
@@ -34,6 +35,8 @@ import com.github.luben.zstd.Zstd;
 import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.nayoro.NayoroEventSubscriptionLinker;
+import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
@@ -53,6 +56,49 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class NayoroRecordingTest {
+  @Test
+  void initialSnapshotIncludesOnlyCrystalsStillPresentInTheOutgoingStream() throws Exception {
+    ByteArrayOutputStream output = new ByteArrayOutputStream();
+    try (NativeFeedbackTestSupport modules = new NativeFeedbackTestSupport()) {
+      modules.register(new NayoroEventSubscriptionLinker(null));
+      var world = FakeWorldFactory.createWorld(-64, 320);
+      var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
+        case "getWorld" -> world;
+        case "getLocation" -> new Location(world, 0, 64, 0);
+        default -> null;
+      });
+      var user = UserFactory.createTestUserFor(player, 47);
+      var connection = user.meta().connection();
+      var crystal = EntitySpawnWirePacket.typeByName(47, "ender_crystal", false);
+      connection.enterServerEntity(Entity.create(11, crystal, false, 47));
+      connection.enterClientEntity(Entity.create(12, crystal, false, 47));
+      var boat = EntitySpawnWirePacket.typeByName(47, "boat", false);
+      connection.enterEntity(Entity.create(13, boat, false, 47));
+      try (RecordEventSink sink = new RecordEventSink(new LiveEnvironment(user), output)) {
+        sink.setupIfNeeded();
+        sink.visit(new AttackEvent(user.entityId(), 11));
+      }
+    }
+
+    try (JsonReader reader = new JsonReader(new ByteArrayInputStream(output.toByteArray()))) {
+      int spawns = 0;
+      int attacks = 0;
+      Event event;
+      while ((event = reader.nextEvent()) != null) {
+        if (event instanceof EntitySpawnEvent spawn) {
+          assertEquals(11, spawn.id());
+          assertEquals(Boolean.TRUE, spawn.initialSnapshot());
+          spawns++;
+        } else if (event instanceof AttackEvent attack) {
+          assertEquals(11, attack.target());
+          attacks++;
+        }
+      }
+      assertEquals(1, spawns);
+      assertEquals(1, attacks);
+    }
+  }
+
   @Test
   void recordingHeaderIdentifiesTheRunningIntaveBuild() throws Exception {
     ByteArrayOutputStream output = new ByteArrayOutputStream();

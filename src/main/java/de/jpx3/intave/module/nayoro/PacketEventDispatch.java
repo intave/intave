@@ -26,10 +26,13 @@ import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.player.inventory.PlayerInventory;
+import de.jpx3.intave.share.BlockCacheEntry;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.ClientCommand;
 import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.share.PlayerHand;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.InventoryMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
@@ -40,7 +43,9 @@ import org.bukkit.entity.Player;
 import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.function.BiConsumer;
+import java.util.function.Predicate;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.packet.ListenerPriority.LAST;
@@ -53,9 +58,15 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
   private static volatile boolean attackCooldownMethodResolved;
 
   private final BiConsumer<? super User, ? super Event> eventEmitter;
+  private final Predicate<User> recordingActive;
 
   public PacketEventDispatch(BiConsumer<? super User, ? super Event> eventEmitter) {
+    this(eventEmitter, user -> true);
+  }
+
+  PacketEventDispatch(BiConsumer<? super User, ? super Event> eventEmitter, Predicate<User> recordingActive) {
     this.eventEmitter = eventEmitter;
+    this.recordingActive = recordingActive;
   }
 
   @OnReceive
@@ -87,6 +98,43 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
       action == EntityInteractEvent.Action.INTERACT_AT
         ? SampleTypes.vector(packet.hitPosition())
         : null
+    ));
+  }
+
+  // Placement emulation can replace the clicked state during the mutable stage.
+  @OnReceive(stage = BEFORE)
+  public void receiveBlockInteraction(User user, UseItemOnPacket packet, PacketReceiveEvent event) {
+    BlockPosition target = packet.blockPosition();
+    if (event.isCancelled() || packet.isDirectItemUseRequest() || target == null || !recordingActive.test(user)) {
+      return;
+    }
+    BlockCacheEntry state = user.canInspectBlockTarget(target)
+      ? user.blockCache().stateAt(target.getX(), target.getY(), target.getZ()) : null;
+    PlayerHand hand = packet.hand() == null ? PlayerHand.MAIN_HAND : packet.hand();
+    PlayerHand opposite = hand == PlayerHand.MAIN_HAND ? PlayerHand.OFF_HAND : PlayerHand.MAIN_HAND;
+    InventoryMetadata inventory = user.meta().inventory();
+    Item held;
+    Item other;
+    synchronized (inventory.playerInventory()) {
+      held = itemInHand(inventory, hand);
+      other = user.protocolVersion() < VER_1_9 ? null : itemInHand(inventory, opposite);
+    }
+    MovementMetadata movement = user.meta().movement();
+    OptionalInt sequence = packet.sequenceNumber();
+    RawVector3d hit = packet.hitPosition();
+    if (hit != null && (!Float.isFinite((float) hit.x())
+      || !Float.isFinite((float) hit.y()) || !Float.isFinite((float) hit.z()))) {
+      hit = null;
+    }
+    eventEmitter.accept(user, new BlockInteractEvent(
+      SampleTypes.position(target.toPosition()), SampleTypes.rotation(movement.interactionFacing()), false,
+      SampleTypes.hand(hand), state == null ? null : state.type().name(),
+      held == null ? null : held.type(), held == null ? 0 : held.amount(),
+      SampleTypes.direction(packet.direction()), SampleTypes.vector(hit), packet.inside(),
+      sequence.isPresent() ? sequence.getAsInt() : null,
+      state == null ? null : SampleTypes.stringProperties(state.properties()),
+      SampleTypes.position(movement.interactionPosition().add(0, movement.eyeHeight(), 0)),
+      other == null ? null : other.type()
     ));
   }
 

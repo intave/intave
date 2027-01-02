@@ -99,7 +99,8 @@ public final class EntityTypeData {
   }
 
   public boolean isEndCrystal() {
-    return "EndCrystal".equals(entityName) || "end_crystal".equals(entityName);
+    return "EndCrystal".equals(entityName) || "end_crystal".equals(entityName)
+      || "EnderCrystal".equalsIgnoreCase(entityName) || "ender_crystal".equals(entityName);
   }
 
   public boolean isArmorStand() {

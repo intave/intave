@@ -12,8 +12,11 @@
 package de.jpx3.intave.module.nayoro;
 
 import ac.intave.samples.event.*;
+import ac.intave.samples.share.Direction;
 import ac.intave.samples.share.Hand;
 import ac.intave.samples.share.ItemCategory;
+import de.jpx3.intave.block.cache.BlockCache;
+import de.jpx3.intave.block.shape.BlockShapes;
 import de.jpx3.intave.item.HashedItemStack;
 import de.jpx3.intave.item.ItemComponentValue;
 import de.jpx3.intave.item.ItemStack;
@@ -27,12 +30,16 @@ import de.jpx3.intave.packet.contract.mutable.*;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
+import de.jpx3.intave.packet.event.PacketSubscription;
 import de.jpx3.intave.packet.wire.WirePackets;
+import de.jpx3.intave.share.BlockCacheEntry;
+import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.ClientCommand;
 import de.jpx3.intave.share.EntityUseAction;
 import de.jpx3.intave.share.MinecraftKey;
 import de.jpx3.intave.share.PlayerDigAction;
 import de.jpx3.intave.share.PlayerHand;
+import de.jpx3.intave.share.Rotation;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -40,6 +47,7 @@ import de.jpx3.intave.user.UserFactory;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.MinecraftVersions;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -69,6 +77,10 @@ final class PacketEventDispatchTest {
   }
 
   private User recordingUser(int protocol) {
+    return recordingUser(protocol, null);
+  }
+
+  private User recordingUser(int protocol, BlockCache cache) {
     MinecraftVersion.setCurrent(MinecraftVersions.VER26_3);
     linker.linkSubscriptionsIn(recorder);
     var world = FakeWorldFactory.createWorld((name, args) -> null);
@@ -78,7 +90,92 @@ final class PacketEventDispatchTest {
       case "isDead" -> false;
       default -> null;
     });
-    return UserFactory.createTestUserFor(player, protocol);
+    return UserFactory.createTestUserFor(player, (user, method) -> switch (method) {
+      case "protocolVersion" -> protocol;
+      case "blockCache" -> cache;
+      default -> null;
+    });
+  }
+
+  @Test
+  void capturesEachAnchorUseBeforeEmulationEvenWithoutAMovement() throws Exception {
+    var target = new BlockPosition(2, 64, -1);
+    var shape = BlockShapes.originCube();
+    var anchor = new BlockCacheEntry(shape, shape, Material.RESPAWN_ANCHOR, 0);
+    var properties = BlockCacheEntry.class.getDeclaredField("properties");
+    properties.setAccessible(true);
+    properties.set(anchor, Map.of("charges", 0));
+    BlockCache cache = (BlockCache) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{BlockCache.class},
+      (proxy, method, args) -> {
+        assertEquals("stateAt", method.getName());
+        assertArrayEquals(new Object[]{2, 64, -1}, args);
+        return anchor;
+      });
+    User user = recordingUser(776, cache);
+    user.meta().movement().setPosition(0, 64, 0);
+    user.meta().movement().noteItemUseFacing(new Rotation(90, 15));
+    user.meta().inventory().playerInventory().update(776, 0, false, Map.of(
+      36, new ItemStack(MinecraftKey.withDefaultNamespace("totem_of_undying"), 1, 776),
+      45, new ItemStack(MinecraftKey.withDefaultNamespace("glowstone"), 3, 776)
+    ), false, null).run();
+    MutableUseItemOnPacket use = roundTrip(SERVERBOUND, USE_ITEM_ON, 776, out -> {
+      out.writeByte(1);
+      BlockPosition.WIRE_STREAM_CODEC.encode(out, target);
+      out.writeByte(1).writeFloat(0.5F).writeFloat(1).writeFloat(0.25F);
+      out.writeBoolean(true).writeBoolean(false).writeByte(0);
+    });
+    PacketSubscription hold = PacketSubscription.mutable((event, cancellation) -> cancellation.setCancelled(true));
+    PacketEventBus.addListener(hold, USE_ITEM_ON);
+    try {
+      receive(user, USE_ITEM_ON, use, true);
+      receive(user, USE_ITEM_ON, use, false);
+      properties.set(anchor, Map.of("charges", 1));
+      use.setHand(PlayerHand.MAIN_HAND);
+      use.setSequenceNumber(1);
+      receive(user, USE_ITEM_ON, use, false);
+    } finally {
+      PacketEventBus.removeListener(hold);
+    }
+
+    assertEquals(2, received.size());
+    var first = assertInstanceOf(BlockInteractEvent.class, received.getFirst());
+    assertEquals("RESPAWN_ANCHOR", first.blockType());
+    assertEquals("0", first.blockProperties().get("charges"));
+    assertEquals(Hand.OFF_HAND, first.hand());
+    assertEquals("GLOWSTONE", first.itemInHand());
+    assertEquals(3, first.amountInHand());
+    assertEquals("TOTEM_OF_UNDYING", first.itemInOtherHand());
+    assertEquals(0, first.sequenceNumber());
+    assertEquals(Boolean.TRUE, first.inside());
+    assertEquals(Direction.UP, first.face());
+    assertEquals(0.25, first.hitPosition().z());
+    assertEquals(90, first.rotation().yaw());
+    assertEquals(65.62, first.eyePosition().y(), 0.0001);
+    var second = assertInstanceOf(BlockInteractEvent.class, received.getLast());
+    assertEquals("1", second.blockProperties().get("charges"));
+    assertEquals(Hand.MAIN_HAND, second.hand());
+    assertEquals("TOTEM_OF_UNDYING", second.itemInHand());
+    assertEquals(1, second.sequenceNumber());
+  }
+
+  @Test
+  void distinguishesLegacyAirUseAndAvoidsLookingUpDistantTargets() {
+    User user = recordingUser(47);
+    MutableUseItemOnPacket use = WirePackets.createPlayPacket(USE_ITEM_ON, 47);
+    use.setBlockPosition(new BlockPosition(30000, 64, 0));
+    receive(user, USE_ITEM_ON, use, false);
+    use.clearDirection();
+    receive(user, USE_ITEM_ON, use, false);
+
+    assertEquals(2, received.size());
+    var block = assertInstanceOf(BlockInteractEvent.class, received.getFirst());
+    assertEquals(30000, block.blockPosition().x());
+    assertNull(block.blockType());
+    assertNull(block.inside());
+    assertNull(block.sequenceNumber());
+    assertNull(block.itemInOtherHand());
+    assertEquals(Hand.MAIN_HAND, block.hand());
+    assertInstanceOf(ItemActionEvent.class, received.getLast());
   }
 
   @Test

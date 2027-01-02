@@ -83,11 +83,15 @@ public final class SampleTypes {
   }
 
   public static void emitEntitySpawn(Entity entity, Consumer<Event> emit) {
+    emitEntitySpawn(entity, null, emit);
+  }
+
+  public static void emitEntitySpawn(Entity entity, Boolean initialSnapshot, Consumer<Event> emit) {
     ac.intave.samples.share.Position position = position(entity.position.toPosition());
     de.jpx3.intave.share.Rotation angles = entity.rotation();
     emit.accept(new EntitySpawnEvent(
       entity.entityUuid(), entity.entityId(), entity.entityName(), hitboxSize(entity.typeData().size()),
-      entity.playerName(), position
+      entity.playerName(), position, initialSnapshot
     ));
     // Entity spawns start at zero rotation. Seed a stationary target even if it never moves.
     if (!angles.isZero()) {
@@ -216,7 +220,7 @@ public final class SampleTypes {
     return new Block(state.type().name(), stringProperties(state.properties()), boxes);
   }
 
-  private static Map<String, String> stringProperties(
+  static Map<String, String> stringProperties(
     Map<String, ? extends Comparable<?>> properties
   ) {
     SortedMap<String, String> converted = new TreeMap<>();

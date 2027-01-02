@@ -11,10 +11,16 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
+import de.jpx3.intave.annotate.Nullable;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 
 public interface UseItemOnPacket extends Packet, ItemUseRequest {
+	@Nullable
+	default Boolean inside() {
+		return null;
+	}
+
 	@Override
 	default PacketType type() {
 		return PacketType.Client.USE_ITEM_ON;

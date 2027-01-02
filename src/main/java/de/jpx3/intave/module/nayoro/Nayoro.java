@@ -52,7 +52,7 @@ public final class Nayoro extends Module {
   private final Map<UUID, Boolean> recording = GarbageCollector.watch(new ConcurrentHashMap<>());
   private final Map<UUID, OperationalMode> recordingMode = GarbageCollector.watch(new ConcurrentHashMap<>());
   private final Map<UUID, Integer> samplingBufferSizes = GarbageCollector.watch(new ConcurrentHashMap<>());
-  private final PacketEventDispatch packetEventDispatch = new PacketEventDispatch(this::emit);
+  private final PacketEventDispatch packetEventDispatch = new PacketEventDispatch(this::emit, this::recordingActiveFor);
   private final PlayerEnvironmentRecorder playerEnvironmentRecorder = new PlayerEnvironmentRecorder(this::emit);
   private final PlayerFlightRecorder playerFlightRecorder = new PlayerFlightRecorder(this::emit);
   private final ClientMetadataRecorder clientMetadataRecorder = new ClientMetadataRecorder(eventSinks::get);

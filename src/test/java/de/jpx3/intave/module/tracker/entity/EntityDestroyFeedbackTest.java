@@ -14,6 +14,7 @@ package de.jpx3.intave.module.tracker.entity;
 import ac.intave.samples.event.EntityEquipmentEvent;
 import ac.intave.samples.event.EntityEquipmentEvent.Slot;
 import ac.intave.samples.event.EntityMoveEvent;
+import ac.intave.samples.event.EntityRemoveEvent;
 import ac.intave.samples.event.EntityShieldBlockingEvent;
 import ac.intave.samples.event.EntitySizeChangeEvent;
 import ac.intave.samples.event.EntitySpawnEvent;
@@ -122,6 +123,71 @@ final class EntityDestroyFeedbackTest {
   void tearDown() throws Exception {
     executorField.set(null, previousExecutor);
     feedback.close();
+  }
+
+  @Test
+  void recordsCrystalPacketsWithoutWaitingForCoverageOrFeedback() throws Exception {
+    try (Client client = new Client(776)) {
+      Queue<Event> samples = client.recordEvents();
+      Packet cancelled = client.spawnPacket(10, "EndCrystal");
+      PacketEventBus.dispatch(new PacketSendEvent(client.user, cancelled, true));
+      assertTrue(samples.isEmpty());
+
+      Entity crystal = client.spawn(10, "EndCrystal");
+      assertFalse(crystal.tracingEnabled());
+      var spawn = assertInstanceOf(EntitySpawnEvent.class, samples.remove());
+      assertEquals(10, spawn.id());
+      assertEquals("EndCrystal", spawn.name());
+      assertEquals(Boolean.FALSE, spawn.initialSnapshot());
+      assertEquals(-0.5, spawn.position().x());
+      assertEquals(64, spawn.position().y());
+      assertEquals(3, spawn.position().z());
+
+      client.destroy(true, 10);
+      assertTrue(samples.isEmpty());
+      client.destroy(false, 37, 10, 10);
+      assertEquals(10, assertInstanceOf(EntityRemoveEvent.class, samples.remove()).id());
+      assertSame(crystal, client.user.meta().connection().clientEntityById(10));
+      NativeFeedbackTestSupport.acknowledgeNextFeedback(client.user);
+      assertNull(client.user.meta().connection().clientEntityById(10));
+      assertTrue(samples.isEmpty());
+    }
+  }
+
+  @Test
+  void delayedRemovalOfATracedPlayerDoesNotRemoveItsCrystalReplacement() throws Exception {
+    try (Client client = new Client(776)) {
+      Queue<Event> samples = client.recordEvents();
+      var connection = client.user.meta().connection();
+      Entity player = client.spawn(10, "Player");
+      connection.tracedEntities().add(player);
+      var reply = NativeFeedbackTestSupport.queueAcknowledgement(client.user,
+        () -> assertSame(player, connection.clientEntityById(10)));
+      Entity crystal = client.spawn(10, "EndCrystal");
+      assertEquals("EndCrystal", assertInstanceOf(EntitySpawnEvent.class, samples.remove()).name());
+      assertSame(player, connection.clientEntityById(10));
+
+      PacketEventBus.dispatch(reply);
+      assertSame(crystal, connection.clientEntityById(10));
+      assertTrue(samples.isEmpty());
+      client.destroy(false, 10);
+      assertEquals(10, assertInstanceOf(EntityRemoveEvent.class, samples.remove()).id());
+    }
+  }
+
+  @Test
+  void replacementEndsThePreviousCrystalLifetimeInOrder() throws Exception {
+    try (Client client = new Client(776)) {
+      Queue<Event> samples = client.recordEvents();
+      client.spawn(10, "EndCrystal");
+      client.spawn(10, "EndCrystal");
+      client.spawn(10, "Player");
+      for (int i = 0; i < 2; i++) {
+        assertEquals(10, assertInstanceOf(EntitySpawnEvent.class, samples.remove()).id());
+        assertEquals(10, assertInstanceOf(EntityRemoveEvent.class, samples.remove()).id());
+      }
+      assertTrue(samples.isEmpty());
+    }
   }
 
   @Test
@@ -1592,7 +1658,13 @@ final class EntityDestroyFeedbackTest {
       return roundTrip(CLIENTBOUND, kind, protocol, out -> {
         VARINT.encode(out, id);
         out.writeZero(16);
-        if (!namedPlayer) VARINT.encode(out, name.equals("Player") ? 156 : 53); // 26.2 registry
+        if (!namedPlayer) {
+          VARINT.encode(out, switch (name) {
+            case "Player" -> 156;
+            case "EndCrystal" -> 45;
+            default -> 53;
+          }); // 26.2 registry
+        }
         if (protocol == 47) out.writeInt(-16).writeInt(2048).writeInt(96);
         else out.writeDouble(-0.5).writeDouble(64).writeDouble(3);
         if (namedPlayer) {

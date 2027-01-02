@@ -228,6 +228,9 @@ public final class EntityTracker extends Module {
   }
 
   private boolean beginRemoval(User user, Entity entity) {
+    if (entity.hasTypeData() && entity.typeData().isEndCrystal()) {
+      nayoroEntityDespawn(user, entity);
+    }
     return isFireworkRocket(entity.typeData()) && user.meta().movement().beginFireworkRocketDetachment(entity.entityId());
   }
 
@@ -461,15 +464,22 @@ public final class EntityTracker extends Module {
 
   private void nayoroEntitySpawn(User user, Entity entity) {
     Nayoro nayoro = Modules.nayoro();
-    if (!nayoro.recordingActiveFor(user)) {
+    if (!nayoro.recordingActiveFor(user) || user.meta().connection().serverEntityById(entity.entityId()) != entity) {
       return;
     }
-    SampleTypes.emitEntitySpawn(entity, event -> nayoro.emit(user, event));
+    // Periodic coverage can start long after a living entity actually spawned.
+    Boolean initialSnapshot = entity.typeData().isEndCrystal() ? Boolean.FALSE : null;
+    SampleTypes.emitEntitySpawn(entity, initialSnapshot, event -> nayoro.emit(user, event));
   }
 
   private void nayoroEntityDespawn(User user, Entity entity) {
     Nayoro nayoro = Modules.nayoro();
     if (!nayoro.recordingActiveFor(user)) {
+      return;
+    }
+    // A delayed removal of a traced entity must not remove a crystal reusing its ID.
+    Entity current = user.meta().connection().serverEntityById(entity.entityId());
+    if (!entity.typeData().isEndCrystal() && current != null && current.typeData().isEndCrystal()) {
       return;
     }
     EntityRemoveEvent event = new EntityRemoveEvent(entity.entityId());
@@ -507,6 +517,9 @@ public final class EntityTracker extends Module {
     Entity previous = user.meta().connection().enterServerEntity(entity);
     if (previous != null) {
       beginRemoval(user, previous);
+    }
+    if (entity.typeData().isEndCrystal()) {
+      nayoroEntitySpawn(user, entity);
     }
     return previous;
   }

@@ -431,6 +431,10 @@ public final class ConnectionMetadata {
     return clientsideEntitiesById.values();
   }
 
+  public Collection<Entity> serverEntities() {
+    return serversideEntitiesById.values();
+  }
+
   @Nullable
   public Entity clientEntityById(int id) {
     return clientsideEntitiesById.get(id);

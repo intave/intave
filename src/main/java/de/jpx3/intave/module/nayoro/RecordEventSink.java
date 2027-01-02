@@ -20,6 +20,7 @@ import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.module.nayoro.stream.ManualBufferedOutputStream;
 import de.jpx3.intave.module.nayoro.stream.PeriodicFlushOutputStream;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.user.meta.ConnectionMetadata;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import de.jpx3.intave.version.MinecraftVersion;
 import de.jpx3.intave.version.ProtocolVersionConverter;
@@ -99,8 +100,17 @@ final class RecordEventSink extends EventSink {
       ));
       visit(new PropertiesEvent(environment.properties()));
       environment.mainPlayer().applyIfUserPresent(user -> {
-        for (Entity tracedEntity : user.meta().connection().tracedEntities()) {
-          SampleTypes.emitEntitySpawn(tracedEntity, this::visitSelect);
+        ConnectionMetadata connection = user.meta().connection();
+        for (Entity entity : connection.tracedEntities()) {
+          if (connection.serverEntityById(entity.entityId()) == entity) {
+            SampleTypes.emitEntitySpawn(entity, true, this::visitSelect);
+          }
+        }
+        // Crystal lifetimes follow outgoing packets, including those still awaiting feedback.
+        for (Entity entity : connection.serverEntities()) {
+          if (entity.hasTypeData() && entity.typeData().isEndCrystal()) {
+            SampleTypes.emitEntitySpawn(entity, true, this::visitSelect);
+          }
         }
       });
     }
