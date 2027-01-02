@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Intave</title>
+  <style>
+    * { margin: 0; }
+    body { background: black; overflow: hidden; display: grid; height: 100dvh; place-items: center; }
+    canvas, video { width: min(100vw, 177.77778dvh); aspect-ratio: 16 / 9; touch-action: none; user-select: none; }
+  </style>
+</head>
+<body>
+  <canvas aria-label="Intave movement, reach and aim. Click or press space to pause, drag to seek."></canvas>
+  <script src="renderer.js"></script>
+  <script src="textures.js"></script>
+  <script src="landscape.js"></script>
+  <script src="players.js"></script>
+  <script src="showcase.js"></script>
+  <script src="branches.js"></script>
+  <script src="checks.js"></script>
+</body>
+</html>
