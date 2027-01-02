@@ -21,6 +21,7 @@ import de.jpx3.intave.module.linker.packetperfect.OnReceive;
 import de.jpx3.intave.module.mitigate.AttackNerfStrategy;
 import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.contract.immutable.PlayerRotation;
+import de.jpx3.intave.share.ClientMath;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.AttackMetadata;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
@@ -157,7 +158,8 @@ public final class RotationAccuracyYawHeuristic extends ClassicHeuristic<Rotatio
       || !target.moving(0.05)) {
       return;
     }
-    int direction = perfectYaw > rotationYaw ? 1 : 0;
+    // The client accumulates yaw across full turns, while the target bearing comes from atan2.
+    int direction = ClientMath.wrapAngleTo180_double((double) perfectYaw - rotationYaw) > 0 ? 1 : 0;
     boolean sameYawDirection = heuristicMeta.lastBodyDirection == direction;
     if (!sameYawDirection) {
       heuristicMeta.bitBoxCornerBalance = 0;

@@ -16,6 +16,7 @@ import de.jpx3.intave.check.Check;
 import de.jpx3.intave.check.combat.Killaura;
 import de.jpx3.intave.check.combat.killaura.accuracy.AccuracyHitboxCornerHeuristic;
 import de.jpx3.intave.check.combat.killaura.accuracy.AccuracyLongTermHeuristic;
+import de.jpx3.intave.check.combat.killaura.rotation.RotationAccuracyYawHeuristic;
 import de.jpx3.intave.check.combat.killaura.rotation.RotationExactHeuristic;
 import de.jpx3.intave.check.combat.killaura.rotation.RotationSnapHeuristic;
 import de.jpx3.intave.entity.type.EntityTypeData;
@@ -139,11 +140,53 @@ final class HeuristicsPacketTest {
   }
 
   @Test
+  void onlyTheSwingImmediatelyFollowingAPlacementIsExcludedFromCombatSnaps() throws Exception {
+    linker.linkSubscriptionsIn(new RotationSnapHeuristic(check));
+    for (int protocol : new int[]{47, 774, 777}) {
+      for (boolean consecutive : new boolean[]{true, false}) {
+        User user = user(protocol);
+        MutableUseItemOnPacket place = WirePackets.createPlayPacket(USE_ITEM_ON, protocol);
+        place.setHand(PlayerHand.MAIN_HAND);
+        place.setBlockPosition(new BlockPosition(0, 63, 0));
+        place.setDirection(Direction.UP);
+        Client type = protocol == 777 ? PUNCH : ARM_ANIMATION;
+        Packet swing = WirePackets.createPlayPacket(type, protocol);
+        withReportCounter(reports -> {
+          for (int yaw = 1; yaw <= 12; yaw++) {
+            sendTurn(user, yaw, 0);
+          }
+          for (int i = 0; i < 4; i++) {
+            long number = i * 6L + 1;
+            PacketEventBus.dispatch(new PacketReceiveEvent(user, place, false, number));
+            PacketEventBus.dispatch(new PacketReceiveEvent(user, swing, false, number + (consecutive ? 1 : 2)));
+            float yaw = i % 2 == 0 ? 192 : 12;
+            sendTurn(user, yaw, 0);
+            sendTurn(user, yaw + 0.6f, 0);
+          }
+          assertEquals(consecutive && protocol != 777 ? 0 : 2, reports.get(), "protocol " + protocol);
+          if (protocol == 774 && consecutive) {
+            place.setHand(PlayerHand.OFF_HAND);
+            for (int i = 0; i < 4; i++) {
+              long number = 30L + i * 6L;
+              PacketEventBus.dispatch(new PacketReceiveEvent(user, place, false, number));
+              PacketEventBus.dispatch(new PacketReceiveEvent(user, swing, false, number + 1));
+              float yaw = i % 2 == 0 ? 192 : 12;
+              sendTurn(user, yaw, 0);
+              sendTurn(user, yaw + 0.6f, 0);
+            }
+            assertEquals(2, reports.get(), "opposite hand");
+          }
+        });
+      }
+    }
+  }
+
+  @Test
   void turningBetweenBlocksWhileHoldingAttackDoesNotCountAsCombat() throws Exception {
     linker.linkSubscriptionsIn(new RotationSnapHeuristic(check));
-    for (int protocol : new int[]{774, 777}) {
-      Client swing = protocol == 774 ? ARM_ANIMATION : PUNCH;
-      Client attackType = protocol == 774 ? USE_ENTITY : ATTACK_ENTITY;
+    for (int protocol : new int[]{47, 774, 777}) {
+      Client swing = protocol == 777 ? PUNCH : ARM_ANIMATION;
+      Client attackType = protocol == 777 ? ATTACK_ENTITY : USE_ENTITY;
       var attack = (Packet & MutableEntityInteraction) WirePackets.createPlayPacket(attackType, protocol);
       attack.setAction(EntityUseAction.ATTACK);
       for (boolean mining : new boolean[]{true, false}) {
@@ -208,7 +251,9 @@ final class HeuristicsPacketTest {
     move.setRotation(movement.rotation());
     move.setOnGround(true);
     receive(user, POSITION_LOOK, move, false);
-    receive(user, CLIENT_TICK_END);
+    if (user.meta().protocol().sendsClientTickEnd()) {
+      receive(user, CLIENT_TICK_END);
+    }
   }
 
   @Test
@@ -1124,6 +1169,41 @@ final class HeuristicsPacketTest {
       assertEquals(1, timers.ticksSinceLastBreak);
       assertEquals(1, timers.ticksSinceLastStop);
       assertEquals(0, toggles.sprintTogglesInTick);
+    }
+  }
+
+  @Test
+  void crossingTheTargetResetsCornerAccuracyEvenAfterFullTurns() throws Exception {
+    linker.linkSubscriptionsIn(new RotationAccuracyYawHeuristic(check));
+    for (float initialYaw : new float[]{0, 360, -360}) {
+      User user = user(774);
+      var movement = user.meta().movement();
+      var attack = user.meta().attack();
+      var target = trackTarget(user, 7);
+      target.position.posZ = 2;
+      target.position.newPosZ = 2.1;
+      target.position.newPosX = 0;
+      movement.setPosition(0, 0, 0);
+      field(movement.getClass(), "motionZ").setDouble(movement, 0.1);
+      field(attack.getClass(), "lastAttackedEntity").set(attack, target);
+      field(attack.getClass(), "lastAttack").setLong(attack, System.currentTimeMillis());
+      attack.setLastReach(2);
+      attack.updatePerfectRotation();
+      withReportCounter(reports -> {
+        for (int i = 0; i < 12; i++) {
+          float offset = i % 2 == 0 ? 6 : -6;
+          movement.setLastRotation(new Rotation(initialYaw - offset, 0));
+          movement.setRotation(initialYaw + offset, 0);
+          receive(user, LOOK);
+        }
+        assertEquals(0, reports.get(), "alternating at " + initialYaw);
+        for (int i = 0; i < 9; i++) {
+          movement.setLastRotation(new Rotation(initialYaw, 0));
+          movement.setRotation(initialYaw + 6, 0);
+          receive(user, LOOK);
+        }
+        assertEquals(1, reports.get(), "same side at " + initialYaw);
+      });
     }
   }
 

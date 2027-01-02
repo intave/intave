@@ -21,6 +21,8 @@ import de.jpx3.intave.module.tracker.entity.Entity;
 import de.jpx3.intave.packet.contract.immutable.ArmSwing;
 import de.jpx3.intave.packet.contract.immutable.EntityInteraction;
 import de.jpx3.intave.packet.contract.immutable.PlayerMovement;
+import de.jpx3.intave.packet.contract.immutable.UseItemOnPacket;
+import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.share.BoundingBox;
 import de.jpx3.intave.share.ClientMath;
 import de.jpx3.intave.share.PlayerHand;
@@ -43,6 +45,8 @@ import static de.jpx3.intave.packet.ListenerPriority.LATER;
 import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.share.EntityUseAction.ATTACK;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_9;
+import static de.jpx3.intave.version.ProtocolVersions.VER_26_3;
 
 public final class RotationSnapHeuristic extends ClassicHeuristic<RotationSnapHeuristic.RotationSnapHeuristicMeta> {
   // Defines how long after a block place, arm swing or attack the VL for mitigations should be increased. 
@@ -53,12 +57,29 @@ public final class RotationSnapHeuristic extends ClassicHeuristic<RotationSnapHe
   }
 
   @OnReceive(priority = LATER, stage = BEFORE)
-  public void receiveSwingPacket(User user, ArmSwing packet) {
-    // Holding attack on a block swings every tick. Entity attacks have their own timestamp.
-    if (packet.hand() == PlayerHand.MAIN_HAND && user.meta().attack().inBreakProcess) {
+  public void receiveBlockUse(User user, UseItemOnPacket packet, PacketReceiveEvent event) {
+    // From 26.3 the client sends Punch only for attack input.
+    if (user.protocolVersion() >= VER_26_3 || packet.isDirectItemUseRequest() || !packet.hasDirection()) {
       return;
     }
-    metaOf(user).lastSwing = System.currentTimeMillis();
+    RotationSnapHeuristicMeta meta = metaOf(user);
+    meta.blockUseNumber = event.incomingPacketNumber();
+    meta.blockUseHand = packet.hand();
+  }
+
+  @OnReceive(priority = LATER, stage = BEFORE)
+  public void receiveSwingPacket(User user, ArmSwing packet, PacketReceiveEvent event) {
+    RotationSnapHeuristicMeta meta = metaOf(user);
+    PlayerHand hand = user.protocolVersion() < VER_1_9 ? PlayerHand.MAIN_HAND : packet.hand();
+    if (meta.blockUseNumber != 0 && event.incomingPacketNumber() == meta.blockUseNumber + 1
+      && hand == meta.blockUseHand) {
+      return;
+    }
+    // Holding attack on a block swings every tick. Entity attacks have their own timestamp.
+    if (hand == PlayerHand.MAIN_HAND && user.meta().attack().inBreakProcess) {
+      return;
+    }
+    meta.lastSwing = System.currentTimeMillis();
   }
 
   @BukkitEventSubscription
@@ -316,6 +337,8 @@ public final class RotationSnapHeuristic extends ClassicHeuristic<RotationSnapHe
     private int lastKeyStrafe;
     // used to disable the check on startup
     private int rotationPacketCounter;
+    private long blockUseNumber;
+    private PlayerHand blockUseHand;
     private long lastSwing;
     private long lastAttack;
 
