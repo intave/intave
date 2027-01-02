@@ -47,7 +47,7 @@ final class CookieResponseWirePacketTest {
 				CookieResponseWirePacket packet = CookieResponseWirePacket.STREAM_CODEC.decode(input);
 				assertEquals("minecraft:test", packet.key().fullKey());
 				assertEquals(length >= 0, packet.hasPayload());
-				assertArrayEquals(payload, packet.payload());
+				assertArrayEquals(payload, packet.copyPayload());
 				assertEquals(payloadEnd, input.readerIndex());
 				assertEquals(0x55, input.readUnsignedByte());
 				CookieResponseWirePacket.STREAM_CODEC.encode(output, packet);

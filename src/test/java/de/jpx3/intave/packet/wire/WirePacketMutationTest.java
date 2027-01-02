@@ -11,6 +11,7 @@
 
 package de.jpx3.intave.packet.wire;
 
+import com.google.common.reflect.TypeToken;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.PacketDirection;
@@ -122,6 +123,20 @@ final class WirePacketMutationTest {
 	}
 
 	@Test
+	void readingAMutableBorderCenterReturnsAnImmutableCopy() {
+		Position center = Position.mutableOf(1, 0, 2);
+		WorldBorderSetCenterWirePacket packet = new WorldBorderSetCenterWirePacket(center);
+		assertTrue(packet.updatesCenter());
+		Position copy = packet.center();
+		assertTrue(copy.isImmutable());
+		assertFalse(packet.couldHaveBeenMutated());
+		packet.mutableCenter().setZ(5);
+		assertTrue(packet.couldHaveBeenMutated());
+		assertEquals(2, copy.getZ());
+		assertEquals(5, packet.center().getZ());
+	}
+
+	@Test
 	void sameValueSetterCallsAreConservativelyMarked() {
 		TransactionWirePacket packet = new TransactionWirePacket();
 		packet.setContainerId(packet.containerId());
@@ -168,9 +183,47 @@ final class WirePacketMutationTest {
 	}
 
 	@Test
+	void mountReadsKeepPassengerOrderWithoutExposingTheLiveIds() {
+		MountEntityWirePacket mount = new MountEntityWirePacket(10, new int[]{20, 30});
+		assertEquals(3, mount.entityCount());
+		assertEquals(2, mount.passengerCount());
+		assertEquals(10, mount.entityId(0));
+		mount.copyPassengerIds()[0] = 50;
+		assertEquals(20, mount.entityId(1));
+		assertEquals(30, mount.entityId(2));
+		assertFalse(mount.couldHaveBeenMutated());
+	}
+
+	@Test
+	void teleportReadsReturnIndependentMotionRotationAndFlags() {
+		MutablePlayerTeleportPacket packet = WirePackets.createPlayPacket(PacketType.Server.POSITION, 768);
+		var change = packet.toPosMoveRot();
+		change.motion().setMotionX(1);
+		change.rotation().setYaw(90);
+		packet.copyFlags().add(Relative.ROTATE_DELTA);
+		assertTrue(packet.hasMotion());
+		assertEquals(0, packet.copyMotion().motionX());
+		assertEquals(0, packet.rotation().yaw());
+		assertTrue(packet.copyFlags().isEmpty());
+		assertFalse(packet.couldHaveBeenMutated());
+
+		packet.flags().add(Relative.ROTATE_DELTA);
+		assertTrue(packet.couldHaveBeenMutated());
+		assertTrue(packet.copyFlags().contains(Relative.ROTATE_DELTA));
+
+		MutablePlayerTeleportPacket rotated = WirePackets.createPlayPacket(PacketType.Server.POSITION, 47);
+		rotated.mutableRotation().setYaw(90);
+		assertTrue(rotated.couldHaveBeenMutated());
+		assertEquals(90, rotated.rotation().yaw());
+	}
+
+	@Test
 	void returnedArraysMarkPossibleChanges() {
 		byte[] payload = {1, 2};
 		CookieResponseWirePacket packet = new CookieResponseWirePacket(MinecraftKey.withDefaultNamespace("test"), payload);
+		assertTrue(packet.hasPayload());
+		packet.copyPayload()[0] = 42;
+		assertArrayEquals(new byte[]{1, 2}, packet.copyPayload());
 		assertFalse(packet.couldHaveBeenMutated());
 		byte[] exposed = packet.payload();
 		assertTrue(packet.couldHaveBeenMutated());
@@ -264,6 +317,39 @@ final class WirePacketMutationTest {
 		UntrackedPacket packet = new UntrackedPacket();
 		assertTrue(packet.couldHaveBeenMutated());
 		assertTrue(new PacketSendEvent(null, packet).dirty());
+	}
+
+	@Test
+	void immutableContractMethodsLeaveEveryWirePacketClean() throws ReflectiveOperationException {
+		Set<String> dirtyReads = new TreeSet<>();
+		for (Class<? extends Packet> implementation : WirePacketCatalog.packetClasses()) {
+			if (!Mutable.class.isAssignableFrom(implementation)) {
+				continue;
+			}
+			WirePacketDefinition<?> definition = WirePacketDefinition.from(implementation);
+			for (Class<?> contract : TypeToken.of(implementation).getTypes().interfaces().rawTypes()) {
+				if (Mutable.class.isAssignableFrom(contract)) {
+					continue;
+				}
+				for (Method method : contract.getDeclaredMethods()) {
+					if (Modifier.isStatic(method.getModifiers()) || !Modifier.isPublic(method.getModifiers())) {
+						continue;
+					}
+					Packet packet = definition.createEmpty();
+					Object[] arguments = Arrays.stream(method.getParameterTypes()).map(WirePacketMutationTest::argument).toArray();
+					try {
+						method.invoke(packet, arguments);
+					} catch (InvocationTargetException failure) {
+						// Empty packets may lack the requested field or index.
+						assertInstanceOf(RuntimeException.class, failure.getCause());
+					}
+					if (((Mutable) packet).couldHaveBeenMutated()) {
+						dirtyReads.add(implementation.getName() + " via " + method);
+					}
+				}
+			}
+		}
+		assertTrue(dirtyReads.isEmpty(), () -> String.join("\n", dirtyReads));
 	}
 
 	@Test

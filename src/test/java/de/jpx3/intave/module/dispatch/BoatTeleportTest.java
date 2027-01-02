@@ -200,7 +200,7 @@ class BoatTeleportTest {
 			MutablePlayerTeleportPacket correction = WirePackets.createPlayPacket(Server.POSITION, client.protocol);
 			correction.setTeleportId(-1);
 			correction.setPosition(START.add(4, 0, 0));
-			var pending = correction.snapshotTeleport(0);
+			var pending = correction.copyTeleport(0);
 			movement.trackTeleport(pending);
 			client.controller.beforeTeleportTransactionReceive(client.user, pending);
 			MutableTeleportAcceptPacket accept = WirePackets.createPlayPacket(TELEPORT_ACCEPT, client.protocol);

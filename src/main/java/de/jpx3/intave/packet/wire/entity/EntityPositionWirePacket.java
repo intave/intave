@@ -17,7 +17,7 @@ import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityPositionUpdate;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityTeleportPacket;
-import de.jpx3.intave.packet.wire.AbstractMutable;
+import de.jpx3.intave.packet.wire.AbstractPositionedWirePacket;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.share.Motion;
 import de.jpx3.intave.share.Position;
@@ -53,9 +53,8 @@ public final class EntityPositionWirePacket {
 		));
 	}
 
-	static abstract class Base extends AbstractMutable implements Packet, MutableEntityPositionUpdate, EntityPositionPath.AbsoluteMovement {
+	static abstract class Base extends AbstractPositionedWirePacket implements Packet, MutableEntityPositionUpdate, EntityPositionPath.AbsoluteMovement {
 		protected int entityId;
-		protected Position position;
 		protected Rotation rotation;
 		protected boolean onGround;
 
@@ -64,8 +63,8 @@ public final class EntityPositionWirePacket {
 		}
 
 		protected Base(int entityId, Position position, Rotation rotation, boolean onGround) {
+			super(position);
 			this.entityId = entityId;
-			this.position = position;
 			this.rotation = rotation;
 			this.onGround = onGround;
 		}
@@ -82,26 +81,14 @@ public final class EntityPositionWirePacket {
 		}
 
 		@Override
-		public Position position() {
-			if (position != null && !position.isImmutable()) markMutated();
-			return position;
-		}
-
-		@Override
 		public Position absolutePosition(Position base) {
 			return position.immutable();
 		}
 
 		@Override
-		public UnaryOperator<Rotation> snapshotRotationUpdate() {
+		public UnaryOperator<Rotation> copyRotationUpdate() {
 			Rotation value = rotation.copy();
 			return ignored -> value;
-		}
-
-		@Override
-		public void setPosition(Position value) {
-			markMutated();
-			position = value;
 		}
 
 		public Rotation rotation() {
@@ -130,7 +117,7 @@ public final class EntityPositionWirePacket {
 			StreamCodec.compound(
 				ByteBufStreamCodecs.INTEGER, Base::entityId,
 				Position.FIXED_POINT_STREAM_CODEC, Base::position,
-				Rotation.BYTE_STREAM_CODEC, Base::rotation,
+				Rotation.BYTE_STREAM_CODEC, packet -> packet.rotation,
 				(id, position, rotation) -> new Protocol5(id, position, rotation, false)
 			);
 
@@ -153,7 +140,7 @@ public final class EntityPositionWirePacket {
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Base::entityId,
 				Position.FIXED_POINT_STREAM_CODEC, Base::position,
-				Rotation.BYTE_STREAM_CODEC, Base::rotation,
+				Rotation.BYTE_STREAM_CODEC, packet -> packet.rotation,
 				ByteBufStreamCodecs.BOOLEAN, Base::onGround,
 				Protocol47::new
 			);
@@ -177,7 +164,7 @@ public final class EntityPositionWirePacket {
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Protocol107::entityId,
 				Position.STREAM_CODEC, Protocol107::position,
-				Rotation.BYTE_STREAM_CODEC, Protocol107::rotation,
+				Rotation.BYTE_STREAM_CODEC, packet -> packet.rotation,
 				ByteBufStreamCodecs.BOOLEAN, Protocol107::onGround,
 				Protocol107::new
 			);
@@ -197,7 +184,7 @@ public final class EntityPositionWirePacket {
 	}
 
 	public interface TeleportChange extends EntityPositionPath.Grounded {
-		UnaryOperator<PositionMoveRotation> snapshotChange();
+		UnaryOperator<PositionMoveRotation> copyChange();
 	}
 
 	static final class Protocol768 extends Base implements MutableEntityTeleportPacket, TeleportChange {
@@ -205,9 +192,9 @@ public final class EntityPositionWirePacket {
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Base::entityId,
 				Position.STREAM_CODEC, Base::position,
-				Motion.STREAM_CODEC, Protocol768::motion,
-				Rotation.STREAM_CODEC, Base::rotation,
-				Relative.FLAGS_STREAM_CODEC, Protocol768::flags,
+				Motion.STREAM_CODEC, packet -> packet.motion,
+				Rotation.STREAM_CODEC, packet -> packet.rotation,
+				Relative.FLAGS_STREAM_CODEC, packet -> packet.flags,
 				ByteBufStreamCodecs.BOOLEAN, Base::onGround,
 				Protocol768::new
 			);
@@ -242,16 +229,16 @@ public final class EntityPositionWirePacket {
 			return flags;
 		}
 
-		private Set<Relative> snapshotFlags() {
+		private Set<Relative> copyFlags() {
 			Set<Relative> relative = EnumSet.noneOf(Relative.class);
 			relative.addAll(flags);
 			return relative;
 		}
 
 		@Override
-		public UnaryOperator<PositionMoveRotation> snapshotChange() {
+		public UnaryOperator<PositionMoveRotation> copyChange() {
 			PositionMoveRotation change = new PositionMoveRotation(Position.mutableCopy(position), motion.copy(), rotation.copy());
-			Set<Relative> relative = snapshotFlags();
+			Set<Relative> relative = copyFlags();
 			return current -> current.merge(change, relative);
 		}
 
@@ -266,14 +253,14 @@ public final class EntityPositionWirePacket {
 		}
 
 		@Override
-		public UnaryOperator<Position> snapshotPositionUpdate() {
+		public UnaryOperator<Position> copyPositionUpdate() {
 			Position offset = position.immutable();
-			Set<Relative> relative = snapshotFlags();
+			Set<Relative> relative = copyFlags();
 			return base -> base.filtered(relative).add(offset);
 		}
 
 		@Override
-		public UnaryOperator<Rotation> snapshotRotationUpdate() {
+		public UnaryOperator<Rotation> copyRotationUpdate() {
 			Rotation change = rotation.copy();
 			boolean relativeYaw = flags.contains(Relative.Y_ROT);
 			boolean relativePitch = flags.contains(Relative.X_ROT);

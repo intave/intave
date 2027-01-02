@@ -75,7 +75,7 @@ public class TeleportController implements PacketEventSubscriber {
 	@OnSend(priority = LAST, cancellationPolicy = DONT_RECEIVE_CANCELLED)
 	public void onOutgoingTeleport(User user, PlayerTeleportPacket packet, PacketSendEvent event) {
 		withTeleportLock(user, movement -> {
-			Teleport teleport = packet.snapshotTeleport(movement.teleportSequence++);
+			Teleport teleport = packet.copyTeleport(movement.teleportSequence++);
 			teleport.markServerRequested();
 			movement.expectServerTeleport(teleport.id());
 			debugServerTeleport(user, teleport);
@@ -119,7 +119,7 @@ public class TeleportController implements PacketEventSubscriber {
 		if (boat == null || !boat.hasTypeData() || !boat.typeData().isBoat()) return;
 
 		TeleportChange teleport = (TeleportChange) packet;
-		UnaryOperator<PositionMoveRotation> change = teleport.snapshotChange();
+		UnaryOperator<PositionMoveRotation> change = teleport.copyChange();
 		boolean onGround = teleport.onGround();
 		MovementMetadata movement = user.meta().movement();
 		Modules.feedback().doubleSynchronize(user, event, () -> {

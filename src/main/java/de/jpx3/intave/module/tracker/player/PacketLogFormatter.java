@@ -60,7 +60,7 @@ final class PacketLogFormatter {
           ? user.meta().connection().serverEntityById(id) : user.meta().connection().clientEntityById(id)));
       }
       if (packet instanceof EntityVelocityPacket) {
-        Motion motion = ((EntityVelocityPacket) packet).motionSnapshot();
+        Motion motion = ((EntityVelocityPacket) packet).copyMotion();
         fields.add("x=" + motion.motionX + ", y=" + motion.motionY + ", z=" + motion.motionZ);
       }
     } catch (IllegalAccessException | RuntimeException failure) {

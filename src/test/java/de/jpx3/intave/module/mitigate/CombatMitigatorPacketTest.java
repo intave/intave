@@ -156,7 +156,7 @@ final class CombatMitigatorPacketTest {
     attacker.meta().punishment().nerferOfType(AttackNerfStrategy.APPLY_LESS_KNOCKBACK).activatePermanently(Movement.class);
     attacker.meta().punishment().lastLowVelocityApplyId = SELF;
     var packet = velocity(SELF, 773);
-    Motion before = packet.motionSnapshot();
+    Motion before = packet.copyMotion();
     var requests = new ArrayList<CorrectionType>();
     try (var listener = new CorrectionListener(feedback, event -> {
       assertEquals(attacker.id(), event.playerId());
@@ -168,7 +168,7 @@ final class CombatMitigatorPacketTest {
       PacketEventBus.dispatch(new PacketSendEvent(target, packet));
     }
     assertEquals(List.of(CorrectionType.KNOCKBACK_MODIFICATION), requests);
-    assertEquals(before, packet.motionSnapshot());
+    assertEquals(before, packet.copyMotion());
     assertTracked(target, packet);
   }
 
@@ -185,7 +185,7 @@ final class CombatMitigatorPacketTest {
       punishment.nerferOfType(RECEIVE_MORE_KNOCKBACK).activatePermanently();
       attacker.meta().punishment().lastLowVelocityApplyId = SELF;
       var packet = velocity(SELF, protocol);
-      Motion before = packet.motionSnapshot();
+      Motion before = packet.copyMotion();
       PacketEventBus.dispatch(new PacketReceiveEvent(target, WirePackets.createPlayPacket(ARM_ANIMATION, protocol)));
       PacketEventBus.dispatch(new PacketSendEvent(target, packet));
 
@@ -221,7 +221,7 @@ final class CombatMitigatorPacketTest {
       PacketEventBus.dispatch(new PacketSendEvent(target, packet));
       assertFalse(packet.couldHaveBeenMutated());
       assertEquals(6, punishment.velocityIncreaseTokens);
-      Motion before = packet.motionSnapshot();
+      Motion before = packet.copyMotion();
       PacketEventBus.dispatch(new PacketSendEvent(target, packet));
       assertTrue(packet.couldHaveBeenMutated());
       assertTrue(punishment.velocityIncreaseTokens >= 5 && punishment.velocityIncreaseTokens < 6);
@@ -257,6 +257,6 @@ final class CombatMitigatorPacketTest {
 
   private static void assertTracked(User target, EntityVelocityPacket packet) {
     EntityVelocityPacket decoded = roundTrip(CLIENTBOUND, ENTITY_VELOCITY, target.protocolVersion(), out -> encodePayload(packet, out));
-    assertEquals(decoded.motion(), target.meta().movement().applyPendingVelocity(Motion.newEmpty()));
+    assertEquals(decoded.copyMotion(), target.meta().movement().applyPendingVelocity(Motion.newEmpty()));
   }
 }

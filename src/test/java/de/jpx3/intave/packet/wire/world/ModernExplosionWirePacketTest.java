@@ -153,8 +153,9 @@ class ModernExplosionWirePacketTest {
 				Motion.LOW_PRECISION_STREAM_CODEC.encode(output, new Motion(-0.25, 1, 0.5));
 			});
 			assertEquals(300, knockback.entityId());
-			assertEquals(1, knockback.motion().motionY(), 0.001);
-			assertEquals(-0.25, knockback.motion().motionX(), 0.001);
+			Motion motion = knockback.copyMotion();
+			assertEquals(1, motion.motionY(), 0.001);
+			assertEquals(-0.25, motion.motionX(), 0.001);
 		}
 	}
 

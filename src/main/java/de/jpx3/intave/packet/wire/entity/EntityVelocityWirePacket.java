@@ -65,7 +65,7 @@ public final class EntityVelocityWirePacket {
 		}
 
 		@Override
-		public Motion motionSnapshot() {
+		public Motion copyMotion() {
 			return motion.copy();
 		}
 
@@ -143,7 +143,7 @@ public final class EntityVelocityWirePacket {
 		}
 
 		@Override
-		public Motion motionSnapshot() {
+		public Motion copyMotion() {
 			return new Motion(velocityX() / 8000.0, velocityY() / 8000.0, velocityZ() / 8000.0);
 		}
 	}
@@ -170,8 +170,10 @@ public final class EntityVelocityWirePacket {
 		}
 
 		@Override
-		public Motion motionSnapshot() {
-			if (!couldHaveBeenMutated()) return super.motionSnapshot();
+		public Motion copyMotion() {
+			if (!couldHaveBeenMutated()) {
+				return super.copyMotion();
+			}
 			// All axes share a scale, so changing X or Z can also change the Y the client decodes.
 			ByteBuf encoded = ByteBufAllocator.DEFAULT.buffer(11);
 			try {

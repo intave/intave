@@ -40,7 +40,7 @@ public final class EntityPositionPath {
 			return false;
 		}
 
-		default int[] snapshotTickOffsets() {
+		default int[] copyTickOffsets() {
 			if (!stepped()) {
 				return null;
 			}
@@ -57,11 +57,11 @@ public final class EntityPositionPath {
 			return false;
 		}
 
-		default EntityPositionPath snapshotPath() {
+		default EntityPositionPath copyPath() {
 			return null;
 		}
 
-		UnaryOperator<Rotation> snapshotRotationUpdate();
+		UnaryOperator<Rotation> copyRotationUpdate();
 	}
 
 	static Rotation unpackRotation(byte yaw, byte pitch) {
@@ -157,11 +157,11 @@ public final class EntityPositionPath {
 	EntityPositionPath immutable() {
 		for (Step step : steps) {
 			if (!step.position().isImmutable()) {
-				List<Step> snapshot = new ArrayList<>(steps.size());
+				List<Step> copy = new ArrayList<>(steps.size());
 				for (Step entry : steps) {
-					snapshot.add(new Step(entry.position().immutable(), entry.tickOffset()));
+					copy.add(new Step(entry.position().immutable(), entry.tickOffset()));
 				}
-				return new EntityPositionPath(stepped, snapshot, startImmediately);
+				return new EntityPositionPath(stepped, copy, startImmediately);
 			}
 		}
 		return this;

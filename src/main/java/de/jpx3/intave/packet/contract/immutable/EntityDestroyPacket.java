@@ -17,17 +17,7 @@ import de.jpx3.intave.packet.contract.PacketType;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_DESTROY;
 
 public interface EntityDestroyPacket extends Packet, EntityAddressed {
-	int[] entityIds();
-
-	@Override
-	default int entityCount() {
-		return entityIds().length;
-	}
-
-	@Override
-	default int entityId(int index) {
-		return entityIds()[index];
-	}
+	int[] copyEntityIds();
 
 	@Override
 	default PacketType type() {

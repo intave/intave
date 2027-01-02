@@ -20,7 +20,7 @@ import java.util.function.UnaryOperator;
 public interface WorldBorderUpdate {
 	/** Captures a change to apply to the acknowledged border. Warning packets have no geometry update. */
 	@Nullable
-	UnaryOperator<WorldBorder> snapshotBorderUpdate();
+	UnaryOperator<WorldBorder> copyBorderUpdate();
 
 	@Nullable
 	Position center();

@@ -135,14 +135,18 @@ final class PlayerPositionWirePacketCodecsTest {
 	}
 
 	@Test
-	void alreadyMutablePositionsAreTrackedAndReused() {
+	void mutablePositionsStayReadOnlyUntilExplicitlyRequestedForEditing() {
 		Position position = Position.mutableOf(1, 2, 3);
 		PlayerPositionWirePacket.Protocol768 packet = new PlayerPositionWirePacket.Protocol768(position, 0);
 		assertFalse(packet.couldHaveBeenMutated());
-		assertSame(position, packet.position());
-		assertTrue(packet.couldHaveBeenMutated());
+		Position copy = packet.position();
+		assertTrue(copy.isImmutable());
+		assertEquals(position, copy);
+		assertFalse(packet.couldHaveBeenMutated());
 		assertSame(position, packet.mutablePosition());
+		assertTrue(packet.couldHaveBeenMutated());
 		packet.mutablePosition().setY(7);
+		assertEquals(2, copy.getY());
 		assertEquals(7, packet.position().getY());
 
 		PlayerPositionWirePacket.Protocol768 replaced = new PlayerPositionWirePacket.Protocol768();

@@ -49,9 +49,9 @@ final class EntityRelativeMoveWirePacketCodecsTest {
 									if (packetType == PacketType.Server.REL_ENTITY_MOVE_LOOK) b.writeByte(64).writeByte(16);
 									if (protocol < 777) b.writeBoolean(true);
 								});
-				assertEquals(1, packet.steps().size());
-				assertEquals(1, packet.steps().get(0).delta().x());
-				assertEquals(-2, packet.steps().get(0).delta().y());
+				assertEquals(1, packet.stepCount());
+				assertEquals(1, packet.delta(0).x());
+				assertEquals(-2, packet.delta(0).y());
 			}
 		}
 		EntityRelativeMoveWirePacket.Base stepped =
@@ -64,7 +64,7 @@ final class EntityRelativeMoveWirePacketCodecsTest {
 							b.writeByte(2).writeShort(4096).writeShort(0).writeShort(0);
 							b.writeByte(3).writeShort(0).writeShort(4096).writeShort(0);
 						});
-		assertEquals(2, stepped.steps().size());
+		assertEquals(2, stepped.stepCount());
 		assertEquals(3, stepped.steps().get(1).delayTicks());
 	}
 
@@ -86,7 +86,7 @@ final class EntityRelativeMoveWirePacketCodecsTest {
 									if (packetType == PacketType.Server.REL_ENTITY_MOVE_LOOK) b.writeByte(-128).writeByte(127);
 									if (protocol < 777) b.writeBoolean(true);
 								});
-				RawVector3d delta = packet.steps().getFirst().delta();
+				RawVector3d delta = packet.delta(0);
 				assertEquals(protocol == 47 ? -4 : -8, delta.x());
 				assertEquals(protocol == 47 ? 127 / 32.0 : 32767 / 4096.0, delta.y());
 				assertEquals(protocol == 47 ? -1 / 32.0 : -1 / 4096.0, delta.z());
@@ -155,8 +155,8 @@ final class EntityRelativeMoveWirePacketCodecsTest {
 				EntityPositionPath.TimedDeltas steppedTimed = (EntityPositionPath.TimedDeltas) stepped;
 				assertTrue(steppedTimed.stepped());
 				assertEquals(startImmediately, steppedTimed.startImmediately());
-				assertEquals(2, stepped.steps().size());
-				assertEquals(3, stepped.steps().get(1).delayTicks());
+				assertEquals(2, stepped.stepCount());
+				assertEquals(3, steppedTimed.tickOffset(1));
 			}
 		}
 	}

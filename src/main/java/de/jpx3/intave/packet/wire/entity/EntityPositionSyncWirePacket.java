@@ -42,8 +42,8 @@ public final class EntityPositionSyncWirePacket {
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, EntityPositionWirePacket.Base::entityId,
 				Position.STREAM_CODEC, EntityPositionWirePacket.Base::position,
-				Motion.STREAM_CODEC, Protocol768::motion,
-				Rotation.STREAM_CODEC, EntityPositionWirePacket.Base::rotation,
+				Motion.STREAM_CODEC, packet -> packet.motion,
+				Rotation.STREAM_CODEC, packet -> packet.rotation,
 				ByteBufStreamCodecs.BOOLEAN, EntityPositionWirePacket.Base::onGround,
 				Protocol768::new
 			);
@@ -79,8 +79,8 @@ public final class EntityPositionSyncWirePacket {
 
 	static abstract class PathSync extends AbstractMutable implements MutableEntityPositionSyncPacket, EntityPositionPath.AbsoluteMovement, EntityPositionPath.Grounded {
 		private int entityId;
-		private EntityPositionPath path;
-		private Rotation rotation;
+		protected EntityPositionPath path;
+		protected Rotation rotation;
 		private boolean onGround;
 
 		PathSync() {
@@ -107,9 +107,18 @@ public final class EntityPositionSyncWirePacket {
 
 		@Override
 		public Position position() {
-			Position position = path.endPosition();
-			if (!position.isImmutable()) markMutated();
-			return position;
+			return path.endPosition().immutable();
+		}
+
+		@Override
+		public Position mutablePosition() {
+			Position end = path.endPosition();
+			if (end.isImmutable()) {
+				setPosition(end.mutable());
+			} else {
+				markMutated();
+			}
+			return path.endPosition();
 		}
 
 		@Override
@@ -136,12 +145,12 @@ public final class EntityPositionSyncWirePacket {
 		}
 
 		@Override
-		public EntityPositionPath snapshotPath() {
+		public EntityPositionPath copyPath() {
 			return path.immutable();
 		}
 
 		@Override
-		public UnaryOperator<Rotation> snapshotRotationUpdate() {
+		public UnaryOperator<Rotation> copyRotationUpdate() {
 			Rotation value = rotation.copy();
 			return ignored -> value;
 		}
@@ -175,8 +184,8 @@ public final class EntityPositionSyncWirePacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol777> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Protocol777::entityId,
-				EntityPositionPath.STREAM_CODEC, Protocol777::path,
-				Rotation.STREAM_CODEC, Protocol777::rotation,
+				EntityPositionPath.STREAM_CODEC, packet -> packet.path,
+				Rotation.STREAM_CODEC, packet -> packet.rotation,
 				ByteBufStreamCodecs.BOOLEAN, Protocol777::onGround,
 				Protocol777::new
 			);
@@ -197,8 +206,8 @@ public final class EntityPositionSyncWirePacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol778> STREAM_CODEC =
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, Protocol778::entityId,
-				EntityPositionPath.STREAM_CODEC_778, Protocol778::path,
-				Rotation.STREAM_CODEC, Protocol778::rotation,
+				EntityPositionPath.STREAM_CODEC_778, packet -> packet.path,
+				Rotation.STREAM_CODEC, packet -> packet.rotation,
 				ByteBufStreamCodecs.FLOAT, packet -> packet.headYaw,
 				ByteBufStreamCodecs.BOOLEAN, Protocol778::onGround,
 				Protocol778::new

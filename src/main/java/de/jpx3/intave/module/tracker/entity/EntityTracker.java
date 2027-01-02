@@ -345,7 +345,7 @@ public final class EntityTracker extends Module {
     Rotation rotation = packet instanceof Rotated ? ((Rotated) packet).rotation() : null;
     EntityPositionPath.TimedDeltas timedDeltas = packet instanceof EntityPositionPath.TimedDeltas
       ? (EntityPositionPath.TimedDeltas) packet : null;
-    int[] offsets = timedDeltas != null ? timedDeltas.snapshotTickOffsets() : null;
+    int[] offsets = timedDeltas != null ? timedDeltas.copyTickOffsets() : null;
     boolean startImmediately = timedDeltas != null && timedDeltas.startImmediately();
 
     double before = distanceToPlayer(user, entity);
@@ -370,7 +370,7 @@ public final class EntityTracker extends Module {
       mount.beginTeleport();
       if (teleport && MountInterpolation.supported(user.protocolVersion()) && packet instanceof TeleportChange) {
         TeleportChange change = (TeleportChange) packet;
-        UnaryOperator<PositionMoveRotation> apply = change.snapshotChange();
+        UnaryOperator<PositionMoveRotation> apply = change.copyChange();
         boolean grounded = change.onGround();
         Modules.feedback().synchronize(user, event, () -> {
           mount.confirmTeleport();
@@ -388,9 +388,9 @@ public final class EntityTracker extends Module {
     int protocol = user.protocolVersion();
     EntityPositionPath.AbsoluteMovement movement = packet instanceof EntityPositionPath.AbsoluteMovement
       ? (EntityPositionPath.AbsoluteMovement) packet : null;
-    EntityPositionPath path = movement == null ? null : movement.snapshotPath();
-    UnaryOperator<Rotation> rotation = movement == null ? UnaryOperator.identity() : movement.snapshotRotationUpdate();
-    UnaryOperator<Position> position = packet.snapshotPositionUpdate();
+    EntityPositionPath path = movement == null ? null : movement.copyPath();
+    UnaryOperator<Rotation> rotation = movement == null ? UnaryOperator.identity() : movement.copyRotationUpdate();
+    UnaryOperator<Position> position = packet.copyPositionUpdate();
     double before = distanceToPlayer(user, entity);
     // A relative teleport can inherit the displaced position on one or more axes.
     trackMovement(user, event, entity, before, movement == null || !movement.hasRelativePosition(),
@@ -800,7 +800,7 @@ public final class EntityTracker extends Module {
     }
     Entity entity = user.meta().connection().serverEntityById(packet.entityId());
     if (entity instanceof MountEntity && user.meta().movement().vehicle() != entity) {
-      Motion motion = packet.motionSnapshot();
+      Motion motion = packet.copyMotion();
       Modules.feedback().synchronize(user, event, () -> {
         if (user.meta().movement().vehicle() != entity) {
           ((MountEntity) entity).setIdleMotion(motion);

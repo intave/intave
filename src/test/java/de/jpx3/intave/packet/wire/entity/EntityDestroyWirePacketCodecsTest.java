@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 final class EntityDestroyWirePacketCodecsTest {
 	@Test
@@ -32,7 +33,9 @@ final class EntityDestroyWirePacketCodecsTest {
 								b.writeByte(42);
 							});
 			assertEquals(1, packet.entityCount());
+			packet.copyEntityIds()[0] = 123;
 			assertEquals(42, packet.entityId(0));
+			assertFalse(packet.couldHaveBeenMutated());
 		}
 	}
 }

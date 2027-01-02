@@ -63,11 +63,11 @@ public final class WindowItemsWirePacket {
 
 		@Override
 		public List<ItemStack> items() {
-			List<ItemStack> snapshot = new ArrayList<>(slots.size());
+			List<ItemStack> copy = new ArrayList<>(slots.size());
 			for (ItemStack stack : slots) {
-				snapshot.add(stack == null ? null : stack.copy());
+				copy.add(stack == null ? null : stack.copy());
 			}
-			return Collections.unmodifiableList(snapshot);
+			return Collections.unmodifiableList(copy);
 		}
 
 		@Override

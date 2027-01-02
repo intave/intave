@@ -17,5 +17,7 @@ import de.jpx3.intave.share.EntityRelativeMoveStep;
 import java.util.List;
 
 public interface MutableEntityRelativeMovement extends EntityRelativeMovement, MutableSingleEntityAddressed, Mutable {
+	List<EntityRelativeMoveStep> steps();
+
 	void setSteps(List<? extends EntityRelativeMoveStep> steps);
 }

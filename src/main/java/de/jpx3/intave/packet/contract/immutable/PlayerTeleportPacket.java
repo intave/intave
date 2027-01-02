@@ -25,9 +25,9 @@ import static de.jpx3.intave.packet.contract.PacketType.Server.POSITION;
 public interface PlayerTeleportPacket extends Packet, Positioned, Rotated, MotionUpdate {
 	OptionalInt teleportId();
 
-	Set<Relative> flags();
+	Set<Relative> copyFlags();
 
-	Teleport snapshotTeleport(long sequence);
+	Teleport copyTeleport(long sequence);
 
 	default boolean hasTeleportId() {
 		return teleportId().isPresent();
@@ -44,7 +44,7 @@ public interface PlayerTeleportPacket extends Packet, Positioned, Rotated, Motio
 	}
 
 	default PositionMoveRotation toPosMoveRot() {
-		return new PositionMoveRotation(position(), motion(), rotation());
+		return new PositionMoveRotation(position(), copyMotion(), rotation());
 	}
 
 	@Override

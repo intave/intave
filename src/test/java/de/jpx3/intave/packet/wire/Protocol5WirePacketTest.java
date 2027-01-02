@@ -72,8 +72,8 @@ final class Protocol5WirePacketTest {
 		PlayerTeleportPacket correction = roundTrip(CLIENTBOUND, Server.POSITION, 5, out ->
 			out.writeDouble(7).writeDouble(55D + 1.62F).writeDouble(2).writeFloat(30).writeFloat(-20).writeBoolean(true));
 		assertEquals(55, correction.position().getY());
-		assertTrue(correction.flags().isEmpty());
-		assertTrue(correction.snapshotTeleport(1).simulatedOnGround());
+		assertTrue(correction.copyFlags().isEmpty());
+		assertTrue(correction.copyTeleport(1).simulatedOnGround());
 	}
 
 	@Test

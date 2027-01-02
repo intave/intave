@@ -105,7 +105,7 @@ final class FeedbackReceiverTest {
   }
 
   @Test
-  void velocityContextsSnapshotTheSourceAndMeasureArrivalBeforeCallbacks() {
+  void velocityContextsCopyTheSourceAndMeasureArrivalBeforeCallbacks() {
     var stream = user.meta().connection().feedback();
     var queued = new ArrayList<FeedbackEvent>();
     var results = new ArrayList<FeedbackResult>();
@@ -119,7 +119,7 @@ final class FeedbackReceiverTest {
     MutableEntityVelocityPacket velocity = WirePackets.createPlayPacket(Server.ENTITY_VELOCITY, user.protocolVersion());
     velocity.setEntityId(31);
     velocity.setMotion(new Motion(0.25, 0.4, -0.5));
-    var expected = velocity.motionSnapshot();
+    var expected = velocity.copyMotion();
     var packet = new PacketSendEvent(user, velocity);
     feedback.sender.doubleSynchronize(user, packet, () -> callbacks.add(System.nanoTime()),
       () -> callbacks.add(System.nanoTime()), FeedbackOptions.TRACER_ENTITY_IS_NEAR);

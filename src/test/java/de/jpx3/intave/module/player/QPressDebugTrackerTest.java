@@ -61,9 +61,10 @@ class QPressDebugTrackerTest {
 				WirePackets.encodePacket(ConnectionState.PLAY, QPressDebugTracker.velocityPacket(protocol, 321, new Motion(8, 0.4, -8)), protocol, encoded);
 				EntityVelocityPacket packet = WirePackets.decodePacket(PacketDirection.CLIENTBOUND, ConnectionState.PLAY, protocol, encoded);
 				assertEquals(321, packet.entityId());
-				assertEquals(8, packet.motion().motionX(), 0.001);
-				assertEquals(0.4, packet.motion().motionY(), 0.001);
-				assertEquals(-8, packet.motion().motionZ(), 0.001);
+				Motion motion = packet.copyMotion();
+				assertEquals(8, motion.motionX(), 0.001);
+				assertEquals(0.4, motion.motionY(), 0.001);
+				assertEquals(-8, motion.motionZ(), 0.001);
 			} finally {
 				encoded.release();
 			}

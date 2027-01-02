@@ -627,7 +627,7 @@ class EntityMountTrackerTest {
     mountLocalPlayer();
     var movement = user.meta().movement();
     assertTrue(movement.lastOnGround());
-    assertEquals(velocity.motionSnapshot(), movement.mutableBaseMotionCopy());
+    assertEquals(velocity.copyMotion(), movement.mutableBaseMotionCopy());
     MountInterpolation path = movement.mountInterpolation();
     assertEquals(protocol < VER_26_3 ? new Position(3, 64, 0) : new Position(2, 64, 1), path.target());
     assertEquals(new Position(1, 64, 0), path.step(user, movement).position());

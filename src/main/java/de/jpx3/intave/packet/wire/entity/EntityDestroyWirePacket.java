@@ -53,6 +53,11 @@ public final class EntityDestroyWirePacket {
 		}
 
 		@Override
+		public int[] copyEntityIds() {
+			return entityIds.clone();
+		}
+
+		@Override
 		public int entityCount() {
 			return entityIds.length;
 		}

@@ -14,6 +14,8 @@ package de.jpx3.intave.packet.contract.mutable;
 import de.jpx3.intave.packet.contract.immutable.EntityDestroyPacket;
 
 public interface MutableEntityDestroyPacket extends EntityDestroyPacket, MutableEntityAddressed, Mutable {
+	int[] entityIds();
+
 	void setEntityIds(int[] entityIds);
 
 	@Override

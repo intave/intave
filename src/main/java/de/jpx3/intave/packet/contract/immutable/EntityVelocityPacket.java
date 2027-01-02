@@ -18,7 +18,8 @@ import de.jpx3.intave.share.Motion;
 import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_VELOCITY;
 
 public interface EntityVelocityPacket extends Packet, SingleEntityAddressed, MotionUpdate {
-	default Motion motionSnapshot() { return motion().copy(); }
+	@Override
+	Motion copyMotion();
 
 	@Override
 	default MotionUpdate.Mode motionMode() {

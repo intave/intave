@@ -21,7 +21,7 @@ public interface EntityPositionUpdate extends SingleEntityAddressed, Positioned 
 	}
 
 	/** Captures this update so it can be applied once the starting position is known. */
-	default UnaryOperator<Position> snapshotPositionUpdate() {
+	default UnaryOperator<Position> copyPositionUpdate() {
 		Position target = absolutePosition(Position.immutableEmpty());
 		return base -> target;
 	}

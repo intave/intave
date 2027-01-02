@@ -579,7 +579,7 @@ public final class EntityMetadataWirePacket {
 		}
 
 		Supplier<String> inspectionValue(MetadataLayout layout, int protocol, EntityTypeData type) {
-			// A tracked entity can outlive the packet by hours. Keep large payloads out of its snapshot.
+			// A tracked entity can outlive the packet by hours. Keep large payloads out of the copy.
 			if (bytes.length > MetadataLayout.MAX_INSPECTION_BYTES) {
 				String preview = layout.describe(protocol, type, index, serializer, value, bytes);
 				return () -> preview;

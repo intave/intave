@@ -18,7 +18,7 @@ import de.jpx3.intave.packet.contract.immutable.Rotated;
 import de.jpx3.intave.packet.contract.mutable.MutableSingleEntityAddressed;
 import de.jpx3.intave.packet.wire.AbstractMutable;
 import de.jpx3.intave.packet.wire.WirePackets;
-import de.jpx3.intave.share.EntityRelativeMoveStep;
+import de.jpx3.intave.share.RawVector3d;
 import de.jpx3.intave.share.Rotation;
 import io.netty.buffer.ByteBuf;
 
@@ -78,8 +78,13 @@ public final class EntityLookWirePacket {
 		}
 
 		@Override
-		public List<EntityRelativeMoveStep> steps() {
-			return Collections.emptyList();
+		public int stepCount() {
+			return 0;
+		}
+
+		@Override
+		public RawVector3d delta(int index) {
+			throw new IndexOutOfBoundsException("Look packets have no movement steps");
 		}
 
 		@Override

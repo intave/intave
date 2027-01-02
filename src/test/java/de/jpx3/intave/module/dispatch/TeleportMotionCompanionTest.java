@@ -51,10 +51,10 @@ class TeleportMotionCompanionTest {
 			PlayerTeleportPacket position = client.read(Server.POSITION);
 			assertEquals(target.position(), position.position());
 			if (protocol >= 768) {
-				assertEquals(motion, position.motion());
+				assertEquals(motion, position.copyMotion());
 			} else if (!motion.isZero()) {
 				MotionUpdate companion = client.read(additive ? Server.EXPLOSION : Server.ENTITY_VELOCITY);
-				assertEquals(motion, companion.motion());
+				assertEquals(motion, companion.copyMotion());
 				if (additive) {
 					assertEquals(-1.0E9, ((MutableExplosionPacket) companion).y());
 					assertEquals(0, ((MutableExplosionPacket) companion).power());

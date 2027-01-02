@@ -19,7 +19,7 @@ import de.jpx3.intave.packet.contract.immutable.EntityVelocityPacket;
 import de.jpx3.intave.packet.contract.immutable.PrimaryEntityAddressed;
 import de.jpx3.intave.share.Motion;
 
-/** Small snapshot shared by all requests made for one synchronization. */
+/** Copy of the packet data shared by all requests made for one synchronization. */
 public final class FeedbackSource {
   final long groupId;
   final Server type;
@@ -32,14 +32,12 @@ public final class FeedbackSource {
     this.type = (Server) packet.type();
     this.onGround = onGround;
     this.entityId = packet instanceof PrimaryEntityAddressed ? ((PrimaryEntityAddressed) packet).entityId() : null;
-    // Explosion.motion() marks its wire packet mutable. Use the movement handler's decoded value.
     if (motion != null) {
       this.motion = motion.copy();
     } else if (packet instanceof EntityVelocityPacket) {
-      this.motion = ((EntityVelocityPacket) packet).motionSnapshot();
+      this.motion = ((EntityVelocityPacket) packet).copyMotion();
     } else if (packet instanceof AddEntityMotionPacket) {
-      Motion additive = ((AddEntityMotionPacket) packet).motion();
-      this.motion = additive == null ? null : additive.copy();
+      this.motion = ((AddEntityMotionPacket) packet).copyMotion();
     } else {
       this.motion = null;
     }

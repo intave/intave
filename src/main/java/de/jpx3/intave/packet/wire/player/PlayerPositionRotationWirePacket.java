@@ -14,7 +14,7 @@ package de.jpx3.intave.packet.wire.player;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerPositionLookPacket;
-import de.jpx3.intave.packet.wire.AbstractMutable;
+import de.jpx3.intave.packet.wire.AbstractPositionedWirePacket;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
 import io.netty.buffer.ByteBuf;
@@ -34,8 +34,7 @@ public final class PlayerPositionRotationWirePacket {
 		));
 	}
 
-	static abstract class Base extends AbstractMutable implements MutablePlayerPositionLookPacket {
-		protected Position position = new Position();
+	static abstract class Base extends AbstractPositionedWirePacket implements MutablePlayerPositionLookPacket {
 		protected Rotation rotation = new Rotation(0, 0);
 		protected int flags;
 
@@ -44,21 +43,9 @@ public final class PlayerPositionRotationWirePacket {
 		}
 
 		protected Base(Position position, Rotation rotation, int flags) {
-			this.position = position;
+			super(position);
 			this.rotation = rotation;
 			this.flags = flags;
-		}
-
-		@Override
-		public Position position() {
-			if (position != null && !position.isImmutable()) markMutated();
-			return this.position;
-		}
-
-		@Override
-		public void setPosition(Position value) {
-			markMutated();
-			this.position = value;
 		}
 
 		@Override

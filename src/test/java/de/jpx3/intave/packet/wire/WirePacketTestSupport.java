@@ -17,6 +17,7 @@ import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.PacketType;
 import de.jpx3.intave.packet.contract.immutable.KeepAliveInPacket;
 import de.jpx3.intave.packet.contract.immutable.KeepAliveOutPacket;
+import de.jpx3.intave.packet.contract.mutable.Mutable;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.registry.PacketTypeRegistry;
@@ -87,6 +88,9 @@ public final class WirePacketTestSupport {
 			WirePacketDefinition.from(decoded.getClass()).decode(body);
 			assertFalse(body.isReadable(), packetType + " left unread bytes");
 			WirePackets.encodePacket(PLAY, decoded, protocol, output);
+			if (decoded instanceof Mutable mutable) {
+				assertFalse(mutable.couldHaveBeenMutated(), packetType + " marked modified during round trip in " + protocol);
+			}
 			assertEquals(input, output, packetType + " changed during round trip");
 			return decoded;
 		} finally {

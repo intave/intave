@@ -318,7 +318,7 @@ class DebugBoxRendererTest {
     var visibility = new ArrayList<Byte>();
     var mount = packets.stream().filter(MountEntityPacket.class::isInstance).map(MountEntityPacket.class::cast).findFirst().orElseThrow();
     assertEquals(4, mount.passengerCount());
-    int[] overlays = mount.passengerIds();
+    int[] overlays = mount.copyPassengerIds();
     int top = overlays[1], bottom = overlays[2], curtain = overlays[3];
     var seeThrough = new HashSet<Integer>();
     int turns = 0;
@@ -531,7 +531,7 @@ class DebugBoxRendererTest {
     var before = NativeFeedbackTestSupport.acknowledgement(user, first);
     var velocity = assertInstanceOf(EntityVelocityPacket.class, read(wire, protocol));
     assertEquals(user.entityId(), velocity.entityId());
-    var motion = velocity.motionSnapshot();
+    var motion = velocity.copyMotion();
     assertEquals(x, motion.motionX(), 1e-3);
     assertEquals(0.4, motion.motionY(), 1e-3);
     assertEquals(z, motion.motionZ(), 1e-3);
@@ -1974,7 +1974,7 @@ class DebugBoxRendererTest {
         float halfWidth = readDurabilityWidth(viewer.wire, fill.entityId(), 0xffebff00);
         assertEquals(7f / 13, halfWidth / trackWidth, 0.0001);
         var removedCount = assertInstanceOf(EntityDestroyPacket.class, read(viewer.wire));
-        assertArrayEquals(new int[]{count.keySet().iterator().next()}, removedCount.entityIds());
+        assertArrayEquals(new int[]{count.keySet().iterator().next()}, removedCount.copyEntityIds());
         movingParts.removeAll(count.keySet());
         movingParts.add(track.entityId());
         movingParts.add(fill.entityId());
@@ -2105,7 +2105,9 @@ class DebugBoxRendererTest {
     var passengers = new HashSet<>(displays);
     assertTrue(passengers.remove(mount.entityId()));
     assertEquals(passengers.size(), mount.passengerCount());
-    for (int id : mount.passengerIds()) assertTrue(passengers.remove(id));
+    for (int id : mount.copyPassengerIds()) {
+      assertTrue(passengers.remove(id));
+    }
     return mount.entityId();
   }
 
@@ -2564,7 +2566,7 @@ class DebugBoxRendererTest {
     renderer.respawn(user, null);
     assertBlockChange(wire, protocol, anchor, 0);
     var removed = assertInstanceOf(EntityDestroyPacket.class, read(wire, protocol));
-    assertEquals(ids, Arrays.stream(removed.entityIds()).boxed().collect(Collectors.toSet()));
+    assertEquals(ids, Arrays.stream(removed.copyEntityIds()).boxed().collect(Collectors.toSet()));
     assertNull(wire.readOutbound());
   }
 
@@ -2690,7 +2692,7 @@ class DebugBoxRendererTest {
         tick.run();
         var selection = readDisplayIds(viewer.wire);
         var removed = assertInstanceOf(EntityDestroyPacket.class, read(viewer.wire));
-        assertEquals(frames, Arrays.stream(removed.entityIds()).boxed().collect(Collectors.toSet()));
+        assertEquals(frames, Arrays.stream(removed.copyEntityIds()).boxed().collect(Collectors.toSet()));
         String compact = readInspectionTextUpdate(viewer.wire, label.entityId());
         for (String value : List.of("Vine", "No collision", "Selection   1 box", "block/cyan_concrete", "1.50 blocks")) {
           assertTrue(compact.contains(value), compact);
@@ -2943,7 +2945,7 @@ class DebugBoxRendererTest {
       Set<Integer> retired = new HashSet<>(fixedIds);
       retired.addAll(otherIds);
       var destroy = assertInstanceOf(EntityDestroyPacket.class, read(viewer.wire));
-      assertEquals(retired, Arrays.stream(destroy.entityIds()).boxed().collect(Collectors.toSet()));
+      assertEquals(retired, Arrays.stream(destroy.copyEntityIds()).boxed().collect(Collectors.toSet()));
       Set<Integer> replacements = readDisplayIds(viewer.wire);
       assertTrue(Collections.disjoint(retired, replacements));
       renderer.renderCollisions(viewer.user, BlockShapes.emptyShape());
@@ -3410,7 +3412,7 @@ class DebugBoxRendererTest {
   private static void assertRemoved(EmbeddedChannel wire, Set<Integer> ids, boolean expectEmptyAfter) {
     EntityDestroyPacket destroy = assertInstanceOf(EntityDestroyPacket.class, read(wire));
     assertEquals(ids.size(), destroy.entityCount());
-    assertEquals(ids, Arrays.stream(destroy.entityIds()).boxed().collect(Collectors.toSet()));
+    assertEquals(ids, Arrays.stream(destroy.copyEntityIds()).boxed().collect(Collectors.toSet()));
     if (expectEmptyAfter) assertNull(wire.readOutbound());
   }
 

@@ -64,6 +64,11 @@ public class StoreCookieWirePacket extends AbstractMutable implements MutableSto
 	}
 
 	@Override
+	public byte[] copyPayload() {
+		return payload.clone();
+	}
+
+	@Override
 	public byte[] payload() {
 		markMutated();
 		return this.payload;

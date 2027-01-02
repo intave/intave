@@ -241,7 +241,7 @@ final class TeleportLandingTest extends ProtocolPacketTestBase {
     PacketEventBus.dispatch(sent);
     acknowledge(sent.sendBefore().getFirst());
     acknowledge(sent.sendAfter().getFirst());
-    return packet.motionSnapshot();
+    return packet.copyMotion();
   }
 
   private void acknowledge(Packet marker) {

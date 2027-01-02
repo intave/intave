@@ -156,6 +156,16 @@ public final class ExplosionWirePacket {
 		}
 
 		@Override
+		public boolean hasMotion() {
+			return motion != null;
+		}
+
+		@Override
+		public Motion copyMotion() {
+			return motion == null ? null : motion.copy();
+		}
+
+		@Override
 		public Motion motion() {
 			markMutated();
 			return this.motion;
@@ -209,8 +219,8 @@ public final class ExplosionWirePacket {
 				ByteBufStreamCodecs.FLOAT_AS_DOUBLE, Base::y,
 				ByteBufStreamCodecs.FLOAT_AS_DOUBLE, Base::z,
 				ByteBufStreamCodecs.FLOAT, Base::power,
-				INT_BLOCK_OFFSETS, Base::affectedBlockOffsets,
-				Motion.FLOAT_STREAM_CODEC, Base::motion,
+				INT_BLOCK_OFFSETS, packet -> packet.affectedBlockOffsets,
+				Motion.FLOAT_STREAM_CODEC, packet -> packet.motion,
 				Protocol5::new
 			);
 
@@ -241,8 +251,8 @@ public final class ExplosionWirePacket {
 				ByteBufStreamCodecs.FLOAT_AS_DOUBLE, Base::y,
 				ByteBufStreamCodecs.FLOAT_AS_DOUBLE, Base::z,
 				ByteBufStreamCodecs.FLOAT, Base::power,
-				VAR_INT_BLOCK_OFFSETS, Base::affectedBlockOffsets,
-				Motion.FLOAT_STREAM_CODEC, Base::motion,
+				VAR_INT_BLOCK_OFFSETS, packet -> packet.affectedBlockOffsets,
+				Motion.FLOAT_STREAM_CODEC, packet -> packet.motion,
 				Protocol755::new
 			);
 
@@ -271,8 +281,8 @@ public final class ExplosionWirePacket {
 				ByteBufStreamCodecs.DOUBLE, Base::y,
 				ByteBufStreamCodecs.DOUBLE, Base::z,
 				ByteBufStreamCodecs.FLOAT, Base::power,
-				VAR_INT_BLOCK_OFFSETS, Base::affectedBlockOffsets,
-				Motion.FLOAT_STREAM_CODEC, Base::motion,
+				VAR_INT_BLOCK_OFFSETS, packet -> packet.affectedBlockOffsets,
+				Motion.FLOAT_STREAM_CODEC, packet -> packet.motion,
 				Protocol761::new
 			);
 

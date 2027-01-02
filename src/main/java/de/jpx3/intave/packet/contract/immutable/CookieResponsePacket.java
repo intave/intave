@@ -21,11 +21,9 @@ import static de.jpx3.intave.packet.contract.PacketType.Client.COOKIE_RESPONSE;
 
 public interface CookieResponsePacket extends Packet, CookieKey {
 	@Nullable
-	byte[] payload();
+	byte[] copyPayload();
 
-	default boolean hasPayload() {
-		return payload() != null;
-	}
+	boolean hasPayload();
 
 	@Override
 	default PacketType type() {

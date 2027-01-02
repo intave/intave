@@ -56,7 +56,7 @@ abstract class AbstractWorldBorderWirePacket extends AbstractMutable implements 
 	}
 
 	@Override
-	public @Nullable UnaryOperator<WorldBorder> snapshotBorderUpdate() {
+	public @Nullable UnaryOperator<WorldBorder> copyBorderUpdate() {
 		double startSize = oldSize;
 		double targetSize = newSize;
 		long duration = lerpTime;
@@ -87,8 +87,20 @@ abstract class AbstractWorldBorderWirePacket extends AbstractMutable implements 
 
 	@Override
 	public Position center() {
-		if (action != Action.SET_CENTER && action != Action.INITIALIZE) return null;
-		if (center != null && !center.isImmutable()) markMutated();
+		return updatesCenter() ? center.immutable() : null;
+	}
+
+	@Override
+	public boolean updatesCenter() {
+		return center != null && (action == Action.SET_CENTER || action == Action.INITIALIZE);
+	}
+
+	@Override
+	public Position mutableCenter() {
+		if (!updatesCenter()) {
+			return null;
+		}
+		setCenter(center.mutable());
 		return center;
 	}
 

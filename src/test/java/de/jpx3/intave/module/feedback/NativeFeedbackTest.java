@@ -633,7 +633,7 @@ class NativeFeedbackTest {
 						if (original != null && packet.type() == PacketType.Server.ENTITY_VELOCITY) {
 							assertEquals(original, output);
 						}
-						assertEquals(((MotionUpdate) packet).motion().motionY(), ((MotionUpdate) decoded).motion().motionY(), 0.001);
+						assertEquals(((MotionUpdate) packet).copyMotion().motionY(), ((MotionUpdate) decoded).copyMotion().motionY(), 0.001);
 						continue;
 					}
 					if (compare) assertEquals(PacketType.Server.PING, decoded.type());

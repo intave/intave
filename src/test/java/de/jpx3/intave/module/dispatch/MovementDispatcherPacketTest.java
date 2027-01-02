@@ -84,6 +84,7 @@ import static de.jpx3.intave.packet.PacketDirection.SERVERBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.ENTITY_ACTION_IN;
 import static de.jpx3.intave.packet.contract.PacketType.Client.PLAYER_INPUT;
 import static de.jpx3.intave.packet.contract.PacketType.Server.*;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.encodePayload;
 import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static de.jpx3.intave.share.GameStateChangeType.*;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_20_1;
@@ -132,7 +133,7 @@ final class MovementDispatcherPacketTest {
       movement.updateMovement(movement.position().add(0, 0.4, 0), Rotation.zero());
       var best = new ThreeTickSimulationSearch(false)
         .greedyFuzzyTickSearch(user, movement.mutableView(), Simulators.PLAYER).simulation();
-      assertEquals(velocity.motionSnapshot().motionY(), best.offsetMotion().motionY(), 1.0E-9);
+      assertEquals(velocity.copyMotion().motionY(), best.offsetMotion().motionY(), 1.0E-9);
     }
   }
 
@@ -198,7 +199,7 @@ final class MovementDispatcherPacketTest {
           velocity.setEntityId(SELF);
           velocity.setMotion(new Motion(0, -0.125, 0));
           sendAndAcknowledgeMotion(user, velocity);
-          expectedY = velocity.motionSnapshot().motionY();
+          expectedY = velocity.copyMotion().motionY();
         }
 
         // A tick ended without a position. The next report matches only the first impulse.
@@ -220,7 +221,9 @@ final class MovementDispatcherPacketTest {
     for (int protocol : new int[]{47, 768, 777, 778}) {
       User user = airborneClient(protocol);
       var movement = user.meta().movement();
-      var sent = PacketEventBus.dispatch(new PacketSendEvent(user, impulse(protocol, 0.25)));
+      PacketSendEvent event = new PacketSendEvent(user, impulse(protocol, 0.25));
+      var sent = PacketEventBus.dispatch(event);
+      assertFalse(event.dirty(), "Tracking knockback must leave the packet clean in protocol " + protocol);
       acknowledge(user, sent.getFirst());
       movement.completeClientTick();
 
@@ -294,7 +297,7 @@ final class MovementDispatcherPacketTest {
     MutableExplosionPacket explosion = WirePackets.createPlayPacket(EXPLOSION, protocol);
     explosion.setDefaultEffects(protocol);
     explosion.setMotion(motion);
-    return explosion;
+    return roundTrip(CLIENTBOUND, EXPLOSION, protocol, out -> encodePayload(explosion, out));
   }
 
   private void installTeleportController() throws ReflectiveOperationException {

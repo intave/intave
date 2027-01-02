@@ -14,7 +14,7 @@ package de.jpx3.intave.packet.wire.player;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerTeleportPacket;
-import de.jpx3.intave.packet.wire.AbstractMutable;
+import de.jpx3.intave.packet.wire.AbstractPositionedWirePacket;
 import de.jpx3.intave.share.*;
 import io.netty.buffer.ByteBuf;
 
@@ -34,8 +34,7 @@ public final class PlayerTeleportWirePacket {
 		));
 	}
 
-	static abstract class Base extends AbstractMutable implements MutablePlayerTeleportPacket {
-		protected Position position;
+	static abstract class Base extends AbstractPositionedWirePacket implements MutablePlayerTeleportPacket {
 		protected Rotation rotation;
 		protected Set<Relative> flags;
 		protected Motion motion;
@@ -46,13 +45,13 @@ public final class PlayerTeleportWirePacket {
 
 		protected Base(
 			Position position, Rotation rotation, Set<Relative> flags) {
-			this.position = position;
+			super(position);
 			this.rotation = rotation;
 			this.flags = flags;
 		}
 
 		@Override
-		public Teleport snapshotTeleport(long sequence) {
+		public Teleport copyTeleport(long sequence) {
 			return Teleport.of(sequence, teleportId(),
 				new PositionMoveRotation(position, motion == null ? Motion.newEmpty() : motion, rotation),
 				flags, null, true);
@@ -79,27 +78,27 @@ public final class PlayerTeleportWirePacket {
 		}
 
 		@Override
-		public Position position() {
-			if (position != null && !position.isImmutable()) markMutated();
-			return this.position;
-		}
-
-		@Override
-		public void setPosition(Position value) {
-			markMutated();
-			this.position = value;
-		}
-
-		@Override
 		public Rotation rotation() {
+			return rotation.copy();
+		}
+
+		@Override
+		public Rotation mutableRotation() {
 			markMutated();
-			return this.rotation;
+			return rotation;
 		}
 
 		@Override
 		public void setRotation(Rotation value) {
 			markMutated();
 			this.rotation = value;
+		}
+
+		@Override
+		public Set<Relative> copyFlags() {
+			Set<Relative> copy = EnumSet.noneOf(Relative.class);
+			copy.addAll(flags);
+			return copy;
 		}
 
 		@Override
@@ -119,6 +118,16 @@ public final class PlayerTeleportWirePacket {
 
 		@Override
 		public abstract void setTeleportId(int value);
+
+		@Override
+		public boolean hasMotion() {
+			return motion != null;
+		}
+
+		@Override
+		public Motion copyMotion() {
+			return motion == null ? null : motion.copy();
+		}
 
 		@Override
 		public Motion motion() {
@@ -153,8 +162,8 @@ public final class PlayerTeleportWirePacket {
 			});
 
 		@Override
-		public Teleport snapshotTeleport(long sequence) {
-			Teleport teleport = super.snapshotTeleport(sequence);
+		public Teleport copyTeleport(long sequence) {
+			Teleport teleport = super.copyTeleport(sequence);
 			teleport.setSimulatedOnGround(onGround);
 			return teleport;
 		}
@@ -175,8 +184,8 @@ public final class PlayerTeleportWirePacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol47> STREAM_CODEC =
 			StreamCodec.compound(
 				Position.STREAM_CODEC, Protocol47::position,
-				Rotation.STREAM_CODEC, Protocol47::rotation,
-				Relative.LEGACY_FLAGS_STREAM_CODEC, Protocol47::flags,
+				Rotation.STREAM_CODEC, packet -> packet.rotation,
+				Relative.LEGACY_FLAGS_STREAM_CODEC, packet -> packet.flags,
 				Protocol47::new
 			);
 
@@ -210,8 +219,8 @@ public final class PlayerTeleportWirePacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol107> STREAM_CODEC =
 			StreamCodec.compound(
 				Position.STREAM_CODEC, Base::position,
-				Rotation.STREAM_CODEC, Base::rotation,
-				Relative.LEGACY_FLAGS_STREAM_CODEC, Base::flags,
+				Rotation.STREAM_CODEC, packet -> packet.rotation,
+				Relative.LEGACY_FLAGS_STREAM_CODEC, packet -> packet.flags,
 				ByteBufStreamCodecs.VARINT, Protocol107::teleportIdValue,
 				Protocol107::new
 			);
@@ -253,8 +262,8 @@ public final class PlayerTeleportWirePacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol755> STREAM_CODEC =
 			StreamCodec.compound(
 				Position.STREAM_CODEC, Base::position,
-				Rotation.STREAM_CODEC, Base::rotation,
-				Relative.LEGACY_FLAGS_STREAM_CODEC, Base::flags,
+				Rotation.STREAM_CODEC, packet -> packet.rotation,
+				Relative.LEGACY_FLAGS_STREAM_CODEC, packet -> packet.flags,
 				ByteBufStreamCodecs.VARINT, PlayerTeleportWirePacket.Protocol107::teleportIdValue,
 				ByteBufStreamCodecs.BOOLEAN, Protocol755::dismount,
 				Protocol755::new
@@ -290,8 +299,8 @@ public final class PlayerTeleportWirePacket {
 		public static final StreamCodec<ByteBuf, ByteBuf, Protocol762> STREAM_CODEC =
 			StreamCodec.compound(
 				Position.STREAM_CODEC, Base::position,
-				Rotation.STREAM_CODEC, Base::rotation,
-				Relative.LEGACY_FLAGS_STREAM_CODEC, Base::flags,
+				Rotation.STREAM_CODEC, packet -> packet.rotation,
+				Relative.LEGACY_FLAGS_STREAM_CODEC, packet -> packet.flags,
 				ByteBufStreamCodecs.VARINT, PlayerTeleportWirePacket.Protocol107::teleportIdValue,
 				Protocol762::new
 			);
@@ -316,9 +325,9 @@ public final class PlayerTeleportWirePacket {
 			StreamCodec.compound(
 				ByteBufStreamCodecs.VARINT, PlayerTeleportWirePacket.Protocol107::teleportIdValue,
 				Position.STREAM_CODEC, Base::position,
-				Motion.STREAM_CODEC, Protocol768::motion,
-				Rotation.STREAM_CODEC, Base::rotation,
-				Relative.FLAGS_STREAM_CODEC, Base::flags,
+				Motion.STREAM_CODEC, packet -> packet.motion,
+				Rotation.STREAM_CODEC, packet -> packet.rotation,
+				Relative.FLAGS_STREAM_CODEC, packet -> packet.flags,
 				Protocol768::new
 			);
 
@@ -360,7 +369,7 @@ public final class PlayerTeleportWirePacket {
 
 		@Override
 		public Mode motionMode() {
-			return flags().contains(Relative.ROTATE_DELTA) ? Mode.ADDITIVE : Mode.OVERRIDE;
+			return flags.contains(Relative.ROTATE_DELTA) ? Mode.ADDITIVE : Mode.OVERRIDE;
 		}
 
 		@Override

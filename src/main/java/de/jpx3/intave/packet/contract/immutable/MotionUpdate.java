@@ -18,11 +18,9 @@ public interface MotionUpdate {
 	Mode motionMode();
 
 	@Nullable
-	Motion motion();
+	Motion copyMotion();
 
-	default boolean hasMotion() {
-		return motion() != null;
-	}
+	boolean hasMotion();
 
 	enum Mode {
 		ADDITIVE,

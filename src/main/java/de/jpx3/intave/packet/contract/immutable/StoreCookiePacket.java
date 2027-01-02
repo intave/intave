@@ -19,7 +19,7 @@ import static de.jpx3.intave.packet.ConnectionState.*;
 import static de.jpx3.intave.packet.contract.PacketType.Server.STORE_COOKIE;
 
 public interface StoreCookiePacket extends Packet, CookieKey {
-	byte[] payload();
+	byte[] copyPayload();
 
 	@Override
 	default PacketType type() {

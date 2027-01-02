@@ -19,14 +19,7 @@ public interface MutableWorldBorderUpdate extends WorldBorderUpdate, Mutable {
 	void setCenter(Position center);
 
 	@Nullable
-	default Position mutableCenter() {
-		Position center = center();
-		if (center != null && center.isImmutable()) {
-			center = center.mutable();
-			setCenter(center);
-		}
-		return center;
-	}
+	Position mutableCenter();
 
 	void setSize(double size);
 

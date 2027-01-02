@@ -45,7 +45,7 @@ final class EntityVelocityWirePacketCodecsTest {
 	void exposedMotionMarksPossibleChanges() {
 		Motion motion = new Motion(1, 2, 3);
 		EntityVelocityWirePacket.Protocol773 velocity = new EntityVelocityWirePacket.Protocol773(12, motion);
-		velocity.motionSnapshot().setMotionX(8);
+		velocity.copyMotion().setMotionX(8);
 		assertFalse(velocity.couldHaveBeenMutated());
 		Motion exposed = velocity.motion();
 		assertEquals(1, exposed.motionX);
@@ -55,7 +55,7 @@ final class EntityVelocityWirePacketCodecsTest {
 	}
 
 	@Test
-	void snapshotReflectsWirePrecisionAfterHorizontalScaling() {
+	void copyMotionReflectsWirePrecisionAfterHorizontalScaling() {
 		for (int protocol : new int[]{772, 773}) {
 			MutableEntityVelocityPacket packet = roundTrip(CLIENTBOUND, PacketType.Server.ENTITY_VELOCITY, protocol, out -> {
 				out.writeByte(42);
@@ -65,12 +65,12 @@ final class EntityVelocityWirePacketCodecsTest {
 			packet.motion().multiplyXZByFactor(1.6);
 			MutableEntityVelocityPacket decoded = roundTrip(CLIENTBOUND, PacketType.Server.ENTITY_VELOCITY, protocol,
 				out -> encodePayload(packet, out));
-			Motion snapshot = packet.motionSnapshot();
-			assertEquals(decoded.motion(), snapshot);
-			assertNotEquals(packet.motion(), snapshot);
+			Motion copy = packet.copyMotion();
+			assertEquals(decoded.motion(), copy);
+			assertNotEquals(packet.motion(), copy);
 			if (protocol == 772) {
-				assertEquals(3.9, snapshot.motionX());
-				assertEquals(Short.MIN_VALUE / 8000.0, snapshot.motionY());
+				assertEquals(3.9, copy.motionX());
+				assertEquals(Short.MIN_VALUE / 8000.0, copy.motionY());
 			}
 		}
 	}

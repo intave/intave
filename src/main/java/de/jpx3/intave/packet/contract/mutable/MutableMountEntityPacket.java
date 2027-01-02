@@ -14,6 +14,8 @@ package de.jpx3.intave.packet.contract.mutable;
 import de.jpx3.intave.packet.contract.immutable.MountEntityPacket;
 
 public interface MutableMountEntityPacket extends MountEntityPacket, MutablePrimaryEntityAddressed, Mutable {
+	int[] passengerIds();
+
 	void setPassengerIds(int[] passengerIds);
 
 	@Override

@@ -11,21 +11,12 @@
 
 package de.jpx3.intave.packet.contract.immutable;
 
-import de.jpx3.intave.share.EntityRelativeMoveStep;
 import de.jpx3.intave.share.RawVector3d;
 
-import java.util.List;
-
 public interface EntityRelativeMovement extends SingleEntityAddressed {
-	List<EntityRelativeMoveStep> steps();
+	int stepCount();
 
-	default int stepCount() {
-		return steps().size();
-	}
-
-	default RawVector3d delta(int index) {
-		return steps().get(index).delta();
-	}
+	RawVector3d delta(int index);
 
 	default boolean hasSteps() {
 		return stepCount() != 0;

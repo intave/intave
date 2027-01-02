@@ -154,9 +154,10 @@ final class EntityPositionWirePacketTest {
 		Position first = Position.mutableOf(1, 2, 3);
 		EntityPositionPath mutablePath = new EntityPositionPath(true, Arrays.asList(
 			new EntityPositionPath.Step(first, 2),
-			new EntityPositionPath.Step(new Position(4, 5, 6), 5)));
+			new EntityPositionPath.Step(Position.mutableOf(4, 5, 6), 5)));
 		EntityPositionSyncWirePacket.Protocol777 packet = new EntityPositionSyncWirePacket.Protocol777(42, mutablePath, Rotation.zero(), true);
 		assertEquals(new Position(4, 5, 6), packet.position());
+		assertTrue(packet.position().isImmutable());
 		assertFalse(packet.couldHaveBeenMutated());
 		packet.path().steps().get(0).position().setX(9);
 		assertTrue(packet.couldHaveBeenMutated());
@@ -168,7 +169,7 @@ final class EntityPositionWirePacketTest {
 	}
 
 	@Test
-	void absoluteTargetsSnapshotMutableCoordinatesWithoutMarkingThePacketDirty() {
+	void absoluteTargetsCopyMutableCoordinatesWithoutMarkingThePacketDirty() {
 		Position endpoint = Position.mutableOf(4, 5, 6);
 		var teleport = new EntityPositionWirePacket.Protocol107(42, endpoint, Rotation.zero(), false);
 		var sync = new EntityPositionSyncWirePacket.Protocol777(42, EntityPositionPath.linear(endpoint), Rotation.zero(), false);

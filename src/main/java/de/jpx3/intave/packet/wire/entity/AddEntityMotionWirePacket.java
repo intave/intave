@@ -41,8 +41,13 @@ public final class AddEntityMotionWirePacket implements AddEntityMotionPacket {
 	}
 
 	@Override
-	public Motion motion() {
+	public Motion copyMotion() {
 		return motion.copy();
+	}
+
+	@Override
+	public boolean hasMotion() {
+		return true;
 	}
 
 	@Override

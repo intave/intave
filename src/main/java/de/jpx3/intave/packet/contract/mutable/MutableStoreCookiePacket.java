@@ -14,5 +14,7 @@ package de.jpx3.intave.packet.contract.mutable;
 import de.jpx3.intave.packet.contract.immutable.StoreCookiePacket;
 
 public interface MutableStoreCookiePacket extends StoreCookiePacket, MutableCookieKey, Mutable {
+	byte[] payload();
+
 	void setPayload(byte[] payload);
 }

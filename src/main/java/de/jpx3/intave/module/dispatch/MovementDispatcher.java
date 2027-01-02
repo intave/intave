@@ -57,7 +57,7 @@ import de.jpx3.intave.module.violation.Violation;
 import de.jpx3.intave.packet.contract.immutable.*;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityVelocityPacket;
 import de.jpx3.intave.packet.contract.immutable.AddEntityMotionPacket;
-import de.jpx3.intave.packet.contract.mutable.MutableExplosionPacket;
+import de.jpx3.intave.packet.contract.immutable.ExplosionPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePlayerMovement;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
 import de.jpx3.intave.packet.event.PacketSendEvent;
@@ -814,7 +814,7 @@ public final class MovementDispatcher extends Module {
   @OnSend
   public void sentWorldBorderUpdate(User user, WorldBorderUpdate packet, PacketSendEvent event) {
     if (event.isCancelled()) return;
-    UnaryOperator<WorldBorder> update = packet.snapshotBorderUpdate();
+    UnaryOperator<WorldBorder> update = packet.copyBorderUpdate();
     if (update == null) return;
     MovementMetadata movement = user.meta().movement();
     Modules.feedback().synchronize(user, event, () -> movement.setWorldBorder(update.apply(movement.border())));
@@ -853,7 +853,7 @@ public final class MovementDispatcher extends Module {
     Player player = user.player();
     if (packet.entityId() == user.entityId()) {
       if (IntaveControl.DEBUG_VELOCITY_RECEIVE) {
-        user.sendMessage("§a" + MathHelper.formatMotion(packet.motionSnapshot()));
+        user.sendMessage("§a" + MathHelper.formatMotion(packet.copyMotion()));
       }
       MetadataBundle meta = user.meta();
       MovementMetadata movementData = meta.movement();
@@ -875,7 +875,7 @@ public final class MovementDispatcher extends Module {
           return;
         }
         if (pendingVelocityPackets < 6) {
-          Motion motion = packet.motionSnapshot();
+          Motion motion = packet.copyMotion();
           if (motion.horizontalLength() > 0 || motion.motionY() > 0) {
             Modules.correctionProcessor().apply(user, LIMIT_VELOCITY, () -> {
               motion.setMotionX(motion.motionX() / pendingVelocityPackets);
@@ -890,7 +890,7 @@ public final class MovementDispatcher extends Module {
       }
 
       movementData.pendingVelocityPackets.incrementAndGet();
-      Motion finalVelocity = packet.motionSnapshot();
+      Motion finalVelocity = packet.copyMotion();
       if (movementData.sneaking) {
         movementData.sneakPatchVelocity = finalVelocity.copy();
       }
@@ -923,7 +923,7 @@ public final class MovementDispatcher extends Module {
     } else {
       Entity vehicle = user.meta().connection().serverEntityById(packet.entityId());
       if (vehicle != null && user.meta().movement().simulatedVehicle() == vehicle) {
-        trackVehicleMotion(user, event, vehicle, packet.motionSnapshot(), SetOrAddMotion.Mode.REPLACE);
+        trackVehicleMotion(user, event, vehicle, packet.copyMotion(), SetOrAddMotion.Mode.REPLACE);
       }
     }
   }
@@ -951,9 +951,11 @@ public final class MovementDispatcher extends Module {
   }
 
   @OnSend(priority = LAST)
-  public void sentExplosion(User user, MutableExplosionPacket packet, PacketSendEvent event) {
-    if (user == null || event.isCancelled()) return;
-    trackAdditiveMotion(user, event, packet.motion());
+  public void sentExplosion(User user, ExplosionPacket packet, PacketSendEvent event) {
+    if (user == null || event.isCancelled()) {
+      return;
+    }
+    trackAdditiveMotion(user, event, packet.copyMotion());
   }
 
   @OnSend(priority = LAST)
@@ -962,13 +964,13 @@ public final class MovementDispatcher extends Module {
       return;
     }
     if (packet.entityId() == user.entityId()) {
-      trackAdditiveMotion(user, event, packet.motion());
+      trackAdditiveMotion(user, event, packet.copyMotion());
     } else {
       Entity vehicle = user.meta().connection().serverEntityById(packet.entityId());
       if (vehicle != null && user.meta().movement().simulatedVehicle() == vehicle) {
-        Motion motion = packet.motion();
+        Motion motion = packet.copyMotion();
         if (motion != null) {
-          trackVehicleMotion(user, event, vehicle, motion.copy(), SetOrAddMotion.Mode.ADD);
+          trackVehicleMotion(user, event, vehicle, motion, SetOrAddMotion.Mode.ADD);
         }
       }
     }

@@ -116,7 +116,7 @@ class NativeTeleportFeedbackTest {
 			if (protocol >= 762) client.read(Server.BUNDLE_DELIMITER);
 			var before = client.readFeedback(true);
 			PlayerTeleportPacket position = client.read(Server.POSITION);
-			assertEquals(EnumSet.of(Relative.X), position.flags());
+			assertEquals(EnumSet.of(Relative.X), position.copyFlags());
 			assertEquals(teleport.id(), position.teleportId());
 			var after = client.readFeedback(true);
 			if (protocol >= 762) client.read(Server.BUNDLE_DELIMITER);
@@ -163,7 +163,7 @@ class NativeTeleportFeedbackTest {
 				}
 				var before = client.readFeedback(true);
 				PlayerTeleportPacket sent = client.read(Server.POSITION);
-				assertEquals(flags, sent.flags());
+				assertEquals(flags, sent.copyFlags());
 				var after = client.readFeedback(true);
 				if (protocol >= 762) {
 					client.read(Server.BUNDLE_DELIMITER);
@@ -341,7 +341,7 @@ class NativeTeleportFeedbackTest {
 			client.readFeedback(false);
 			PlayerTeleportPacket packet = client.read(Server.POSITION);
 			assertEquals(target.position(), packet.position());
-			assertEquals(target.motion(), packet.motion());
+			assertEquals(target.motion(), packet.copyMotion());
 			client.readFeedback(false);
 			assertNull(client.channel.readOutbound());
 		}
@@ -647,12 +647,12 @@ class NativeTeleportFeedbackTest {
 					assertEquals(teleport.id(), position.teleportId());
 					assertEquals(protocol >= 107, teleport.id().isPresent());
 					if (protocol < 768) {
-						assertEquals(EnumSet.of(Relative.Y), position.flags());
+						assertEquals(EnumSet.of(Relative.Y), position.copyFlags());
 						MotionUpdate companion = client.read(additive ? Server.EXPLOSION : Server.ENTITY_VELOCITY);
-						assertEquals(0.25, companion.motion().motionY());
+						assertEquals(0.25, companion.copyMotion().motionY());
 					} else {
-						assertEquals(flags, position.flags());
-						assertEquals(0.25, position.motion().motionY());
+						assertEquals(flags, position.copyFlags());
+						assertEquals(0.25, position.copyMotion().motionY());
 					}
 					var after = client.readFeedback(false);
 					assertNull(client.channel.readOutbound());

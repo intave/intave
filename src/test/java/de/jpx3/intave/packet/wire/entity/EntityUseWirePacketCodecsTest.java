@@ -69,9 +69,10 @@ final class EntityUseWirePacketCodecsTest {
 			EntityVelocityPacket velocity = roundTrip(
 				CLIENTBOUND, PacketType.Server.ENTITY_VELOCITY, 773,
 				buffer -> buffer.writeByte(42).writeBytes(vector));
-			assertEquals(scales[i], velocity.motion().motionX());
-			assertEquals(0, velocity.motion().motionY());
-			assertEquals(-scales[i], velocity.motion().motionZ(), 0.0);
+			var motion = velocity.copyMotion();
+			assertEquals(scales[i], motion.motionX());
+			assertEquals(0, motion.motionY());
+			assertEquals(-scales[i], motion.motionZ(), 0.0);
 		}
 	}
 

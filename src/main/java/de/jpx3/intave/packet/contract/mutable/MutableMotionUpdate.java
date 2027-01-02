@@ -16,6 +16,9 @@ import de.jpx3.intave.packet.contract.immutable.MotionUpdate;
 import de.jpx3.intave.share.Motion;
 
 public interface MutableMotionUpdate extends MotionUpdate, Mutable {
+	@Nullable
+	Motion motion();
+
 	void setMotion(@Nullable Motion motion);
 
 	default void clearMotion() {

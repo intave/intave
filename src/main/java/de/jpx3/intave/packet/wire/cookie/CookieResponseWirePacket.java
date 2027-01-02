@@ -22,7 +22,7 @@ public final class CookieResponseWirePacket extends AbstractMutable implements M
 	public static final StreamCodec<ByteBuf, ByteBuf, CookieResponseWirePacket> STREAM_CODEC =
 		StreamCodec.compound(
 			MinecraftKey.STREAM_CODEC, CookieResponseWirePacket::key,
-			ByteBufStreamCodecs.optionalCodecOf(ByteBufStreamCodecs.varIntByteArray(5120)), CookieResponseWirePacket::payload,
+			ByteBufStreamCodecs.optionalCodecOf(ByteBufStreamCodecs.varIntByteArray(5120)), packet -> packet.payload,
 			CookieResponseWirePacket::new
 		);
 
@@ -47,6 +47,16 @@ public final class CookieResponseWirePacket extends AbstractMutable implements M
 	public void setKey(MinecraftKey value) {
 		markMutated();
 		this.key = value;
+	}
+
+	@Override
+	public boolean hasPayload() {
+		return payload != null;
+	}
+
+	@Override
+	public byte[] copyPayload() {
+		return payload == null ? null : payload.clone();
 	}
 
 	@Override

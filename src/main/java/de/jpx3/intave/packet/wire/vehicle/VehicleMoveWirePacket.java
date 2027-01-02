@@ -14,7 +14,7 @@ package de.jpx3.intave.packet.wire.vehicle;
 import de.jpx3.intave.codec.ByteBufStreamCodecs;
 import de.jpx3.intave.codec.StreamCodec;
 import de.jpx3.intave.packet.contract.mutable.MutableVehicleMovePacket;
-import de.jpx3.intave.packet.wire.AbstractMutable;
+import de.jpx3.intave.packet.wire.AbstractPositionedWirePacket;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Rotation;
 import io.netty.buffer.ByteBuf;
@@ -34,8 +34,7 @@ public final class VehicleMoveWirePacket {
 		));
 	}
 
-	static abstract class Base extends AbstractMutable implements MutableVehicleMovePacket {
-		protected Position position;
+	static abstract class Base extends AbstractPositionedWirePacket implements MutableVehicleMovePacket {
 		protected Rotation rotation;
 		protected boolean onGround;
 
@@ -44,21 +43,9 @@ public final class VehicleMoveWirePacket {
 		}
 
 		protected Base(Position position, Rotation rotation, boolean onGround) {
-			this.position = position;
+			super(position);
 			this.rotation = rotation;
 			this.onGround = onGround;
-		}
-
-		@Override
-		public Position position() {
-			if (position != null && !position.isImmutable()) markMutated();
-			return this.position;
-		}
-
-		@Override
-		public void setPosition(Position value) {
-			markMutated();
-			this.position = value;
 		}
 
 		@Override

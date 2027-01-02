@@ -59,6 +59,16 @@ public class MountEntityWirePacket extends AbstractMutable implements MutableMou
 	}
 
 	@Override
+	public int entityId(int index) {
+		return index == 0 ? entityId : passengerIds[index - 1];
+	}
+
+	@Override
+	public int passengerCount() {
+		return passengerIds.length;
+	}
+
+	@Override
 	public int[] passengerIds() {
 		markMutated();
 		return this.passengerIds;
