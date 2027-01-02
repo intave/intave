@@ -43,8 +43,8 @@ public final class MetadataTracker extends Module {
 			return;
 		}
 		@Nullable Optional<BlockPosition> bedUpdate = packet.bedPosition();
-		@Nullable Boolean newGliding = newGlidingStatus(user, packet);
-		@Nullable Byte legacyFlags = user.protocolVersion() == ProtocolVersions.VER_1_8 ? packet.entityFlags() : null;
+		@Nullable Byte entityFlags = packet.entityFlags();
+		@Nullable Boolean newGliding = newGlidingStatus(user, entityFlags);
 		@Nullable Pose newPose = user.meta().protocol().applyModernCollider() ? packet.pose() : null;
 		@Nullable Byte livingFlags = packet.livingFlags();
 		long itemUseSequence = user.meta().inventory().activeItemUseSequence();
@@ -60,8 +60,9 @@ public final class MetadataTracker extends Module {
 				abilities.ticksToLastHealthUpdate = 0;
 			}
 			MovementMetadata movement = user.meta().movement();
-			if (legacyFlags != null) {
-				movement.observeSelfSprintFlag((legacyFlags & 8) != 0);
+			// Attack reads the shared sprint bit before movement can reapply held sprint input.
+			if (entityFlags != null && !user.meta().protocol().isPreMinecraft8()) {
+				movement.observeSelfSprintFlag((entityFlags & 8) != 0);
 			}
 			InventoryMetadata inventory = user.meta().inventory();
 			if (bedUpdate != null) {
@@ -105,11 +106,10 @@ public final class MetadataTracker extends Module {
 		);
 	}
 
-	private @Nullable Boolean newGlidingStatus(User user, EntityMetadataPacket packet) {
+	private @Nullable Boolean newGlidingStatus(User user, @Nullable Byte flags) {
 		if (!user.meta().protocol().canUseElytra()) {
 			return false;
 		}
-		Byte flags = packet.entityFlags();
 		return flags == null ? null : (flags & 1 << 7) != 0;
 	}
 }

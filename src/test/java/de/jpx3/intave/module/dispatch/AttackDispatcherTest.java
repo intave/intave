@@ -706,32 +706,64 @@ final class AttackDispatcherTest {
   }
 
   @Test
+  void acknowledgedSprintMetadataControlsTheNextChargedHit() throws Exception {
+    try (var runtime = new NativeFeedbackTestSupport()) {
+      MinecraftVersion.setCurrent(new MinecraftVersion("1.8.8"));
+      runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
+      runtime.linker.linkSubscriptionsIn(new MetadataTracker());
+      for (int protocol : new int[]{107, 763, 767, 774, 775, 777, 779}) {
+        for (boolean serverSprint : new boolean[]{false, true}) {
+          User user = sprintingAttacker(protocol);
+          UserRepository.manuallyRegisterUser(user.player(), user);
+          try {
+            var movement = user.meta().movement();
+            movement.setSprinting(!serverSprint);
+            for (int tick = 0; tick < 6; tick++) {
+              dispatch(user, user.meta().protocol().sendsClientTickEnd() ? CLIENT_TICK_END : POSITION);
+            }
+            assertTrue(user.meta().attack().attackCooldown().definitelyCharged(user.meta().abilities().attackSpeed()));
+            MutableEntityMetadataPacket metadata = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
+            metadata.setEntityId(user.entityId());
+            metadata.setEntityFlags((byte) (serverSprint ? 8 : 0));
+            var sent = PacketEventBus.dispatch(new PacketSendEvent(user, metadata));
+            assertEquals(!serverSprint, movement.sprintingAtAttack());
+            PacketEventBus.dispatch(acknowledgement(user, sent.get(1)));
+
+            // Player.attack runs before LocalPlayer.aiStep can reapply the held sprint key.
+            assertEquals(serverSprint ? Slowdown.MANDATORY : Slowdown.NONE, attackPlayer(user), "protocol " + protocol);
+            assertEquals(!serverSprint, movement.isSprinting());
+            movement.setSprinting(!serverSprint);
+            assertEquals(!serverSprint, movement.sprintingAtAttack());
+          } finally {
+            UserRepository.unregisterUser(user.player());
+          }
+        }
+      }
+    }
+  }
+
+  @Test
   void unrelatedMetadataKeepsSprintReductionMandatory() throws Exception {
     try (var runtime = new NativeFeedbackTestSupport()) {
       runtime.linker.linkSubscriptionsIn(new AttackDispatcher());
       runtime.linker.linkSubscriptionsIn(new MetadataTracker());
-      for (int scenario = 0; scenario < 5; scenario++) {
-        int protocol = scenario == 4 ? 107 : 47;
-        User user = sprintingAttacker(protocol);
+      for (int scenario = 0; scenario < 4; scenario++) {
+        User user = sprintingAttacker(47);
         UserRepository.manuallyRegisterUser(user.player(), user);
         try {
-          MutableEntityMetadataPacket metadata = WirePackets.createPlayPacket(Server.ENTITY_METADATA, protocol);
+          MutableEntityMetadataPacket metadata = WirePackets.createPlayPacket(Server.ENTITY_METADATA, 47);
           metadata.setEntityId(user.entityId() + (scenario == 0 ? 1 : 0));
-          if (scenario == 1) metadata.setHealth(19);
-          else metadata.setEntityFlags((byte) (scenario == 2 ? 8 : 0));
+          if (scenario == 1) {
+            metadata.setHealth(19);
+          } else {
+            metadata.setEntityFlags((byte) (scenario == 2 ? 8 : 0));
+          }
           var sent = PacketEventBus.dispatch(new PacketSendEvent(user, metadata));
           if (scenario != 0 && scenario != 3) {
             PacketEventBus.dispatch(acknowledgement(user, sent.get(1)));
           }
           assertTrue(user.meta().movement().sprintingAtAttack(), "scenario " + scenario);
-          if (protocol == 47) {
-            MutableEntityUsePacket attack = WirePackets.createPlayPacket(USE_ENTITY, protocol);
-            attack.setAction(EntityUseAction.ATTACK);
-            attack.setEntityId(42);
-            PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
-            assertTrue(user.meta().movement().allTickAmbiguousUpdates().stream()
-              .anyMatch(update -> update instanceof Reduce reduce && reduce.mandatory()));
-          }
+          assertEquals(Slowdown.MANDATORY, attackPlayer(user));
         } finally {
           UserRepository.unregisterUser(user.player());
         }
@@ -862,11 +894,19 @@ final class AttackDispatcherTest {
   private static Slowdown attackPlayer(User user) {
     var updates = user.meta().movement().allTickAmbiguousUpdates();
     int before = updates.size();
-    MutableEntityUsePacket attack = WirePackets.createPlayPacket(USE_ENTITY, user.protocolVersion());
-    attack.setEntityId(42);
-    attack.setAction(EntityUseAction.ATTACK);
-    PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
-    if (updates.size() == before) return Slowdown.NONE;
+    if (user.protocolVersion() >= 775) {
+      MutableAttackEntityPacket attack = WirePackets.createPlayPacket(ATTACK_ENTITY, user.protocolVersion());
+      attack.setEntityId(42);
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
+    } else {
+      MutableEntityUsePacket attack = WirePackets.createPlayPacket(USE_ENTITY, user.protocolVersion());
+      attack.setEntityId(42);
+      attack.setAction(EntityUseAction.ATTACK);
+      PacketEventBus.dispatch(new PacketReceiveEvent(user, attack));
+    }
+    if (updates.size() == before) {
+      return Slowdown.NONE;
+    }
     assertEquals(before + 1, updates.size());
     Reduce reduce = assertInstanceOf(Reduce.class, updates.get(before));
     return reduce.mandatory() ? Slowdown.MANDATORY : Slowdown.OPTIONAL;
