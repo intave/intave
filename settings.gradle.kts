@@ -13,8 +13,8 @@ rootProject.name = "Intave"
 
 pluginManagement {
   repositories {
-    providers.gradleProperty("mavenCentralMirror").orNull?.let { maven(it) }
-    mavenCentral()
+    val mavenCentralMirror = providers.gradleProperty("mavenCentralMirror").orNull
+    if (mavenCentralMirror == null) mavenCentral() else maven(mavenCentralMirror)
     gradlePluginPortal()
   }
 }

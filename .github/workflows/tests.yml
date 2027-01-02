@@ -4,9 +4,6 @@ on:
   push:
   pull_request:
 
-env:
-  ORG_GRADLE_PROJECT_mavenCentralMirror: https://maven-central.storage-download.googleapis.com/maven2/
-
 jobs:
   versions:
     runs-on: ubuntu-latest
@@ -23,6 +20,10 @@ jobs:
           java-version: '25'
           distribution: 'temurin'
           cache-jdk: true
+      - name: Start local Maven proxy
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/setup-maven-proxy.sh
       - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-home-cache-includes: caches/modules-2
@@ -58,6 +59,10 @@ jobs:
           java-version: '25'
           distribution: 'temurin'
           cache-jdk: true
+      - name: Start local Maven proxy
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/setup-maven-proxy.sh
 
       - uses: gradle/actions/setup-gradle@v6
         with:

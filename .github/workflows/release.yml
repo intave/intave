@@ -30,11 +30,15 @@ jobs:
   build:
     name: Build and publish
     if: >-
-      github.event_name != 'release' ||
-      (github.repository == 'intave/intave' &&
-      github.event.release.tag_name != 'dev-build' &&
-      github.event.release.tag_name != 'nightly' &&
-      github.event.release.tag_name != 'nightly-build')
+      github.repository == 'intave/intave' &&
+      (
+        github.event_name != 'release' ||
+        (
+          github.event.release.tag_name != 'dev-build' &&
+          github.event.release.tag_name != 'nightly' &&
+          github.event.release.tag_name != 'nightly-build'
+        )
+      )
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -63,11 +67,16 @@ jobs:
       - name: Check publishing scripts
         run: node --test .github/scripts/*.test.cjs
 
+      - name: Start local Maven proxy
+        if: github.event_name != 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/setup-maven-proxy.sh
+
       - name: Build with Gradle
         if: github.event_name != 'release'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ORG_GRADLE_PROJECT_mavenCentralMirror: https://maven-central.storage-download.googleapis.com/maven2/
         run: bash .github/scripts/retry.sh ./gradlew build
 
       - name: Determine artifact suffix
