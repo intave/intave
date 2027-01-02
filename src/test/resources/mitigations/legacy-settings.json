@@ -1,0 +1,64 @@
+{
+  "cancel": { "durationMillis": 5000 },
+  "cancel/micro": { "durationMillis": 500 },
+  "ht/spoof": { "durationMillis": 750 },
+  "ht/jitter": {
+    "durationMillis": 120000,
+    "legacyOnly": true,
+    "intervalsMillis": [550, 550, 600, 650],
+    "perTarget": true
+  },
+  "cancel/first": { "durationMillis": 60000, "minimumReach": 2.8 },
+  "dmg/high": { "durationMillis": 5000, "multiplier": 0.5 },
+  "dmg/medium": {
+    "durationMillis": 40000,
+    "multiplier": 0.77,
+    "multiplierSpread": 0.175,
+    "matchingArmorMultiplierSpread": 0.05
+  },
+  "dmg/light": { "durationMillis": 80000, "multiplier": 0.83, "conditions": ["different_armor"] },
+  "dmg/criticals": {
+    "durationMillis": 120000,
+    "conditions": ["legacy_combat"],
+    "formula": "regular_damage",
+    "chance": 0.5
+  },
+  "dmg/armor": {
+    "durationMillis": 80000,
+    "mode": "STRENGTHEN_ARMOR",
+    "threshold": 2,
+    "damageFraction": 0.33,
+    "maximumAdjustment": 1
+  },
+  "dmg/armor/ineffective": {
+    "durationMillis": 40000,
+    "mode": "WEAKEN_ARMOR",
+    "threshold": 2,
+    "damageFraction": 0.33,
+    "minimumAdjustment": 1,
+    "retainedProtection": 1
+  },
+  "dmg/blocking": { "durationMillis": 15000, "mode": "WEAKEN_BLOCKING", "protectionFraction": 1 },
+  "ht/light": { "durationMillis": 80000, "legacyOnly": true, "additionalTicks": 0, "changeDurationTicks": 1600 },
+  "burn-longer": { "durationMillis": 120000, "multiplier": 1.3 },
+  "kb/apply-less": {
+    "durationMillis": 80000,
+    "applied": {
+      "horizontalMultipliers": [0.8, 0.6, 0.36],
+      "verticalMultiplier": 1,
+      "swingWindowMillis": 1000,
+      "maxYawDegrees": 60
+    }
+  },
+  "kb/receive-more": {
+    "durationMillis": 80000,
+    "received": {
+      "verticalMultiplier": 1,
+      "spread": 0.333,
+      "maximumIncrease": 0.6,
+      "tokenCapacity": 6,
+      "refillMillis": 10000,
+      "refillOnKill": true
+    }
+  }
+}
