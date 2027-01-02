@@ -1,10 +1,8 @@
 package de.jpx3.intave.check;
 
 import de.jpx3.intave.user.User;
-import de.jpx3.intave.user.UserRepository;
 import de.jpx3.intave.user.meta.CheckCustomMetadata;
 import de.jpx3.intave.user.meta.MetadataBundle;
-import org.bukkit.entity.Player;
 
 /**
  * An extension of the default {@link Check} class, providing a {@link User}-specific metadata holder.
@@ -21,8 +19,8 @@ import org.bukkit.entity.Player;
  *     super("Example", "example", ExampleMeta.class);
  *   }
  *
- *   public void execution(Player player) {
- *      ExampleMeta meta = metaOf(player);
+ *   public void execution(User user) {
+ *      ExampleMeta meta = metaOf(user);
  *      meta.imUniqueForEveryPlayer++;
  *   }
  *
@@ -37,7 +35,7 @@ import org.bukkit.entity.Player;
  * and it must be a subclass of {@link CheckCustomMetadata}. Make sure it has a public, empty constructor - explicitly or implicitly.
  * <br>
  * <br>
- * The {@link MetaCheck#metaOf(User)} or the {@link MetaCheck#metaOf(Player)} method are used to access the metadata holder.
+ * Use {@link #metaOf(User)} to access the metadata holder.
  *
  * @param <M> the meta type
  * @see MetaCheckPart
@@ -51,19 +49,6 @@ public abstract class MetaCheck<M extends CheckCustomMetadata> extends Check {
   protected MetaCheck(String checkName, String configurationName, Class<? extends M> metaClass) {
     super(checkName, configurationName);
     this.metaClass = metaClass;
-  }
-
-  /**
-   * Retrieve the meta instance of the passed meta class for the given {@link Player}.<br>
-   * This method is effectively equal to {@code
-   * metaOf(UserRepository.userOf(player));
-   * }
-   *
-   * @param player the player to perform a linkage lookup on
-   * @return the meta instance
-   */
-  protected M metaOf(Player player) {
-    return metaOf(UserRepository.userOf(player));
   }
 
   /**

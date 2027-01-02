@@ -12,7 +12,6 @@
 package de.jpx3.intave.user;
 
 import de.jpx3.intave.gc.GarbageCollector;
-import org.bukkit.entity.Player;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -42,10 +41,6 @@ public final class UserLocal<T> {
     } else {
       map = GarbageCollector.watch(new HashMap<>());
     }
-  }
-
-  public T get(Player player) {
-    return get(UserRepository.userOf(player));
   }
 
   public T get(User user) {

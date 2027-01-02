@@ -24,7 +24,6 @@ import de.jpx3.intave.user.meta.*;
 import de.jpx3.intave.world.raytrace.Raytrace;
 import de.jpx3.intave.world.raytrace.Raytracing;
 import org.bukkit.GameMode;
-import org.bukkit.entity.Player;
 
 import static de.jpx3.intave.check.movement.environment.MoveMetric.TELEPORT;
 import static de.jpx3.intave.module.mitigate.AttackNerfStrategy.DMG_MEDIUM;
@@ -63,8 +62,9 @@ public final class PreAttackHeuristic extends ClassicHeuristic<PreAttackHeuristi
 
   @OnReceive(stage = AFTER, priority = EARLY)
   public void receiveMovement(User user, OncePerTick packet) {
-    if (!user.meta().movement().countsAsClientTick(packet)) return;
-    Player player = user.player();
+    if (!user.meta().movement().countsAsClientTick(packet)) {
+      return;
+    }
     ProtocolMetadata clientData = user.meta().protocol();
     AttackMetadata attackData = user.meta().attack();
     SimulationEnvironment movementData = user.meta().movement();
@@ -79,7 +79,7 @@ public final class PreAttackHeuristic extends ClassicHeuristic<PreAttackHeuristi
     if (dead) {
       return;
     }
-    PreAttackMeta meta = metaOf(player);
+    PreAttackMeta meta = metaOf(user);
     try {
       if (!entity.moving(0.1) || attackData.lastReach() < 1.0 || entity.ticksAlive < 200) {
         return;
@@ -88,8 +88,7 @@ public final class PreAttackHeuristic extends ClassicHeuristic<PreAttackHeuristi
       boolean recentlyUsedRot = meta.ticksSinceFishingRodItemSwitch < 5;
       if (!recentlyUsedRot && meta.didSwing && !meta.didAttack) {
         // Raytrace if cursor is upon entity
-        boolean cursorUponEntity = cursorUponEntity(player, user, entity);
-        if (cursorUponEntity) {
+        if (cursorUponEntity(user, entity)) {
           meta.preAttacks++;
         }
       }
@@ -112,16 +111,12 @@ public final class PreAttackHeuristic extends ClassicHeuristic<PreAttackHeuristi
     }
   }
 
-  private boolean cursorUponEntity(
-    Player player,
-    User user,
-    Entity entity
-  ) {
+  private boolean cursorUponEntity(User user, Entity entity) {
     MetadataBundle meta = user.meta();
     MovementMetadata movementData = meta.movement();
     ProtocolMetadata clientData = meta.protocol();
     float expandHitbox = 0.25f /* EXPAND */;
-    double blockReachDistance = reachDistance(player.getGameMode() == GameMode.CREATIVE) + 1f /* RANGE */;
+    double blockReachDistance = reachDistance(user.player().getGameMode() == GameMode.CREATIVE) + 1f /* RANGE */;
     float lastRotationYaw = movementData.lastRotationYaw % 360;
     float rotationYaw = movementData.rotationYaw % 360;
     boolean alternativePositionY = clientData.protocolVersion() <= VER_1_8;

@@ -24,7 +24,6 @@ import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.user.meta.MetadataBundle;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.block.Block;
-import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockPlaceEvent;
 
 import java.util.ArrayList;
@@ -46,14 +45,13 @@ public final class Sneak extends PlayerCheckPart<Scaffold> {
 
 	@BukkitEventSubscription
 	public void blockPlacement(BlockPlaceEvent place) {
-		Player player = place.getPlayer();
-		User user = userOf(player);
+		User user = owningUser();
 		MetadataBundle metadata = user.meta();
 		MovementMetadata movementData = metadata.movement();
 		Effects potions = metadata.abilities().potions();
 		Block block = place.getBlockPlaced();
 		Block blockAgainst = place.getBlockAgainst();
-		if (parentCheck().isBridgingPlacement(block, player)) {
+		if (parentCheck().isBridgingPlacement(block, place.getPlayer())) {
 			List<Long> placementSpeedHistory = this.placementSpeedHistory;
 			if (placementSpeedHistory.size() >= CHECK_LENGTH) {
 				placementSpeedHistory.remove(0);
@@ -76,7 +74,7 @@ public final class Sneak extends PlayerCheckPart<Scaffold> {
 				if (average < limit && inOneLine && noSneaking) {
 					int ticksPerBlock = (int) (average / 50d);
 					Violation violation = Violation.builderFor(Scaffold.class)
-						.forPlayer(player).withDefaultThreshold()
+						.forUser(user).withDefaultThreshold()
 						.withTranslatedMessage(COMMON_FLAG_MESSAGE_KEY)
 						.withDetails(ticksPerBlock + " t/b in a straight line without sneaking")
 						.appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)

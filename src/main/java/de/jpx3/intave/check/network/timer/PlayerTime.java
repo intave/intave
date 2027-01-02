@@ -161,7 +161,8 @@ public class PlayerTime extends MetaCheckPart<Timer, PlayerTime.PlayerTimeMeta> 
 
   @BukkitEventSubscription
   public void on(PlayerJoinEvent join) {
-    metaOf(join.getPlayer()).bukkitJoinTime = nanoTime.getAsLong();
+    User user = userOf(join.getPlayer());
+    metaOf(user).bukkitJoinTime = nanoTime.getAsLong();
   }
 
   @DispatchTarget

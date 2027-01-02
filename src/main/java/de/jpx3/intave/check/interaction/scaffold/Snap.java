@@ -23,7 +23,6 @@ import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
-import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockPlaceEvent;
 
 import static de.jpx3.intave.check.interaction.Scaffold.COMMON_FLAG_MESSAGE_KEY;
@@ -141,18 +140,17 @@ public final class Snap extends PlayerCheckPart<Scaffold> {
 
 	@BukkitEventSubscription
 	public void on(BlockPlaceEvent place) {
-		Player player = place.getPlayer();
-		Location location = player.getLocation();
+		User user = owningUser();
+		Location location = place.getPlayer().getLocation();
 		float yaw = location.getYaw();
 		float pitch = location.getPitch();
 		if (IntaveControl.SCAFFOLD_ACTION_DEBUG) {
-			User user = userOf(player);
 			user.sendMessage(ChatColor.DARK_PURPLE + " PLACE: " + yaw + " " + pitch);
 		}
 
 		if (System.currentTimeMillis() - detectionTime < 2_500) {
 			Violation violation = Violation.builderFor(Scaffold.class)
-				.forPlayer(player)
+				.forUser(user)
 				.withDefaultThreshold()
 				.withTranslatedMessage(COMMON_FLAG_MESSAGE_KEY)
 				.withDetails(asWord(degree) + "-tick block-aligned snap")

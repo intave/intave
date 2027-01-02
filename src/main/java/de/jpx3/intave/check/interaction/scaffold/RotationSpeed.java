@@ -27,7 +27,6 @@ import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MovementMetadata;
 import org.bukkit.block.Block;
-import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockPlaceEvent;
 
 import java.util.ArrayList;
@@ -85,8 +84,7 @@ public final class RotationSpeed extends PlayerCheckPart<Scaffold> {
 
 	@BukkitEventSubscription
 	public void on(BlockPlaceEvent place) {
-		Player player = place.getPlayer();
-		User user = userOf(player);
+		User user = owningUser();
 		long now = System.currentTimeMillis();
 		lastBlockPlacement = now;
 
@@ -103,7 +101,7 @@ public final class RotationSpeed extends PlayerCheckPart<Scaffold> {
 			return;
 		}
 
-		boolean placedBelow = place.getBlock().getY() < player.getLocation().getBlockY();
+		boolean placedBelow = place.getBlock().getY() < place.getPlayer().getLocation().getBlockY();
 		if (placedBelow && isBridgeCreation(placementHistory)) {
 			// Sum only the current window. A count-only history could combine
 			// multiple legitimate bridging sequences into one violation.
@@ -117,7 +115,7 @@ public final class RotationSpeed extends PlayerCheckPart<Scaffold> {
 
 			if (rotationSum > limit) {
 				Violation violation = Violation.builderFor(Scaffold.class)
-					.forPlayer(player).withDefaultThreshold()
+					.forUser(user).withDefaultThreshold()
 					.withTranslatedMessage(COMMON_FLAG_MESSAGE_KEY)
 					.withDetails("high rotation activity while placing blocks")
 					.appendFlags(DISPLAY_IN_ALL_VERBOSE_MODES)

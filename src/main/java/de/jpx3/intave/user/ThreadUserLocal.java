@@ -11,8 +11,6 @@
 
 package de.jpx3.intave.user;
 
-import org.bukkit.entity.Player;
-
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -22,10 +20,6 @@ public final class ThreadUserLocal<T> {
 	private ThreadUserLocal(Function<? super User, ? extends T> initializer) {
 		// Player quit cleanup removes entries from every thread's cache.
 		this.local = ThreadLocal.withInitial(() -> UserLocal.withInitial(initializer));
-	}
-
-	public T get(Player player) {
-		return get(UserRepository.userOf(player));
 	}
 
 	public T get(User user) {
