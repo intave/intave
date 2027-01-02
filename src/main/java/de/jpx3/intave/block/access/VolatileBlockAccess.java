@@ -146,11 +146,6 @@ public final class VolatileBlockAccess {
     return world.getBlockAt(spawnLocation.getBlockX(), WorldHeight.minimum(world) - 1, spawnLocation.getBlockZ());
   }
 
-
-  public static Fluid fluidAccess(User user, Location location) {
-    return fluidAccess(user, location.getWorld(), location.getBlockX(), location.getBlockY(), location.getBlockZ());
-  }
-
   public static Fluid fluidAccess(User user, BlockPosition position) {
     return fluidAccess(user, user.player().getWorld(), position.getBlockX(), position.getBlockY(), position.getBlockZ());
   }
@@ -225,10 +220,6 @@ public final class VolatileBlockAccess {
     return Material.AIR;
   }
 
-  public static BlockVariant variantAccess(User user, Location location) {
-    return variantAccess(user, location.getWorld(), location.getBlockX(), location.getBlockY(), location.getBlockZ());
-  }
-
   public static BlockVariant variantAccess(User user, BlockPosition position) {
     return variantAccess(user, user.player().getWorld(), position.getBlockX(), position.getBlockY(), position.getBlockZ());
   }
@@ -262,10 +253,6 @@ public final class VolatileBlockAccess {
 
   public static int variantIndexAccess(User user, Position position) {
     return variantIndexAccess(user, user.player().getWorld(), position.getBlockX(), position.getBlockY(), position.getBlockZ());
-  }
-
-  public static int variantIndexAccess(User user, Location location) {
-    return variantIndexAccess(user, location.getWorld(), location.getBlockX(), location.getBlockY(), location.getBlockZ());
   }
 
   public static int variantIndexAccess(User user, BlockPosition position) {

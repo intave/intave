@@ -21,7 +21,6 @@ import de.jpx3.intave.share.BlockPosition;
 import de.jpx3.intave.share.MutableBlockPosition;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.user.User;
-import org.bukkit.Location;
 import org.bukkit.Material;
 import org.jetbrains.annotations.NotNull;
 
@@ -152,12 +151,6 @@ public final class Fluids {
 
   @Deprecated
   // use VolatileBlockAccess instead
-  public static @NotNull Fluid fluidAt(User user, Location location) {
-    return fluidAt(user, location.getBlockX(), location.getBlockY(), location.getBlockZ());
-  }
-
-  @Deprecated
-  // use VolatileBlockAccess instead
   public static @NotNull Fluid fluidAt(User user, BlockPosition position) {
     return fluidAt(user, position.getX(), position.getY(), position.getZ());
   }
@@ -187,10 +180,6 @@ public final class Fluids {
 
   public static boolean fluidPresentAt(User user, Position position) {
     return fluidPresentAt(user, position.getBlockX(), position.getBlockY(), position.getBlockZ());
-  }
-
-  public static boolean fluidPresentAt(User user, Location location) {
-    return fluidPresentAt(user, location.getBlockX(), location.getBlockY(), location.getBlockZ());
   }
 
   public static boolean fluidPresentAt(User user, BlockPosition position) {

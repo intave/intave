@@ -107,20 +107,12 @@ public final class Position implements Serializable, Cloneable {
 		return new Location(world, x, y, z);
 	}
 
-	public Location toLocation(World world, Rotation rotation) {
-		return new Location(world, x, y, z, rotation.yaw(), rotation.pitch());
-	}
-
 	public double distance(Position position) {
 		return distance(position.x, position.y, position.z);
 	}
 
 	public double distance(BlockPosition position) {
 		return distance(position.getX(), position.getY(), position.getZ());
-	}
-
-	public double distance(Location location) {
-		return distance(location.getX(), location.getY(), location.getZ());
 	}
 
 	public double distance(double x, double y, double z) {
@@ -132,10 +124,6 @@ public final class Position implements Serializable, Cloneable {
 
 	public double distanceSquared(Position position) {
 		return distanceSquared(position.x, position.y, position.z);
-	}
-
-	public double distanceSquared(Location location) {
-		return distanceSquared(location.getX(), location.getY(), location.getZ());
 	}
 
 	public double distanceSquared(double x, double y, double z) {

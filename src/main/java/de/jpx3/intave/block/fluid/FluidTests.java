@@ -104,7 +104,7 @@ public final class FluidTests extends IntegrationTests {
       }
       return null;
     });
-    Fluid fluid = Fluids.fluidAt(user, block.getLocation());
+    Fluid fluid = Fluids.fluidAt(user, block.getX(), block.getY(), block.getZ());
     if (!fluid.isOfWater()) {
       fail("Water is not water?");
     }
