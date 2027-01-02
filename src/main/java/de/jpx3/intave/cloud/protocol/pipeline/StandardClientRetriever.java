@@ -178,7 +178,9 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 		}
 		JsonElement scope = packet.properties() == null ? null : packet.properties().get("scope");
 		if (scope != null && scope.isJsonPrimitive() && "network-ip".equals(scope.getAsString())) {
-			Modules.mitigate().combat().mitigateForIp(user, strat, packet.durationMillis());
+			JsonElement model = packet.properties().get("model");
+			boolean automatic = model != null && model.isJsonPrimitive() && model.getAsBoolean();
+			Modules.mitigate().combat().mitigateForIp(user, strat, packet.durationMillis(), automatic);
 		} else if (packet.durationMillis() == 0L) {
 			user.nerfOnce(strat, Cloud.class, "cc");
 		} else if (packet.durationMillis() < 0L) {

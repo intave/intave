@@ -90,6 +90,25 @@ final class CombatMitigatorPacketTest {
   }
 
   @Test
+  void clearingModelDamageReductionKeepsManualIpAndAccountDeadlines() {
+    var nerfer = user(SELF, 773).meta().punishment().nerferOfType(AttackNerfStrategy.DMG_MEDIUM);
+    long now = System.currentTimeMillis();
+    nerfer.activateForModelUntil(now + 86_400_000L);
+    assertTrue(nerfer.active());
+    assertFalse(nerfer.activeForAccount());
+    nerfer.clearModelMitigation();
+    assertFalse(nerfer.active());
+
+    nerfer.activateForIpUntil(now + 120_000L);
+    nerfer.activateForModelUntil(now + 86_400_000L);
+    nerfer.activate();
+    assertEquals(now + 86_400_000L, nerfer.expiry());
+    nerfer.clearModelMitigation();
+    assertTrue(nerfer.activeForAccount());
+    assertEquals(now + 120_000L, nerfer.expiry());
+  }
+
+  @Test
   void ipExpiryIsIndependentOfAccountStorageAndShorterMitigations() {
     var nerfer = user(SELF, 773).meta().punishment().nerferOfType(AttackNerfStrategy.DMG_MEDIUM);
     long now = System.currentTimeMillis();

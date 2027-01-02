@@ -99,6 +99,7 @@ public final class PunishmentMetadata {
     private boolean permanent = false;
     private long activated;
     private long ipExpiry;
+    private long modelExpiry;
     private boolean show = true;
 
     private AttackNerfer(AttackNerfStrategy type, long duration) {
@@ -113,7 +114,7 @@ public final class PunishmentMetadata {
 
     @Nullable
     public Class<? extends Check> source() {
-      return !activeForAccount() && ipExpiry > System.currentTimeMillis() ? Cloud.class : source;
+      return !activeForAccount() && activeForIp() ? Cloud.class : source;
     }
 
     public void activate() {
@@ -163,8 +164,21 @@ public final class PunishmentMetadata {
       ipExpiry = Math.max(ipExpiry, expires);
     }
 
+    public void activateForModelUntil(long expires) {
+      modelExpiry = Math.max(modelExpiry, expires);
+    }
+
+    public void clearModelMitigation() {
+      modelExpiry = 0;
+    }
+
+    private boolean activeForIp() {
+      long deadline = Math.max(ipExpiry, modelExpiry);
+      return deadline != 0 && System.currentTimeMillis() < deadline;
+    }
+
     public boolean active() {
-      return (ipExpiry != 0 && System.currentTimeMillis() < ipExpiry) || activeForAccount();
+      return activeForIp() || activeForAccount();
     }
 
     public boolean activeForAccount() {
@@ -183,7 +197,7 @@ public final class PunishmentMetadata {
     }
 
     public long expiry() {
-      return Math.max(ipExpiry, accountExpiry());
+      return Math.max(Math.max(ipExpiry, modelExpiry), accountExpiry());
     }
 
     public long accountExpiry() {

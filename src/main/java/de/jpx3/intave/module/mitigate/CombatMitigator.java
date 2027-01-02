@@ -434,21 +434,32 @@ public final class CombatMitigator extends Module {
     });
   }
 
-  public void mitigateForIp(User user, AttackNerfStrategy type, long remainingMillis) {
-    if (remainingMillis <= 0 || remainingMillis > TimeUnit.DAYS.toMillis(1)) {
+  public void mitigateForIp(User user, AttackNerfStrategy type, long remainingMillis, boolean model) {
+    if (remainingMillis < 0 || remainingMillis > TimeUnit.DAYS.toMillis(1) || (remainingMillis == 0 && !model)) {
       return;
     }
     long expires = System.currentTimeMillis() + remainingMillis;
     Synchronizer.synchronize(user, () -> {
-      if (!user.hasPlayer() || !user.player().isOnline() || user.trustFactor().atLeast(BYPASS)) {
+      if (!user.hasPlayer() || !user.player().isOnline()) {
         return;
       }
       AttackNerfer nerfer = user.meta().punishment().nerferOfType(type);
       if (nerfer == null) {
         return;
       }
+      if (remainingMillis == 0) {
+        nerfer.clearModelMitigation();
+        return;
+      }
+      if (user.trustFactor().atLeast(BYPASS)) {
+        return;
+      }
       boolean wasActive = nerfer.active();
-      nerfer.activateForIpUntil(expires);
+      if (model) {
+        nerfer.activateForModelUntil(expires);
+      } else {
+        nerfer.activateForIpUntil(expires);
+      }
       if (!wasActive) {
         notify(user, nerfer, "cc");
       }
