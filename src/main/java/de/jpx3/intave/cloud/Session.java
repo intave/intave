@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -811,16 +811,17 @@ public final class Session {
 		}
 	}
 
-	public ServerboundPacketLog stopPacketLog(long playerId) {
-		PacketLogging.Recording recording;
-		synchronized (this) {
-			recording = packetLogs.remove(playerId);
-			if (recording == null) {
-				return playerIdToUser.containsKey(playerId) ? new ServerboundPacketLog(playerId, Collections.emptyList()) : null;
+	public synchronized void stopPacketLog(long playerId) {
+		PacketLogging.Recording recording = packetLogs.remove(playerId);
+		if (recording == null) {
+			if (playerIdToUser.containsKey(playerId)) {
+				sendPacket(new ServerboundPacketLog(playerId, Collections.emptyList()));
 			}
-			recording.close();
+			return;
 		}
-		return new ServerboundPacketLog(playerId, recording.readLines());
+		recording.close();
+		// Seal before the next START, then expand the log off the game thread in send order.
+		sendExecutor.execute(() -> sendPacketNow(new ServerboundPacketLog(playerId, recording.readLines())));
 	}
 
 	public synchronized long playerIdByUser(User user) {

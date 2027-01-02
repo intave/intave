@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -22,17 +22,21 @@ import de.jpx3.intave.module.dispatch.AttackDispatcher;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.correction.CorrectionListener;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.player.MetadataTracker;
 import de.jpx3.intave.module.tracker.player.PlayerHandTracker;
 import de.jpx3.intave.module.violation.ViolationProcessor;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.packet.contract.Packet;
 import de.jpx3.intave.packet.contract.immutable.BlockDigPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableAttackEntityPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableBlockDigPacket;
+import de.jpx3.intave.packet.contract.mutable.MutableEntityMetadataPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableEntityUsePacket;
 import de.jpx3.intave.packet.contract.mutable.MutableUseItemOnPacket;
 import de.jpx3.intave.packet.contract.mutable.MutableUseItemPacket;
 import de.jpx3.intave.packet.event.PacketEventBus;
 import de.jpx3.intave.packet.event.PacketReceiveEvent;
+import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.injection.Binding;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.player.ItemProperties;
@@ -67,8 +71,13 @@ import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 
+import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
+import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
 import static de.jpx3.intave.packet.contract.PacketType.Client.*;
+import static de.jpx3.intave.packet.contract.PacketType.Server.ENTITY_METADATA;
+import static de.jpx3.intave.packet.contract.PacketType.Server.SET_SLOT;
+import static de.jpx3.intave.packet.wire.WirePacketTestSupport.roundTrip;
 import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setHotbarItem;
 import static de.jpx3.intave.player.inventory.PlayerInventoryTestSupport.setOffhandItem;
 import static de.jpx3.intave.share.PlayerDigAction.*;
@@ -113,6 +122,7 @@ final class MultiActionsTest {
     var checks = new InteractionTestSupport();
     interaction = checks.interaction;
     modules.linker.linkSubscriptionsIn(new PlayerHandTracker());
+    modules.linker.linkSubscriptionsIn(new MetadataTracker());
     modules.linker.linkSubscriptionsIn(new AttackDispatcher());
     modules.linker.linkSubscriptionsIn(checks.multiActions);
   }
@@ -390,6 +400,68 @@ final class MultiActionsTest {
     assertTrue(receive(attack()).isCancelled());
     assertImmediateRelease();
     assertEquals(3, reports);
+  }
+
+  @Test
+  void clearedShieldMetadataExemptsCounterAttacksBeforeFeedbackOnlyForEndedUse() throws Exception {
+    connect(777);
+    use("shield", OFF_HAND);
+    sendLivingFlags((byte) 0);
+    assertTrue(user.meta().inventory().handActive());
+    assertFalse(receive(attack()).isCancelled());
+    assertFalse(receive(dig(START_DESTROY_BLOCK)).isCancelled());
+    assertEquals(0, reports);
+
+    // Raising the shield again starts a new use sequence that is not exempted by the earlier clear.
+    receive(dig(RELEASE_USE_ITEM));
+    use("shield", OFF_HAND);
+    assertTrue(receive(attack()).isCancelled());
+    assertImmediateRelease();
+    assertEquals(1, reports);
+
+    // An unrelated inactive-flag update before server confirmation must not exempt unconfirmed food use.
+    use("golden_apple", MAIN_HAND);
+    sendLivingFlags((byte) 0);
+    assertTrue(receive(attack()).isCancelled());
+    assertImmediateRelease();
+    assertEquals(2, reports);
+  }
+
+  @Test
+  void activeItemReplacementExemptsAttacksBeforeFeedbackOnlyWhenItemChanges() throws Exception {
+    connect(777);
+    use("shield", OFF_HAND);
+    sendSlot(0, 45, null);
+    assertTrue(user.meta().inventory().handActive());
+    assertFalse(receive(attack()).isCancelled());
+    assertFalse(receive(dig(START_DESTROY_BLOCK)).isCancelled());
+    assertEquals(0, reports);
+
+    // On 1.14+ replacing the active slot with the same item type does not end client item use.
+    receive(dig(RELEASE_USE_ITEM));
+    use("golden_apple", MAIN_HAND);
+    sendSlot(0, 36, new ItemStack(MinecraftKey.withDefaultNamespace("golden_apple"), 1, 777));
+    assertTrue(receive(attack()).isCancelled());
+    assertImmediateRelease();
+    assertEquals(1, reports);
+  }
+
+  private void sendLivingFlags(byte flags) {
+    MutableEntityMetadataPacket metadata = WirePackets.createPlayPacket(ENTITY_METADATA, user.protocolVersion());
+    metadata.setEntityId(user.entityId());
+    metadata.setLivingFlags(flags);
+    PacketEventBus.dispatch(new PacketSendEvent(user, metadata, false));
+  }
+
+  private void sendSlot(int windowId, int slot, ItemStack item) {
+    int protocol = user.protocolVersion();
+    Packet packet = roundTrip(CLIENTBOUND, SET_SLOT, protocol, out -> {
+      VARINT.encode(out, windowId);
+      VARINT.encode(out, 1);
+      out.writeShort(slot);
+      ItemStack.codecFor(protocol).encode(out, item);
+    });
+    PacketEventBus.dispatch(new PacketSendEvent(user, packet, false));
   }
 
   @Test

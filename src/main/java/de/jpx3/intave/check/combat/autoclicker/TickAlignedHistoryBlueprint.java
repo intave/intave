@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -36,7 +36,6 @@ import static de.jpx3.intave.packet.ListenerStage.AFTER;
 import static de.jpx3.intave.packet.ListenerStage.BEFORE;
 import static de.jpx3.intave.packet.contract.PacketType.Client.USE_ENTITY;
 import static de.jpx3.intave.share.PlayerDigAction.DROP_ITEM;
-import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_2;
 import static de.jpx3.intave.version.ProtocolVersions.VER_26_3;
 
 public abstract class TickAlignedHistoryBlueprint<E extends TickAlignedMeta> extends Blueprint<Autoclicker, TickAlignedMeta, E> {
@@ -51,32 +50,42 @@ public abstract class TickAlignedHistoryBlueprint<E extends TickAlignedMeta> ext
   public final void clientAttackUpdate(User user, EntityInteraction packet, PacketReceiveEvent event) {
     if (event.packetId() == USE_ENTITY && packet.action() == EntityUseAction.ATTACK) {
       metaOf(user).attacks++;
+      return;
+    }
+    if (user.protocolVersion() < VER_26_3
+      && (packet.action() == EntityUseAction.INTERACT || packet.action() == EntityUseAction.INTERACT_AT)) {
+      recordItemUseSwing(user, packet.hand(), event.incomingPacketNumber());
     }
   }
 
   @OnReceive(priority = LATER, stage = BEFORE)
   public final void clientUseItem(User user, ItemUseRequest packet, PacketReceiveEvent event) {
     // From 26.3 ArmSwing represents a punch, even immediately after item use.
-    if (user.protocolVersion() < VER_1_21_2 || user.protocolVersion() >= VER_26_3) {
+    if (user.protocolVersion() >= VER_26_3) {
       return;
     }
-    PlayerHand hand = packet.hand();
-    if (hand == null) {
-      return;
-    }
+    PlayerHand hand = normalizedHand(packet.hand());
     if (packet.isDirectItemUseRequest() && !user.meta().inventory().hasEquipped(hand.equipmentSlot(), EXPERIENCE_BOTTLE)) {
       return;
     }
+    recordItemUseSwing(user, hand, event.incomingPacketNumber());
+  }
+
+  private void recordItemUseSwing(User user, PlayerHand hand, long packetNumber) {
     TickAlignedMeta meta = metaOf(user);
-    meta.itemUsePacketNumber = event.incomingPacketNumber();
-    meta.itemUseHand = hand;
+    meta.itemUsePacketNumber = packetNumber;
+    meta.itemUseHand = normalizedHand(hand);
+  }
+
+  private static PlayerHand normalizedHand(PlayerHand hand) {
+    return hand == null ? PlayerHand.MAIN_HAND : hand;
   }
 
   @OnReceive(priority = LATER, stage = BEFORE)
   public final void clientSwingUpdate(User user, ArmSwing packet, PacketReceiveEvent event) {
     TickAlignedMeta meta = metaOf(user);
     boolean itemUseSwing = meta.itemUsePacketNumber != 0 && event.incomingPacketNumber() == meta.itemUsePacketNumber + 1
-      && packet.hand() == meta.itemUseHand;
+      && normalizedHand(packet.hand()) == meta.itemUseHand;
     meta.itemUsePacketNumber = 0;
     if (!itemUseSwing) {
       meta.clicks++;

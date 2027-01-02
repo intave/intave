@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -260,6 +260,7 @@ public class PlayerHandTracker extends Module {
     }
     ItemStack replacement = items.get(activeSlot);
     long useSequence = inventory.activeItemUseSequence();
+    markServerReplacement(user, useSequence, replacement);
     Modules.feedback().synchronize(user, event, () -> applyReplacement(user, useSequence, replacement));
   }
 
@@ -277,6 +278,9 @@ public class PlayerHandTracker extends Module {
         default: continue;
       }
       ItemStack replacement = entry.item();
+      if (inventory.handActive() && inventory.activeHand() == hand) {
+        markServerReplacement(user, useSequence, replacement);
+      }
       BooleanSupplier update = inventory.playerInventory().updateHandEquipment(hand, replacement);
       updates.add(() -> {
         if (!update.getAsBoolean() || !inventory.handActive() || inventory.activeHand() != hand) return;
@@ -288,6 +292,12 @@ public class PlayerHandTracker extends Module {
       });
     }
     if (!updates.isEmpty()) Modules.feedback().synchronize(user, event, () -> updates.forEach(Runnable::run));
+  }
+
+  private void markServerReplacement(User user, long useSequence, ItemStack replacement) {
+    Material type = replacement == null ? Material.AIR : replacement.bukkitMaterial().orElse(Material.AIR);
+    MinecraftKey key = replacement == null ? AIR : replacement.type();
+    user.meta().inventory().markServerActiveItemReplaced(useSequence, type, key);
   }
 
   private void applyReplacement(User user, long useSequence, ItemStack replacement) {

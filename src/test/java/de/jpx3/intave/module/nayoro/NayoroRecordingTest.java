@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -36,18 +36,23 @@ import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.nayoro.NayoroEventSubscriptionLinker;
 import de.jpx3.intave.module.tracker.entity.Entity;
+import de.jpx3.intave.module.tracker.player.PlayerScoreboardRecorder;
+import de.jpx3.intave.module.tracker.player.PlayerVitalsTracker;
 import de.jpx3.intave.packet.wire.entity.EntitySpawnWirePacket;
 import de.jpx3.intave.resource.Resources;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.UserFactory;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Server;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.OutputStream;
+import java.lang.reflect.Proxy;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.util.HexFormat;
@@ -56,6 +61,40 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class NayoroRecordingTest {
+  @Test
+  void recordingFlagFollowsSinkAttachmentAcrossRestarts() throws Exception {
+    var server = Bukkit.class.getDeclaredField("server");
+    server.setAccessible(true);
+    Server previous = Bukkit.getServer();
+    try (NativeFeedbackTestSupport modules = new NativeFeedbackTestSupport()) {
+      server.set(null, Proxy.newProxyInstance(Server.class.getClassLoader(), new Class<?>[]{Server.class},
+        (proxy, method, args) -> method.getName().equals("isPrimaryThread") ? true : null));
+      var nayoro = new Nayoro();
+      modules.register(nayoro);
+      modules.register(new NayoroEventSubscriptionLinker(null));
+      modules.register(new PlayerScoreboardRecorder());
+      modules.register(new PlayerVitalsTracker());
+      var world = FakeWorldFactory.createWorld(-64, 320);
+      var player = FakePlayerFactory.createPlayer((name, args) -> switch (name) {
+        case "getWorld" -> world;
+        case "getLocation" -> new Location(world, 0, 64, 0);
+        default -> null;
+      });
+      var user = UserFactory.createTestUserFor(player, 47);
+      assertFalse(nayoro.recordingActiveFor(user));
+      for (int i = 0; i < 2; i++) {
+        nayoro.enableRecordingFor(user, Classifier.LEGIT, OperationalMode.DISABLE, UUID.randomUUID());
+        assertTrue(nayoro.recordingActiveFor(user));
+        assertTrue(nayoro.hasRecordSink(user));
+        nayoro.disableRecordingFor(user);
+        assertFalse(nayoro.recordingActiveFor(user));
+        assertFalse(nayoro.hasRecordSink(user));
+      }
+    } finally {
+      server.set(null, previous);
+    }
+  }
+
   @Test
   void initialSnapshotIncludesOnlyCrystalsStillPresentInTheOutgoingStream() throws Exception {
     ByteArrayOutputStream output = new ByteArrayOutputStream();

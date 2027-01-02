@@ -24,7 +24,7 @@ import de.jpx3.intave.block.physics.BlockPhysics;
 import de.jpx3.intave.entity.type.EntityMetadataRegistry;
 import de.jpx3.intave.entity.type.EntityTypeData;
 import de.jpx3.intave.module.dispatch.MovementDispatcher;
-import de.jpx3.intave.module.dispatch.TeleportController;
+import de.jpx3.intave.module.dispatch.TestTeleportController;
 import de.jpx3.intave.module.feedback.NativeFeedbackTestSupport;
 import de.jpx3.intave.module.linker.OneForAll;
 import de.jpx3.intave.module.nayoro.Nayoro;
@@ -49,6 +49,7 @@ import de.jpx3.intave.share.PlayerHand;
 import de.jpx3.intave.share.Position;
 import de.jpx3.intave.share.Relative;
 import de.jpx3.intave.share.Rotation;
+import de.jpx3.intave.share.Teleport;
 import de.jpx3.intave.test.FakePlayerFactory;
 import de.jpx3.intave.test.FakeWorldFactory;
 import de.jpx3.intave.user.User;
@@ -356,7 +357,9 @@ class EntityMountTrackerTest {
     physicsCheck.set(dispatcher, check);
     var controller = MovementDispatcher.class.getDeclaredField("teleportController");
     controller.setAccessible(true);
-    controller.set(dispatcher, new TeleportController());
+    Queue<Teleport> setbacks = new ArrayDeque<>();
+    var teleports = new TestTeleportController(Runnable::run, setbacks::add);
+    controller.set(dispatcher, teleports);
     feedback.linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
       "classifyMovement", User.class, PlayerMovement.class, PacketReceiveEvent.class));
     feedback.linker.linkSubscription(new OneForAll<>(dispatcher), MovementDispatcher.class.getMethod(
@@ -398,9 +401,24 @@ class EntityMountTrackerTest {
     assertFalse(vehicleMoveCancelled(destination));
     assertTrue(reports.isEmpty());
     assertFalse(vehicleMoveCancelled(destination.add(50, 0, 0)));
+    assertTrue(setbacks.isEmpty());
     assertTrue(vehicleMoveCancelled(destination.add(50.01, 0, 0)));
     assertEquals(1, reports.size());
+    assertEquals(1, setbacks.size());
+    Teleport setback = setbacks.remove();
+    assertTrue(setback.isVehicleCorrection());
+    assertEquals(destination, setback.change().position());
+    assertSame(setback, movement.pendingTeleports.get().getFirst());
+    assertTrue(movement.inRecovery);
     assertEquals(destination, movement.verifiedLastPosition());
+
+    teleports.beforeTeleportTransactionReceive(user, setback);
+    assertFalse(vehicleMoveCancelled(destination));
+    teleports.afterTeleportTransactionReceive(user, setback);
+    assertTrue(setback.wasAccepted());
+    assertFalse(movement.inRecovery);
+    assertTrue(movement.pendingTeleports.get().isEmpty());
+    assertTrue(setbacks.isEmpty());
   }
 
   @Test

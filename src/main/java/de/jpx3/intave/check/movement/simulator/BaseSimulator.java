@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -104,8 +104,11 @@ class BaseSimulator extends Simulator {
       } else {
         Motion landed = BlockPhysics.blockLanded(user, lifted, lifted.collideMaterial(),
           velocity.motionX, velocity.motionY, velocity.motionZ);
-        if (landed == null) velocity.motionY = 0.0D;
-        else velocity.setTo(landed);
+        if (landed == null) {
+	        velocity.motionY = 0.0D;
+        } else {
+	        velocity.setTo(landed);
+        }
       }
     }
     float speedFactor = lifted.blockSpeedFactor();
@@ -178,7 +181,9 @@ class BaseSimulator extends Simulator {
     MutableBlockPosition mutable = position.mutable();
     for (int y = (int) Math.floor(boundingBox.minY); y < Math.ceil(boundingBox.maxY); y++) {
       mutable.setY(y);
-      if (environment.pistonTick().replaces(position.getX(), y, position.getZ())) continue;
+      if (environment.pistonTick().replaces(position.getX(), y, position.getZ())) {
+	      continue;
+      }
       Material type = VolatileBlockAccess.typeAccess(user, mutable);
       BlockShape collisionShape = VolatileBlockAccess.collisionShapeAccess(user, mutable);
       if (BlockProperties.of(type).suffocates() && collisionShape.isCubic()) {
@@ -702,7 +707,9 @@ class BaseSimulator extends Simulator {
     }
 
     if (user.meta().protocol().newBlockEntityIntersectionLogic()) {
-      if (!protocol.usesCombinedFluidInteraction()) environment.aquaticUpdateLavaReset();
+      if (!protocol.usesCombinedFluidInteraction()) {
+	      environment.aquaticUpdateLavaReset();
+      }
       applyEffectsFromBlocks(user, environment, configuration, motion);
     }
 
@@ -942,8 +949,12 @@ class BaseSimulator extends Simulator {
         environment.resetFallDistance();
       } else {
         double dy = to.getY() - (from.getY() + lift);
-        if (dy < 0.0D) environment.addFallDistance(-dy);
-        if (environment.inLava()) environment.addFallDistance(-environment.fallDistance() * 0.5D);
+        if (dy < 0.0D) {
+	        environment.addFallDistance(-dy);
+        }
+        if (environment.inLava()) {
+	        environment.addFallDistance(-environment.fallDistance() * 0.5D);
+        }
       }
     } else {
       check.checkInsideBlocks(user, environment, motion, movements);
@@ -993,7 +1004,9 @@ class BaseSimulator extends Simulator {
   }
 
   private void jumpOutOfFluid(User user, SimulationEnvironment environment, MovementConfiguration configuration, Motion motion) {
-    if (!environment.collidedHorizontally()) return;
+    if (!environment.collidedHorizontally()) {
+	    return;
+    }
     if (user.meta().protocol().usesCombinedFluidInteraction() && environment.mount() == null
       && !configuration.isJumping() && !environment.isSwimming()) {
       return;
@@ -1120,7 +1133,9 @@ class BaseSimulator extends Simulator {
   private void performGlobalEntityPush(User user, SimulationEnvironment environment, Motion context, BoundingBox boundingBox) {
     Collection<Entity> entities = user.meta().connection().tracedEntities();
     environment.setPushedByEntity(false);
-    if (entities.isEmpty() || user.meta().abilities().inGameMode(GameMode.SPECTATOR)) return;
+    if (entities.isEmpty() || user.meta().abilities().inGameMode(GameMode.SPECTATOR)) {
+	    return;
+    }
     for (Entity entity : entities) {
       if (!entity.tracingEnabled() || !entity.hasTypeData() || entity.typeData().isArmorStand()) {
         continue;
@@ -1163,7 +1178,9 @@ class BaseSimulator extends Simulator {
 
   @Override
   public float stepHeight(User user) {
-    if (user.meta().protocol().isPreMinecraft8()) return 0.5f;
+    if (user.meta().protocol().isPreMinecraft8()) {
+	    return 0.5f;
+    }
     if (!user.meta().protocol().supportsStepHeightAttribute()) {
       return super.stepHeight(user);
     }

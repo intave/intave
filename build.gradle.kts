@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -135,7 +135,7 @@ dependencies {
   // Bundled libraries.
   implementation("ac.intave:access:15.2.0") { isTransitive = false }
   implementation("ac.intave:samples:0.0.22") { isTransitive = false }
-  implementation("ac.intave:cloud-protocol:0.0.23") { isTransitive = false }
+  implementation("ac.intave:cloud-protocol:0.0.24") { isTransitive = false }
   implementation("space.arim.dazzleconf:dazzleconf-yaml:2.0.0-M3")
   // Source positions for comment-preserving upgrades of legacy files.
   implementation("org.yaml:snakeyaml:2.7")

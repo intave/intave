@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -17,6 +17,7 @@ import ac.intave.samples.share.Position;
 import ac.intave.samples.share.Rotation;
 import ac.intave.samples.share.SlotUpdate;
 import de.jpx3.intave.item.EquipmentSlot;
+import de.jpx3.intave.item.ItemStack;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.linker.packet.PacketEventSubscriber;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
@@ -43,6 +44,7 @@ import org.bukkit.entity.Player;
 import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.OptionalInt;
 import java.util.function.BiConsumer;
 import java.util.function.Predicate;
@@ -104,20 +106,28 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
   // Placement emulation can replace the clicked state during the mutable stage.
   @OnReceive(stage = BEFORE)
   public void receiveBlockInteraction(User user, UseItemOnPacket packet, PacketReceiveEvent event) {
+    if (event.isCancelled() || packet.isDirectItemUseRequest() || !recordingActive.test(user)) {
+      return;
+    }
     BlockPosition target = packet.blockPosition();
-    if (event.isCancelled() || packet.isDirectItemUseRequest() || target == null || !recordingActive.test(user)) {
+    if (target == null) {
       return;
     }
     BlockCacheEntry state = user.canInspectBlockTarget(target)
       ? user.blockCache().stateAt(target.getX(), target.getY(), target.getZ()) : null;
     PlayerHand hand = packet.hand() == null ? PlayerHand.MAIN_HAND : packet.hand();
-    PlayerHand opposite = hand == PlayerHand.MAIN_HAND ? PlayerHand.OFF_HAND : PlayerHand.MAIN_HAND;
-    InventoryMetadata inventory = user.meta().inventory();
-    Item held;
-    Item other;
-    synchronized (inventory.playerInventory()) {
-      held = itemInHand(inventory, hand);
-      other = user.protocolVersion() < VER_1_9 ? null : itemInHand(inventory, opposite);
+    EquipmentSlot slot = hand.equipmentSlot();
+    PlayerInventory items = user.meta().inventory().playerInventory();
+    ItemStack held;
+    String heldName;
+    String otherName = null;
+    synchronized (items) {
+      held = items.equipped(slot);
+      heldName = itemName(held, items.isKnownEmpty(slot));
+      if (user.protocolVersion() >= VER_1_9) {
+        EquipmentSlot opposite = hand == PlayerHand.MAIN_HAND ? EquipmentSlot.OFF_HAND : EquipmentSlot.MAIN_HAND;
+        otherName = itemName(items.equipped(opposite), items.isKnownEmpty(opposite));
+      }
     }
     MovementMetadata movement = user.meta().movement();
     OptionalInt sequence = packet.sequenceNumber();
@@ -127,15 +137,22 @@ public final class PacketEventDispatch implements PacketEventSubscriber {
       hit = null;
     }
     eventEmitter.accept(user, new BlockInteractEvent(
-      SampleTypes.position(target.toPosition()), SampleTypes.rotation(movement.interactionFacing()), false,
+      new Position(target.x(), target.y(), target.z()), SampleTypes.rotation(movement.interactionFacing()), false,
       SampleTypes.hand(hand), state == null ? null : state.type().name(),
-      held == null ? null : held.type(), held == null ? 0 : held.amount(),
+      heldName, held == null ? 0 : held.amount(),
       SampleTypes.direction(packet.direction()), SampleTypes.vector(hit), packet.inside(),
       sequence.isPresent() ? sequence.getAsInt() : null,
       state == null ? null : SampleTypes.stringProperties(state.properties()),
       SampleTypes.position(movement.interactionPosition().add(0, movement.eyeHeight(), 0)),
-      other == null ? null : other.type()
+      otherName
     ));
+  }
+
+  private static String itemName(ItemStack stack, boolean knownEmpty) {
+    if (stack == null) {
+      return knownEmpty ? "AIR" : null;
+    }
+    return stack.type().path().toUpperCase(Locale.ROOT);
   }
 
   @OnReceive(priority = LAST)

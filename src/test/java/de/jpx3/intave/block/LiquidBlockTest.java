@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -14,6 +14,10 @@ package de.jpx3.intave.block;
 import de.jpx3.intave.block.fluid.Fluid;
 import de.jpx3.intave.block.state.BlockState;
 import de.jpx3.intave.block.type.Material;
+import de.jpx3.intave.share.BlockPosition;
+import de.jpx3.intave.share.Direction;
+import de.jpx3.intave.share.Position;
+import de.jpx3.intave.version.ProtocolVersions;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashSet;
@@ -77,6 +81,30 @@ final class LiquidBlockTest {
 				}
 				for (BlockState state : block.states()) {
 					assertSame(state.property(WATERLOGGED) ? water : Fluid.dry(), state.fluid(), state::toString);
+				}
+			}
+		}
+	}
+
+	@Test
+	void onlyTheKelpTipHasSpaceAboveItsOutline() {
+		var world = new BlockShapeWorld(ProtocolVersions.VER_26_4);
+		var pos = BlockPosition.ORIGIN;
+		var from = new Position(0.5, 0.75, -1);
+		var to = new Position(0.5, 0.75, 2);
+		for (Material type : new Material[]{KELP, KELP_PLANT}) {
+			for (BlockState state : world.state(type).block().states()) {
+				assertTrue(state.collisionShape(world.user, world, pos).isEmpty());
+				assertTrue(state.interactionShape(world.user, world, pos).isEmpty());
+				var outline = state.outlineShape(world.user, world, pos).contextualized(pos);
+				if (type == KELP) {
+					assertNull(outline.clip(from, to, pos, true));
+					var hit = outline.clip(new Position(0.5, 2, 0.5), new Position(0.5, 0, 0.5), pos, true);
+					assertEquals(Direction.UP, hit.sideHit);
+					assertEquals(9 / 16.0, hit.hitVec.y());
+				} else {
+					assertEquals(Direction.NORTH, outline.clip(from, to, pos, true).sideHit);
+					assertTrue(outline.isCubic());
 				}
 			}
 		}

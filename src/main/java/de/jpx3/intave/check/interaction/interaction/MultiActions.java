@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -242,9 +242,8 @@ public final class MultiActions extends CheckPart<Interaction> {
     if (!inventory.handActive() || exempt(user)) {
       return false;
     }
-    // Completion or refusal can reach the client before its feedback comes back.
-    long use = inventory.activeItemUseSequence();
-    return inventory.serverCompletedItemUseSequence() != use && inventory.serverRefusedItemUseSequence() != use;
+    // Completion, refusal, cleared use flags or item replacement can reach the client before feedback returns.
+    return !inventory.itemUseEndedOnServer(inventory.activeItemUseSequence());
   }
 
   private boolean exempt(User user) {

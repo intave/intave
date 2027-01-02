@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -141,6 +141,43 @@ final class CombatTrackerTest {
     assertEquals(1, tracker.statistics(first).estimatedHits);
     assertEquals(0, tracker.statistics(first).estimatedKills);
     assertEquals(0.5, tracker.statistics(first).hitRate());
+  }
+
+  @Test
+  void modernAttackAlsoContestsLegacyHitsUntilTheWindowExpires() {
+    User legacy = client(47);
+    User modern = client(769);
+    receive(legacy, attack(legacy, 42));
+    receive(modern, attack(modern, 42));
+    status(legacy, 42, 2);
+    millis = 199;
+    receive(legacy, attack(legacy, 42));
+    status(legacy, 42, 2);
+    var contested = tracker.statistics(legacy);
+    assertEquals(2, contested.attackAttempts);
+    assertEquals(0, contested.estimatedHits);
+    millis = 200;
+    receive(legacy, attack(legacy, 42));
+    status(legacy, 42, 2);
+    assertEquals(1, tracker.statistics(legacy).estimatedHits);
+    assertEquals(0, contested.estimatedHits);
+    assertEquals(2, contested.attackAttempts);
+  }
+
+  @Test
+  void evictsTheLeastRecentlyUsedPendingTarget() {
+    User user = client(769);
+    int self = user.entityId();
+    for (int id = 100; id < 116; id++) {
+      receive(user, attack(user, id));
+    }
+    receive(user, attack(user, 100));
+    receive(user, attack(user, 116));
+    send(user, damage(user, 101, self, self));
+    assertEquals(0, tracker.statistics(user).directHits);
+    send(user, damage(user, 100, self, self));
+    send(user, damage(user, 116, self, self));
+    assertEquals(2, tracker.statistics(user).directHits);
   }
 
   @Test

@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -40,6 +40,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -141,6 +142,42 @@ class PacketLoggingTest {
       session.sendUserLogout(user);
       UserRepository.unregisterUser(player);
       assertInstanceOf(ServerboundPlayerLogout.class, cloud.readOutbound());
+    }
+
+    @Test
+    void oversizedEntryDoesNotPreventTheRestOfTheUpload() {
+      cloud.writeInbound(new ClientboundSetPacketLoggingState(42L, START));
+      logging.logSystemMessage(user, () -> "x".repeat(65_536));
+      logging.logSystemMessage(user, () -> "still recording");
+      cloud.writeInbound(new ClientboundSetPacketLoggingState(42L, STOP));
+      ServerboundPacketLog log = assertInstanceOf(ServerboundPacketLog.class, cloud.readOutbound());
+      assertEquals(2, log.packetLog().size());
+      assertTrue(log.packetLog().get(0).contains("UTF limit"));
+      assertTrue(log.packetLog().get(1).endsWith(" still recording"));
+    }
+
+    @Test
+    void rotatingRemoteLogsLeaveNoFilesAndDoNotInterruptLocalLogging() throws Exception {
+      cloud.writeInbound(new ClientboundSetPacketLoggingState(42L, START));
+      logging.logSystemMessage(user, () -> "first → segment");
+      cloud.writeInbound(new ClientboundSetPacketLoggingState(42L, STOP));
+      ServerboundPacketLog first = assertInstanceOf(ServerboundPacketLog.class, cloud.readOutbound());
+      assertTrue(first.packetLog().get(0).endsWith(" first → segment"));
+      try (var files = Files.list(directory)) {
+        assertEquals(0, files.count());
+      }
+
+      logging.setPacketLoggingState(player, true);
+      cloud.writeInbound(new ClientboundSetPacketLoggingState(42L, START));
+      logging.logSystemMessage(user, () -> "both");
+      cloud.writeInbound(new ClientboundSetPacketLoggingState(42L, STOP));
+      logging.logSystemMessage(user, () -> "local only");
+      ServerboundPacketLog second = assertInstanceOf(ServerboundPacketLog.class, cloud.readOutbound());
+      assertEquals(1, second.packetLog().size());
+      assertTrue(second.packetLog().get(0).endsWith(" both"));
+      List<String> local = logging.setPacketLoggingState(player, false);
+      assertEquals(2, local.size());
+      assertTrue(local.get(1).endsWith(" local only"));
     }
 
     @Test

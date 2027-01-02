@@ -36,6 +36,7 @@ import de.jpx3.intave.math.MathHelper;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.Modules;
 import de.jpx3.intave.module.correction.Correction;
+import de.jpx3.intave.module.correction.CorrectionContext;
 import de.jpx3.intave.module.correction.CorrectionType;
 import de.jpx3.intave.module.feedback.FeedbackOptions;
 import de.jpx3.intave.module.linker.bukkit.BukkitEventSubscription;
@@ -398,7 +399,7 @@ public final class MovementDispatcher extends Module {
         System.out.println("[Intave] Distance movement ignore: " + distance);
       }
       Modules.tracker().packetLogging().logSystemMessage(user, () -> "MOVEMENT REJECTED: Distance over limit: " + distance);
-      movement.invalidMovement = false;
+      movement.finishMovementPacket();
 
       String details = "moved " + MathHelper.formatDouble(distance, 2) + " blocks";
       Map<String, String> granulars = new HashMap<>();
@@ -411,6 +412,31 @@ public final class MovementDispatcher extends Module {
         .forUser(user).withTranslatedMessage("violation.unsafePosition").withDetails(details)
         .withGranulars(granulars).withVL(25).build();
       Modules.violationProcessor().processViolation(violation);
+      TrustFactor trustFactor = user.trustFactor();
+      if (physicsCheck.enabled()
+        && user.hasPlayer()
+        && !movement.inRecovery
+        && movement.pendingTeleports.get().isEmpty()
+        && (trustFactor == null || !trustFactor.atLeast(TrustFactor.BYPASS))
+        && org.bukkit.GameMode.SPECTATOR != user.player().getGameMode()
+        && !Modules.physicsTestRecorder().isRecording(user)) {
+        CorrectionType type = user.protocolVersion() >= VER_1_21_2 && movement.isInVehicle()
+          ? CorrectionType.VEHICLE_SETBACK : CorrectionType.MOVEMENT_SETBACK;
+        Correction correction = Correction.builderFor(Movement.class)
+          .withType(type)
+          .withReason("unsafe_position")
+          .build();
+        CorrectionContext context = Modules.correctionProcessor().processCorrection(user, correction);
+        if (!context.isCancelled()) {
+          teleportController.movementCorrection(
+            user,
+            PositionMoveRotation.withoutRotation(movement.verifiedLastPosition(), Motion.newEmpty()),
+            null,
+            context::applied
+          );
+          movement.finishMovementPacket();
+        }
+      }
       movement.ignoreMovement(packet, IgnoredMovement.CANCEL);
     }
   }

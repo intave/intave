@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -42,13 +42,13 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 
 public final class Nayoro extends Module {
   private static final OperationalMode MODE = IntaveControl.SAMPLE_OPERATIONAL_MODE;
 
   private final UserLocal<Set<EventSink>> eventSinks = UserLocal.withInitial(this::defaultSinksFor, this::disableRecordingFor);
+  // Absent while idle, false while taking the initial snapshot, true once the sink is attached.
   private final Map<UUID, Boolean> recording = GarbageCollector.watch(new ConcurrentHashMap<>());
   private final Map<UUID, OperationalMode> recordingMode = GarbageCollector.watch(new ConcurrentHashMap<>());
   private final Map<UUID, Integer> samplingBufferSizes = GarbageCollector.watch(new ConcurrentHashMap<>());
@@ -58,8 +58,6 @@ public final class Nayoro extends Module {
   private final ClientMetadataRecorder clientMetadataRecorder = new ClientMetadataRecorder(eventSinks::get);
   private final List<Playback> playbacks = new ArrayList<>();
   private Task markerTask;
-
-  private final ReentrantLock localRecordingLock = new ReentrantLock();
 
   private final Map<UUID, Sample> samples = GarbageCollector.watch(new HashMap<>());
 
@@ -117,19 +115,16 @@ public final class Nayoro extends Module {
     User user, Classifier classifier,
     OperationalMode mode, UUID transmissionId
   ) {
-    localRecordingLock.lock();
+    if (!Synchronizer.isSynchronized(user)) {
+      Synchronizer.synchronize(user, () -> enableRecordingFor(user, classifier, mode, transmissionId));
+      return;
+    }
+    UUID id = user.id();
+    if (recording.putIfAbsent(id, false) != null) {
+      return;
+    }
     try {
-      if (!Synchronizer.isSynchronized(user)) {
-        Synchronizer.synchronize(user, () -> enableRecordingFor(user, classifier, mode, transmissionId));
-        return;
-      }
-      if (recordingActiveFor(user)) {
-        return;
-      }
-      recording.put(user.id(), true);
-      recordingMode.put(user.id(), mode);
       Sample sample = new Sample();
-      samples.put(user.id(), sample);
       OutputStream output = writeStreamFor(user.player(), sample, mode, transmissionId);
       RecordEventSink recordEventSink = new RecordEventSink(new LiveEnvironment(user), output, classifier);
       playerEnvironmentRecorder.start(user, recordEventSink, () ->
@@ -139,50 +134,43 @@ public final class Nayoro extends Module {
           )
         )
       );
-      Modules.find(PlayerVitalsTracker.class).synchronizeSnapshot(user);
+      samples.put(id, sample);
+      recordingMode.put(id, mode);
+      recording.put(id, true);
     } finally {
-      localRecordingLock.unlock();
+      recording.remove(id, false);
     }
+    Modules.find(PlayerVitalsTracker.class).synchronizeSnapshot(user);
   }
 
   public synchronized void pushSink(User user, EventSink sink) {
-    localRecordingLock.lock();
-    try {
-      if (!Synchronizer.isSynchronized(user)) {
-        Synchronizer.synchronize(user, () -> pushSink(user, sink));
-        return;
-      }
-      clientMetadataRecorder.start(user, sink);
-    } finally {
-      localRecordingLock.unlock();
+    if (!Synchronizer.isSynchronized(user)) {
+      Synchronizer.synchronize(user, () -> pushSink(user, sink));
+      return;
     }
+    clientMetadataRecorder.start(user, sink);
   }
 
   public synchronized void disableRecordingFor(User user) {
-    localRecordingLock.lock();
-    try {
-      if (!Synchronizer.isSynchronized(user)) {
-        Synchronizer.synchronize(user, () -> disableRecordingFor(user));
-        return;
-      }
-      if (!recordingActiveFor(user)) {
-        return;
-      }
-      recording.put(user.id(), false);
-      OperationalMode mode = recordingMode.get(user.id());
-      Set<EventSink> sinks = eventSinks.get(user);
-      List<EventSink> remove = sinks.stream()
-        .filter(eventSink -> eventSink instanceof RecordEventSink)
-        .collect(Collectors.toList());
-      // Stop new dispatches before closing; an in-flight snapshot is handled by RecordEventSink.
-      remove.forEach(sinks::remove);
-      remove.forEach(EventSink::close);
-      Sample sample = samples.remove(user.id());
-      if (sample != null && !mode.keepCopyOfSamples()) {
-        sample.delete();
-      }
-    } finally {
-      localRecordingLock.unlock();
+    if (!Synchronizer.isSynchronized(user)) {
+      Synchronizer.synchronize(user, () -> disableRecordingFor(user));
+      return;
+    }
+    UUID id = user.id();
+    if (!recording.remove(id, true)) {
+      return;
+    }
+    OperationalMode mode = recordingMode.remove(id);
+    Set<EventSink> sinks = eventSinks.get(user);
+    List<EventSink> remove = sinks.stream()
+      .filter(eventSink -> eventSink instanceof RecordEventSink)
+      .collect(Collectors.toList());
+    // Stop new dispatches before closing; an in-flight snapshot is handled by RecordEventSink.
+    remove.forEach(sinks::remove);
+    remove.forEach(EventSink::close);
+    Sample sample = samples.remove(id);
+    if (sample != null && !mode.keepCopyOfSamples()) {
+      sample.delete();
     }
   }
 
@@ -264,8 +252,19 @@ public final class Nayoro extends Module {
     }
   }
 
-  public synchronized boolean recordingActiveFor(User user) {
-    return recording.containsKey(user.id()) && recording.get(user.id());
+  public boolean recordingActiveFor(User user) {
+    UUID id = user.id();
+    Boolean active = recording.get(id);
+    if (active == null) {
+      return false;
+    }
+    if (active) {
+      return true;
+    }
+    // Only packets for the player whose snapshot is in progress need to wait for attachment.
+    synchronized (this) {
+      return Boolean.TRUE.equals(recording.get(id));
+    }
   }
 
   public synchronized boolean hasRecordSink(User user) {

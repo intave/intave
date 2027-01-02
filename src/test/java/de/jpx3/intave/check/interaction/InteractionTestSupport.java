@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -31,10 +31,15 @@ public final class InteractionTestSupport {
   public final MultiActions multiActions;
 
   public InteractionTestSupport() throws ReflectiveOperationException {
+    this(false);
+  }
+
+  public InteractionTestSupport(boolean raytraceEnabled) throws ReflectiveOperationException {
     interaction = withoutPluginConstructor(Interaction.class);
     setField(Check.class, "enabled", true);
     setField(Check.class, "configurationKey", "interaction");
     setField(MetaCheck.class, "metaClass", Interaction.InteractionMeta.class);
+    setField(Interaction.class, "raytraceEnabled", raytraceEnabled);
     setField(Interaction.class, "interactionEmulator", withoutPluginConstructor(InteractionEmulator.class));
     breaking = new BlockBreakCheck(interaction);
     completion = new CompletionDurationCheck(interaction);

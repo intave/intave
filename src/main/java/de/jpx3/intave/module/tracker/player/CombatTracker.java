@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -28,15 +28,14 @@ import de.jpx3.intave.packet.contract.immutable.RespawnPacket;
 import de.jpx3.intave.packet.contract.immutable.UpdateHealthPacket;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.UserLocal;
+import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
 
 import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.LongSupplier;
 
@@ -54,8 +53,8 @@ public final class CombatTracker extends Module {
   private final UserLocal<Session> sessions = UserLocal.withInitial(Session::new);
   // A hurt notification is broadcast to every viewer. Track competitors across connections,
   // including modern clients attacking the same target as a legacy client.
-  private final ConcurrentMap<Integer, Attack> latestAttacks = CacheBuilder.newBuilder()
-    .maximumSize(8192).<Integer, Attack>build().asMap();
+  private final ConcurrentMap<Integer, AttackHistory> latestAttacks = CacheBuilder.newBuilder()
+    .maximumSize(8192).<Integer, AttackHistory>build().asMap();
   private final LongSupplier clock;
 
   public CombatTracker() {
@@ -71,33 +70,38 @@ public final class CombatTracker extends Module {
   }
 
   public Statistics statistics(User user) {
-    return session(user).statistics;
+    return session(user).statistics();
   }
 
   /** Player targets since login, including attempts that did not land. */
   public Map<UUID, OpponentStatistics> opponents(User user) {
-    return Collections.unmodifiableMap(new HashMap<>(session(user).opponents));
+    return session(user).opponents();
   }
 
   public @Nullable OpponentStatistics opponent(User user, UUID playerId) {
-    return session(user).opponents.get(playerId);
+    return session(user).opponent(playerId);
   }
 
   @OnReceive(stage = AFTER)
   public void receiveInteraction(User user, EntityInteraction packet) {
-    if (packet.action() != ATTACK || packet.entityId() == user.entityId()) {
+    if (packet.action() != ATTACK) {
+      return;
+    }
+    int id = packet.entityId();
+    int attacker = user.entityId();
+    if (id == attacker) {
       return;
     }
     Session session = session(user);
     if (session.dead) {
       return;
     }
-    int id = packet.entityId();
-    int attacker = user.entityId();
-    long now = clock.getAsLong();
-    Attack attack = latestAttacks.compute(id, (key, previous) -> new Attack(attacker, now, previous));
-    Target target = session.targets.computeIfAbsent(id, key -> new Target(user.meta().connection().serverEntityById(key)));
-    target.attack(attack);
+    AttackHistory history = latestAttacks.get(id);
+    if (history == null) {
+      history = latestAttacks.computeIfAbsent(id, key -> new AttackHistory());
+    }
+    Target target = session.targetForAttack(id);
+    target.attack(history.record(attacker, clock.getAsLong()));
     session.record(target, AttackEvent.ATTEMPT);
   }
 
@@ -106,11 +110,10 @@ public final class CombatTracker extends Module {
     int self = user.entityId();
     Session session = session(user);
     if (packet.entityId() == self) {
-      session.hurtEvents++;
-      session.publish();
+      session.hurt();
       return;
     }
-    Target target = session.targets.get(packet.entityId());
+    Target target = session.targets.getAndMoveToLast(packet.entityId());
     if (target == null) {
       return;
     }
@@ -124,47 +127,37 @@ public final class CombatTracker extends Module {
   @OnSend(stage = AFTER)
   public void sentStatus(User user, EntityStatusPacket packet) {
     Byte status = packet.status();
-    if (status == null) {
+    if (status == null || (status == 2 && user.protocolVersion() >= VER_1_19_4)) {
       return;
     }
     int target = packet.entityId();
     boolean self = target == user.entityId();
-    Session session = session(user);
     switch (status) {
       case 2:
-        if (user.protocolVersion() < VER_1_19_4) {
-          if (self) {
-            session.hurtEvents++;
-            session.publish();
-          } else {
-            Target attacked = session.targets.get(target);
-            if (attacked != null && attacked.legacyHit(latestAttacks.get(target), clock.getAsLong())) {
-              session.record(attacked, AttackEvent.ESTIMATED_HIT);
-            }
+        Session session = session(user);
+        if (self) {
+          session.hurt();
+        } else {
+          Target attacked = session.targets.getAndMoveToLast(target);
+          if (attacked == null) {
+            return;
+          }
+          AttackHistory history = latestAttacks.get(target);
+          if (attacked.legacyHit(history == null ? null : history.latest, clock.getAsLong())) {
+            session.record(attacked, AttackEvent.ESTIMATED_HIT);
           }
         }
         break;
       case 3:
-        session.death(target, clock.getAsLong());
+        session(user).death(target, clock.getAsLong());
         break;
       case 29:
-        if (self) {
-          session.shieldBlocks++;
-          session.publish();
-        }
-        break;
       case 30:
-        if (self) {
-          session.shieldBreaks++;
-          session.publish();
-        }
-        break;
       case 35:
         if (self) {
-          session.totemUses++;
-          session.publish();
-        } else {
-          session.targets.remove(target);
+          session(user).defensiveStatus(status);
+        } else if (status == 35) {
+          session(user).targets.remove(target);
         }
         break;
       default:
@@ -186,23 +179,7 @@ public final class CombatTracker extends Module {
     if (!Float.isFinite(health)) {
       return;
     }
-    Session session = session(user);
-    health = Math.max(0, health);
-    if (session.dead && health > 0) {
-      session.health = Float.NaN;
-      session.dead = false;
-    }
-    boolean changed = !Float.isNaN(session.health) && health != session.health;
-    if (changed) {
-      session.healthLost += Math.max(0, session.health - health);
-      session.healthRestored += Math.max(0, health - session.health);
-    }
-    session.health = health;
-    if (health == 0 && !session.dead) {
-      session.died();
-    } else if (changed) {
-      session.publish();
-    }
+    session(user).health(Math.max(0, health));
   }
 
   @OnSend(stage = AFTER)
@@ -230,6 +207,16 @@ public final class CombatTracker extends Module {
     session(user).resetWorld(keepData);
   }
 
+  // Serialize competing attacks on the same entity without replacing the cache entry on every hit.
+  private static final class AttackHistory {
+    volatile Attack latest;
+
+    synchronized Attack record(int attacker, long time) {
+      latest = new Attack(attacker, time, latest);
+      return latest;
+    }
+  }
+
   private static final class Attack {
     final int attacker;
     final long time;
@@ -249,6 +236,7 @@ public final class CombatTracker extends Module {
   private static final class Target {
     private final @Nullable UUID playerId;
     private final @Nullable String playerName;
+    private Opponent opponent;
     private final Deque<Attack> pending = new ArrayDeque<>(4);
     private Attack lastHit;
     private long hitTime;
@@ -298,17 +286,58 @@ public final class CombatTracker extends Module {
     ATTEMPT, DIRECT_HIT, ESTIMATED_HIT, ESTIMATED_KILL
   }
 
-  // Only the connection event loop mutates a session. Other threads read immutable snapshots.
-  private static final class Session {
-    final User owner;
-    final Map<UUID, OpponentStatistics> opponents = new ConcurrentHashMap<>();
-    volatile Statistics statistics;
-    final Map<Integer, Target> targets = new LinkedHashMap<Integer, Target>(16, 0.75F, true) {
-      @Override
-      protected boolean removeEldestEntry(Map.Entry<Integer, Target> eldest) {
-        return size() > 16;
+  private static class AttackCounts {
+    int attempts;
+    int directHits;
+    int estimatedHits;
+    int estimatedKills;
+
+    void record(AttackEvent event) {
+      switch (event) {
+        case ATTEMPT:
+          attempts++;
+          break;
+        case DIRECT_HIT:
+          directHits++;
+          break;
+        case ESTIMATED_HIT:
+          estimatedHits++;
+          break;
+        case ESTIMATED_KILL:
+          estimatedKills++;
+          break;
       }
-    };
+    }
+  }
+
+  private static final class Opponent extends AttackCounts {
+    String playerName;
+    OpponentStatistics snapshot;
+
+    void record(AttackEvent event, @Nullable String name) {
+      record(event);
+      if (name != null) {
+        playerName = name;
+      }
+      snapshot = null;
+    }
+
+    OpponentStatistics snapshot() {
+      if (snapshot == null) {
+        snapshot = new OpponentStatistics(this);
+      }
+      return snapshot;
+    }
+  }
+
+  // The event loop owns targets. Statistics can be read on other threads and are frozen on demand.
+  private static final class Session {
+    private static final int MAX_TARGETS = 16;
+    final User owner;
+    final Map<UUID, Opponent> opponents = new HashMap<>();
+    final AttackCounts attacks = new AttackCounts();
+    final Int2ObjectLinkedOpenHashMap<Target> targets = new Int2ObjectLinkedOpenHashMap<>(MAX_TARGETS);
+    Statistics statistics;
     int deaths;
     int hurtEvents;
     int shieldBlocks;
@@ -321,27 +350,87 @@ public final class CombatTracker extends Module {
 
     Session(User owner) {
       this.owner = owner;
-      publish();
     }
 
-    void publish() {
-      statistics = new Statistics(this, null);
-    }
-
-    void record(Target target, AttackEvent event) {
-      if (target.playerId != null) {
-        OpponentStatistics previous = opponents.get(target.playerId);
-        opponents.put(target.playerId, new OpponentStatistics(previous, target.playerName, event));
+    Target targetForAttack(int id) {
+      Target target = targets.getAndMoveToLast(id);
+      if (target == null) {
+        target = new Target(owner.meta().connection().serverEntityById(id));
+        if (targets.size() == MAX_TARGETS) {
+          targets.removeFirst();
+        }
+        targets.put(id, target);
       }
-      statistics = new Statistics(this, event);
+      return target;
     }
 
-    void died() {
+    synchronized Statistics statistics() {
+      if (statistics == null) {
+        statistics = new Statistics(this);
+      }
+      return statistics;
+    }
+
+    synchronized Map<UUID, OpponentStatistics> opponents() {
+      Map<UUID, OpponentStatistics> result = new HashMap<>();
+      opponents.forEach((id, opponent) -> result.put(id, opponent.snapshot()));
+      return Collections.unmodifiableMap(result);
+    }
+
+    synchronized @Nullable OpponentStatistics opponent(UUID playerId) {
+      Opponent opponent = opponents.get(playerId);
+      return opponent == null ? null : opponent.snapshot();
+    }
+
+    synchronized void record(Target target, AttackEvent event) {
+      if (target.playerId != null) {
+        if (target.opponent == null) {
+          target.opponent = opponents.computeIfAbsent(target.playerId, id -> new Opponent());
+        }
+        target.opponent.record(event, target.playerName);
+      }
+      attacks.record(event);
+      statistics = null;
+    }
+
+    synchronized void hurt() {
+      hurtEvents++;
+      statistics = null;
+    }
+
+    synchronized void defensiveStatus(byte status) {
+      if (status == 29) {
+        shieldBlocks++;
+      } else if (status == 30) {
+        shieldBreaks++;
+      } else {
+        totemUses++;
+      }
+      statistics = null;
+    }
+
+    synchronized void health(float value) {
+      if (dead && value > 0) {
+        health = Float.NaN;
+        dead = false;
+      }
+      if (!Float.isNaN(health) && value != health) {
+        healthLost += Math.max(0, health - value);
+        healthRestored += Math.max(0, value - health);
+        statistics = null;
+      }
+      health = value;
+      if (value == 0) {
+        died();
+      }
+    }
+
+    synchronized void died() {
       if (!dead) {
         deaths++;
         dead = true;
         targets.clear();
-        publish();
+        statistics = null;
       }
     }
 
@@ -371,11 +460,11 @@ public final class CombatTracker extends Module {
     public final int estimatedHits;
     public final int estimatedKills;
 
-    private AttackStatistics(@Nullable AttackStatistics previous, @Nullable AttackEvent event) {
-      attackAttempts = (previous == null ? 0 : previous.attackAttempts) + (event == AttackEvent.ATTEMPT ? 1 : 0);
-      directHits = (previous == null ? 0 : previous.directHits) + (event == AttackEvent.DIRECT_HIT ? 1 : 0);
-      estimatedHits = (previous == null ? 0 : previous.estimatedHits) + (event == AttackEvent.ESTIMATED_HIT ? 1 : 0);
-      estimatedKills = (previous == null ? 0 : previous.estimatedKills) + (event == AttackEvent.ESTIMATED_KILL ? 1 : 0);
+    private AttackStatistics(AttackCounts counts) {
+      attackAttempts = counts.attempts;
+      directHits = counts.directHits;
+      estimatedHits = counts.estimatedHits;
+      estimatedKills = counts.estimatedKills;
     }
 
     public int successfulHits() {
@@ -390,9 +479,9 @@ public final class CombatTracker extends Module {
   public static final class OpponentStatistics extends AttackStatistics {
     public final @Nullable String playerName;
 
-    private OpponentStatistics(@Nullable OpponentStatistics previous, @Nullable String name, AttackEvent event) {
-      super(previous, event);
-      playerName = name == null && previous != null ? previous.playerName : name;
+    private OpponentStatistics(Opponent opponent) {
+      super(opponent);
+      playerName = opponent.playerName;
     }
   }
 
@@ -406,8 +495,8 @@ public final class CombatTracker extends Module {
     public final double healthLost;
     public final double healthRestored;
 
-    private Statistics(Session session, @Nullable AttackEvent event) {
-      super(session.statistics, event);
+    private Statistics(Session session) {
+      super(session.attacks);
       deaths = session.deaths;
       hurtEvents = session.hurtEvents;
       shieldBlocks = session.shieldBlocks;

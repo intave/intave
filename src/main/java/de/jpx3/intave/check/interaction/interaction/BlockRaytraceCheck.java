@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -96,7 +96,8 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
 
     MovementMetadata movement = user.meta().movement();
     Search search = new Search(user, interaction);
-    Rotation facing = movement.interactionFacing();
+    // A direct item use has its own facing. Placements can still be confirmed by the next movement.
+    Rotation facing = interaction.type() == PLACE ? movement.rotation() : movement.interactionFacing();
     boolean highRisk = movement.lastPosition().distance(movement.position()) > 1;
     for (int i = 0; i < (highRisk ? 1 : 2); i++) {
       Position position = i == 0 ? movement.lastInteractionPosition() : movement.interactionPosition();
@@ -327,16 +328,25 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
     BlockInteraction interaction = trace.origin();
     MovingObjectPosition hit = trace.raycastResult();
     Material target = BlockTypeAccess.typeAccess(VolatileBlockAccess.blockAccess(interaction.world(), trace.targetBlock()));
-    Material actual = BlockTypeAccess.typeAccess(VolatileBlockAccess.blockAccess(interaction.world(), trace.raycastBlock()));
-    if (target == Material.AIR || actual == Material.AIR) return true;
-
-    boolean lookingAtTarget = hit != null && atLeastLookingAtBlock(user, origin, trace.targetBlock(), hit);
-    String targetName = shortenTypeName(target);
-    String hitName = null;
-    if (!trace.hitMiss() && !BlockPosition.ORIGIN.equals(hit.getBlockPos())) {
-      hitName = (actual == target ? "a different " : "") + shortenTypeName(actual);
+    if (target == Material.AIR) {
+      return true;
     }
 
+    boolean hitBlock = !trace.hitMiss();
+    String targetName = shortenTypeName(target);
+    String hitName = null;
+    // On a miss raycastBlock() is a placeholder. A placement only needs its support checked.
+    if (hitBlock || interaction.type() != PLACE) {
+      Material actual = BlockTypeAccess.typeAccess(VolatileBlockAccess.blockAccess(interaction.world(), trace.raycastBlock()));
+      if (actual == Material.AIR) {
+        return true;
+      }
+      if (hitBlock) {
+        hitName = (actual == target ? "a different " : "") + shortenTypeName(actual);
+      }
+    }
+
+    boolean lookingAtTarget = hitBlock && atLeastLookingAtBlock(user, origin, trace.targetBlock(), hit);
     Violation.Builder violation = null;
     if (interaction.type() == BREAK) {
       violation = breaking.violationForMiss(user, trace, lookingAtTarget, targetName, hitName);
@@ -352,8 +362,8 @@ public final class BlockRaytraceCheck extends MetaCheckPart<Interaction, BlockRa
         .addGranular("rays", String.valueOf(searches))
         .addGranular("expected_block", MathHelper.formatPosition(trace.targetBlock()))
         .addGranular("expected_direction", interaction.targetDirection().name())
-        .addGranular("actual_block", MathHelper.formatPosition(trace.raycastBlock()))
-        .addGranular("actual_direction", hit == null ? "null" : hit.sideHit.name())
+        .addGranular("actual_block", hitBlock ? MathHelper.formatPosition(trace.raycastBlock()) : "null")
+        .addGranular("actual_direction", hitBlock ? hit.sideHit.name() : "null")
         .build();
       mustCorrect |= Modules.violationProcessor().processViolation(report).shouldCounterThreat();
     }

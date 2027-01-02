@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -347,9 +347,92 @@ final class ClickPatternsPacketTest {
     }
   }
 
+  @Test
+  void legacyBlockPlacementsAndEntityInteractionsDoNotProduceAttackBursts() throws Exception {
+    var bursts = new Bursts(parent);
+    linker.linkSubscriptionsIn(bursts);
+    withReportCounter(reports -> {
+      User legacy = user(47);
+      for (int tick = 0; tick < 40; tick++) {
+        long first = 4L * tick + 1;
+        if (tick < 36 && tick % 13 < 6) {
+          useOnBlock(legacy, first, null);
+          swing(legacy, first + 1, null);
+        }
+        PacketEventBus.dispatch(new PacketReceiveEvent(legacy, WirePackets.createPlayPacket(FLYING, 47), false, first + 2));
+      }
+      assertEquals(0, reports.get());
+      assertTrue(bursts.metaOf(legacy).tickActions.stream().allMatch(action -> action == NOTHING));
+
+      User modern = user(774);
+      for (int tick = 0; tick < 40; tick++) {
+        long first = 5L * tick + 1;
+        if (tick < 36 && tick % 13 < 6) {
+          interactEntity(modern, first, EntityUseAction.INTERACT_AT, PlayerHand.MAIN_HAND);
+          interactEntity(modern, first + 1, EntityUseAction.INTERACT, PlayerHand.MAIN_HAND);
+          swing(modern, first + 2, PlayerHand.MAIN_HAND);
+        }
+        PacketEventBus.dispatch(new PacketReceiveEvent(modern, WirePackets.createPlayPacket(CLIENT_TICK_END, 774), false, first + 3));
+      }
+      assertEquals(0, reports.get());
+      assertTrue(bursts.metaOf(modern).tickActions.stream().allMatch(action -> action == NOTHING));
+    });
+  }
+
+  @Test
+  void entityInteractionAndLegacyBlockUseOnlyAccountForTheirOwnAnimation() {
+    var bursts = new Bursts(parent);
+    linker.linkSubscriptionsIn(bursts);
+
+    User legacy = user(47);
+    var legacyMeta = bursts.metaOf(legacy);
+    useOnBlock(legacy, 1, null);
+    swing(legacy, 2, null);
+    assertEquals(0, legacyMeta.clicks);
+    swing(legacy, 3, null);
+    assertEquals(1, legacyMeta.clicks);
+    MutableUseItemOnPacket airUse = WirePackets.createPlayPacket(USE_ITEM_ON, 47);
+    airUse.setBlockPosition(new BlockPosition(-1, -1, -1));
+    airUse.clearDirection();
+    PacketEventBus.dispatch(new PacketReceiveEvent(legacy, airUse, false, 4));
+    swing(legacy, 5, null);
+    assertEquals(2, legacyMeta.clicks);
+
+    User modern = user(774);
+    var modernMeta = bursts.metaOf(modern);
+    interactEntity(modern, 1, EntityUseAction.INTERACT_AT, PlayerHand.MAIN_HAND);
+    interactEntity(modern, 2, EntityUseAction.INTERACT, PlayerHand.MAIN_HAND);
+    swing(modern, 3, PlayerHand.MAIN_HAND);
+    assertEquals(0, modernMeta.clicks);
+    swing(modern, 4, PlayerHand.MAIN_HAND);
+    assertEquals(1, modernMeta.clicks);
+    interactEntity(modern, 5, EntityUseAction.INTERACT, PlayerHand.MAIN_HAND);
+    swing(modern, 6, PlayerHand.OFF_HAND);
+    assertEquals(2, modernMeta.clicks);
+    interactEntity(modern, 7, EntityUseAction.INTERACT, PlayerHand.MAIN_HAND);
+    swing(modern, 9, PlayerHand.MAIN_HAND);
+    assertEquals(3, modernMeta.clicks);
+
+    User punch = user(777);
+    interactEntity(punch, 1, EntityUseAction.INTERACT_AT, PlayerHand.MAIN_HAND);
+    PacketEventBus.dispatch(new PacketReceiveEvent(punch, WirePackets.createPlayPacket(PUNCH, 777), false, 2));
+    assertEquals(1, bursts.metaOf(punch).clicks);
+  }
+
+  private static void interactEntity(User user, long number, EntityUseAction action, PlayerHand hand) {
+    MutableEntityUsePacket interact = WirePackets.createPlayPacket(USE_ENTITY, user.protocolVersion());
+    interact.setAction(action);
+    if (hand != null) {
+      interact.setHand(hand);
+    }
+    PacketEventBus.dispatch(new PacketReceiveEvent(user, interact, false, number));
+  }
+
   private static void useOnBlock(User user, long number, PlayerHand hand) {
     MutableUseItemOnPacket block = WirePackets.createPlayPacket(USE_ITEM_ON, user.protocolVersion());
-    block.setHand(hand);
+    if (hand != null) {
+      block.setHand(hand);
+    }
     block.setBlockPosition(new BlockPosition(0, 63, 0));
     block.setDirection(Direction.UP);
     PacketEventBus.dispatch(new PacketReceiveEvent(user, block, false, number));
@@ -363,7 +446,9 @@ final class ClickPatternsPacketTest {
 
   private static void swing(User user, long number, PlayerHand hand) {
     MutableArmAnimationPacket swing = WirePackets.createPlayPacket(ARM_ANIMATION, user.protocolVersion());
-    swing.setHand(hand);
+    if (hand != null) {
+      swing.setHand(hand);
+    }
     PacketEventBus.dispatch(new PacketReceiveEvent(user, swing, false, number));
   }
 

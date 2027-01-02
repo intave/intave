@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -48,6 +48,11 @@ public final class MetadataTracker extends Module {
 		@Nullable Pose newPose = user.meta().protocol().applyModernCollider() ? packet.pose() : null;
 		@Nullable Byte livingFlags = packet.livingFlags();
 		long itemUseSequence = user.meta().inventory().activeItemUseSequence();
+		if (livingFlags != null && (livingFlags & 1) == 0) {
+			boolean spinChangedBeforeFeedback = user.meta().protocol().aquaticUpdate()
+				&& user.meta().movement().isAutoSpinAttack() != ((livingFlags & 4) != 0);
+			user.meta().inventory().markServerItemUseMetadataCleared(itemUseSequence, spinChangedBeforeFeedback);
+		}
 		@Nullable Float health = packet.health();
 		AbilityMetadata abilities = user.meta().abilities();
 		if (health != null) {

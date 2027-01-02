@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -411,12 +411,7 @@ public final class StandardClientRetriever extends ChannelInboundHandlerAdapter 
 		long playerId = packet.playerId();
 		if (packet.newState() == ClientboundSetPacketLoggingState.PacketLoggingState.STOP) {
 			// A quit can retire the player's scheduler before this request runs.
-			Synchronizer.synchronizeGlobal(() -> {
-				ServerboundPacketLog log = session.stopPacketLog(playerId);
-				if (log != null) {
-					session.sendPacket(log);
-				}
-			});
+			Synchronizer.synchronizeGlobal(() -> session.stopPacketLog(playerId));
 			return;
 		}
 		User user = session.userById(playerId);

@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -80,6 +80,7 @@ public final class InventoryMetadata {
   private long clientConfirmedItemUseSequence = -1;
   private volatile long serverCompletedItemUseSequence = -1;
   private volatile long serverRefusedItemUseSequence = -1;
+  private volatile long serverEndedItemUseSequence = -1;
   private final Lock handActiveLock = new ReentrantLock();
   private Material activeItemType;
   private @Nullable MinecraftKey activeWireItem;
@@ -164,6 +165,12 @@ public final class InventoryMetadata {
     return serverRefusedItemUseSequence;
   }
 
+  public boolean itemUseEndedOnServer(long sequence) {
+    return serverCompletedItemUseSequence == sequence
+      || serverRefusedItemUseSequence == sequence
+      || serverEndedItemUseSequence == sequence;
+  }
+
   public int activeClientInventorySlot(int windowId) {
     if (!handActive()) {
       return -1;
@@ -191,18 +198,36 @@ public final class InventoryMetadata {
       if (!handActive || activeItemUseSequence != expectedSequence) {
         return false;
       }
-      Material type = replacementType == null ? Material.AIR : replacementType;
-      boolean sameItem = activeWireItem != null && replacementKey != null
-        ? activeWireItem.equals(replacementKey) : activeItemType == type && type != Material.AIR;
-      // 1.8-1.13 retain the exact ItemStack object captured at use start, so
-      // any clientbound replacement ends use. 1.14+ compare only the item type.
-      if (user.protocolVersion() < ProtocolVersions.VER_1_14 || !sameItem) {
+      if (willReplacementEndUse(replacementType, replacementKey)) {
         deactivateHand();
       }
       return true;
     } finally {
       handActiveLock.unlock();
     }
+  }
+
+  public void markServerActiveItemReplaced(
+    long expectedSequence, @Nullable Material replacementType, @Nullable MinecraftKey replacementKey
+  ) {
+    handActiveLock.lock();
+    try {
+      if (handActive && activeItemUseSequence == expectedSequence
+        && willReplacementEndUse(replacementType, replacementKey)) {
+        serverEndedItemUseSequence = expectedSequence;
+      }
+    } finally {
+      handActiveLock.unlock();
+    }
+  }
+
+  private boolean willReplacementEndUse(@Nullable Material replacementType, @Nullable MinecraftKey replacementKey) {
+    Material type = replacementType == null ? Material.AIR : replacementType;
+    boolean sameItem = activeWireItem != null && replacementKey != null
+      ? activeWireItem.equals(replacementKey) : activeItemType == type && type != Material.AIR;
+    // 1.8-1.13 retain the exact ItemStack object captured at use start, so
+    // any clientbound replacement ends use. 1.14+ compare only the item type.
+    return user.protocolVersion() < ProtocolVersions.VER_1_14 || !sameItem;
   }
 
   public long markServerItemUseCompleted() {
@@ -226,6 +251,25 @@ public final class InventoryMetadata {
     }
   }
 
+  public void markServerItemUseMetadataCleared(long expectedSequence, boolean spinChanged) {
+    handActiveLock.lock();
+    try {
+      if (handActive && activeItemUseSequence == expectedSequence
+        && canServerClearItemUseFlags(expectedSequence, spinChanged)) {
+        serverEndedItemUseSequence = expectedSequence;
+      }
+    } finally {
+      handActiveLock.unlock();
+    }
+  }
+
+  private boolean canServerClearItemUseFlags(long expectedSequence, boolean spinChanged) {
+    return spinChanged || clientConfirmedItemUseSequence == expectedSequence
+      || serverCompletedItemUseSequence == expectedSequence
+      || serverRefusedItemUseSequence == expectedSequence
+      || SHIELD.equals(activeWireItem) || activeItemType.name().equals("SHIELD");
+  }
+
   public boolean applyClientItemUseFlags(long expectedSequence, boolean usingItem) {
     return applyClientItemUseFlags(expectedSequence, usingItem, false);
   }
@@ -238,10 +282,7 @@ public final class InventoryMetadata {
       }
       if (usingItem) {
         clientConfirmedItemUseSequence = expectedSequence;
-      } else if (spinChanged || clientConfirmedItemUseSequence == expectedSequence
-        || serverCompletedItemUseSequence == expectedSequence
-        || serverRefusedItemUseSequence == expectedSequence
-        || SHIELD.equals(activeWireItem) || activeItemType.name().equals("SHIELD")) {
+      } else if (canServerClearItemUseFlags(expectedSequence, spinChanged)) {
         // LocalPlayer.onSyncedDataUpdated reads the use bit even when only the spin bit
         // changed. A local charge or a raised shield may never have been confirmed.
         deactivateHandFromServer();
@@ -443,6 +484,7 @@ public final class InventoryMetadata {
       this.activeItemUseSequence++;
       this.clientConfirmedItemUseSequence = -1;
       this.serverCompletedItemUseSequence = -1;
+      this.serverEndedItemUseSequence = -1;
       this.activeHand = hand;
       this.activeItemType = itemType;
       this.activeWireItem = wireKey;
@@ -521,6 +563,7 @@ public final class InventoryMetadata {
       this.activeItemUseSequence++;
       this.clientConfirmedItemUseSequence = -1;
       this.serverCompletedItemUseSequence = -1;
+      this.serverEndedItemUseSequence = -1;
       this.pastItemUsageTransition = 0;
       this.handActiveTicks = 0;
       if (reason == HandEnd.RELEASED || reason == HandEnd.INTERRUPTED) {
@@ -687,6 +730,7 @@ public final class InventoryMetadata {
       activeItemUseSequence++;
       clientConfirmedItemUseSequence = -1;
       serverCompletedItemUseSequence = -1;
+      serverEndedItemUseSequence = -1;
       activeHand = PlayerHand.MAIN_HAND;
       activeItemType = interrupted.itemType;
       activeWireItem = interrupted.wireItem;
@@ -754,6 +798,7 @@ public final class InventoryMetadata {
     this.activeItemUseSequence++;
     this.clientConfirmedItemUseSequence = -1;
     this.serverCompletedItemUseSequence = -1;
+    this.serverEndedItemUseSequence = -1;
     if (!handActive) {
       this.activeHand = null;
       this.activeWireItem = null;
@@ -782,6 +827,7 @@ public final class InventoryMetadata {
     this.activeItemUseSequence++;
     this.clientConfirmedItemUseSequence = -1;
     this.serverCompletedItemUseSequence = -1;
+    this.serverEndedItemUseSequence = -1;
     this.activeHand = activeHand;
     de.jpx3.intave.item.ItemStack activeStack = handActive && activeHand != null
       ? playerInventory.equipped(activeHand.equipmentSlot()) : null;

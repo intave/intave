@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -58,6 +58,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 import static de.jpx3.intave.codec.ByteBufStreamCodecs.VARINT;
 import static de.jpx3.intave.packet.PacketDirection.CLIENTBOUND;
@@ -156,6 +158,45 @@ final class PacketEventDispatchTest {
     assertEquals(Hand.MAIN_HAND, second.hand());
     assertEquals("TOTEM_OF_UNDYING", second.itemInHand());
     assertEquals(1, second.sequenceNumber());
+  }
+
+  @Test
+  void inactiveBlockUseDoesNotWaitForOtherRecordings() throws Exception {
+    User user = recordingUser(47);
+    Nayoro nayoro = new Nayoro();
+    linker.removeSubscriptionsOf(recorder);
+    linker.linkSubscriptionsIn(new PacketEventDispatch((u, event) -> received.add(event), nayoro::recordingActiveFor));
+    MutableUseItemOnPacket use = WirePackets.createPlayPacket(USE_ITEM_ON, 47);
+    use.setBlockPosition(new BlockPosition(2, 64, -1));
+    FutureTask<Void> dispatch = new FutureTask<>(() -> receive(user, USE_ITEM_ON, use, false), null);
+    Thread packetThread = new Thread(dispatch);
+    try {
+      synchronized (nayoro) {
+        packetThread.start();
+        dispatch.get(3, TimeUnit.SECONDS);
+      }
+    } finally {
+      packetThread.join();
+    }
+    assertTrue(received.isEmpty());
+  }
+
+  @Test
+  void blockUseDistinguishesUnknownAndEmptyHands() {
+    User user = recordingUser(47);
+    MutableUseItemOnPacket use = WirePackets.createPlayPacket(USE_ITEM_ON, 47);
+    use.setBlockPosition(new BlockPosition(30000, 64, 0));
+    receive(user, USE_ITEM_ON, use, false);
+    user.meta().inventory().playerInventory().update(47, 0, false, java.util.Collections.singletonMap(36, null), false, null).run();
+    receive(user, USE_ITEM_ON, use, false);
+
+    var unknown = assertInstanceOf(BlockInteractEvent.class, received.getFirst());
+    assertNull(unknown.itemInHand());
+    assertEquals(0, unknown.amountInHand());
+    var empty = assertInstanceOf(BlockInteractEvent.class, received.getLast());
+    assertEquals("AIR", empty.itemInHand());
+    assertEquals(0, empty.amountInHand());
+    assertNull(empty.itemInOtherHand());
   }
 
   @Test

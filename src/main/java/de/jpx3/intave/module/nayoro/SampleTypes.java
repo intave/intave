@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Intave
+ * Copyright 2027 Intave
  *
  * This software is licensed under the PolyForm Perimeter License 1.0.0.
  * You may use this software for any purpose, except for providing to
@@ -223,6 +223,13 @@ public final class SampleTypes {
   static Map<String, String> stringProperties(
     Map<String, ? extends Comparable<?>> properties
   ) {
+    if (properties.isEmpty()) {
+      return Collections.emptyMap();
+    }
+    if (properties.size() == 1) {
+      Map.Entry<String, ?> property = properties.entrySet().iterator().next();
+      return Collections.singletonMap(property.getKey(), String.valueOf(property.getValue()));
+    }
     SortedMap<String, String> converted = new TreeMap<>();
     for (Map.Entry<String, ? extends Comparable<?>> property : properties.entrySet()) {
       converted.put(property.getKey(), String.valueOf(property.getValue()));
