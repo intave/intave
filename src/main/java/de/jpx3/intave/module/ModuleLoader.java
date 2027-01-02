@@ -65,6 +65,7 @@ final class ModuleLoader {
     // tracker
     prepareModule("de.jpx3.intave.module.tracker.player.AbilityTracker", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.player.AttributeTracker", defaultBoot);
+    prepareModule("de.jpx3.intave.module.tracker.player.CombatTracker", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.player.ConnectionTracker", defaultBoot);
     prepareModule("de.jpx3.intave.command.PlayerInfoCompletion", defaultBoot);
     prepareModule("de.jpx3.intave.module.tracker.player.CloudStateNotify", defaultBoot);

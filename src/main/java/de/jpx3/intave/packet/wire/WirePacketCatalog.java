@@ -74,6 +74,7 @@ final class WirePacketCatalog {
 			StoreCookieWirePacket.class,
 			CameraWirePacket.class,
 			AttackEntityWirePacket.class,
+			DamageEventWirePacket.class,
 			HurtAnimationWirePacket.class,
 			SwingAnimationWirePacket.class,
 			SpectateWirePacket.class,
