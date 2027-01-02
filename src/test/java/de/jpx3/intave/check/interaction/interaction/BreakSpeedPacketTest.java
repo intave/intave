@@ -413,6 +413,28 @@ final class BreakSpeedPacketTest {
   }
 
   @Test
+  void predictionRequiresProgressOnTheSameTargetAndCannotReuseAStop() throws Exception {
+    blockDamage = 0.25f;
+    for (int protocol : new int[]{47, 767, 777}) {
+      User user = miningUser(protocol);
+      dig(user, START_DESTROY_BLOCK, false);
+      for (int tick = 0; tick < 3; tick++) {
+        miningTick(user);
+      }
+      dig(user, STOP_DESTROY_BLOCK, TARGET.up(), false);
+      assertFalse(completion.completedBreak(user, TARGET.up()));
+      assertFalse(completion.completedBreak(user, TARGET));
+
+      dig(user, START_DESTROY_BLOCK, false);
+      nowMillis += 150;
+      dig(user, STOP_DESTROY_BLOCK, false);
+      assertEquals(protocol == 767, completion.completedBreak(user, TARGET), "only omitted idle ticks can count here");
+      dig(user, STOP_DESTROY_BLOCK, false);
+      assertFalse(completion.completedBreak(user, TARGET));
+    }
+  }
+
+  @Test
   void onlyGuaranteedTicksCanProveAnEarlyStopWithinTheClockTolerance() throws Exception {
     // Both breaks take 360 ms to arrive. STOP accounts for the eighth damage tick only after seven tick ends.
     blockDamage = 0.125f;

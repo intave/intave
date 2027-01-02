@@ -80,6 +80,7 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
     meta.acknowledgedRespawns = user.meta().movement().acknowledgedRespawns;
     meta.breakProcess = false;
     meta.targetBlockPosition = null;
+    meta.completedTarget = null;
     meta.lastTickEndMillis = 0;
     meta.queuedDelayMillis = 0;
     meta.queuedTickEnds = 0;
@@ -143,12 +144,17 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
     }
   }
 
+  public boolean completedBreak(User user, BlockPosition position) {
+    return position.equals(currentMining(user).completedTarget);
+  }
+
   /** Returns the expected damage ticks for a completed break, or zero without a duration estimate. */
   int receiveBlockAction(User user, Cancellable cancellable, PlayerDigAction digType, BlockPosition blockPosition) {
+    BreakSpeedFinishMeta meta = currentMining(user);
+    meta.completedTarget = null;
     if (blockPosition == null) {
       return 0;
     }
-    BreakSpeedFinishMeta meta = currentMining(user);
     int requiredTicks = 0;
 
     switch (digType) {
@@ -188,6 +194,16 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
         // Retain the existing wall-clock scoring ceiling even when a long dig has more observed ticks.
         long requiredDuration = Math.min(requiredTicks, MAX_ESTIMATED_TICKS) * 50L;
         long actualDuration = millis.getAsLong() - meta.breakProcessStartTime;
+        // Prediction needs enough damage even before an early stop would trigger a correction.
+        // STOP can contribute the last tick. Only clients that omit idle ticks need a time estimate.
+        float progress = meta.progress + finalDamage;
+        if (!guaranteedTicks && progress < 1f) {
+          long omittedTicks = Math.max(0L, actualDuration / 50L - meta.damageTicks);
+          progress += omittedTicks * Math.max(meta.fastestDamage, finalDamage);
+        }
+        if (matches && meta.breakProcess && finalDamage > 0 && progress >= 1f) {
+          meta.completedTarget = target;
+        }
         // STOP precedes the last tick end. Delivery jitter changes elapsed time but cannot add damage ticks.
         int availableTicks = meta.acceptedTickEnds + 1;
         boolean completeHistory = guaranteedTicks && meta.receivedTickEnds == meta.acceptedTickEnds;
@@ -253,6 +269,7 @@ public final class CompletionDurationCheck extends MetaCheckPart<Interaction, Co
   public static final class BreakSpeedFinishMeta extends CheckCustomMetadata {
     private int acknowledgedRespawns;
     public BlockPosition targetBlockPosition;
+    private BlockPosition completedTarget;
     private float progress;
     private float fastestDamage;
     private float damageBeforeMovement;

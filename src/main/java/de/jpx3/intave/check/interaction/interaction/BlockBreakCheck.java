@@ -61,7 +61,9 @@ public final class BlockBreakCheck extends CheckPart<Interaction> {
 
   public BlockInteraction prepare(User user, Cancellable cancellable, BlockDigPacket packet, Interaction.InteractionMeta meta) {
     PlayerDigAction action = packet.action();
-    if (action == null) return null;
+    if (action == null) {
+      return null;
+    }
 
     ItemStack heldItem = user.meta().inventory().playerInventory().interactionItem(PlayerHand.MAIN_HAND);
     boolean creative = user.meta().abilities().inGameMode(GameMode.CREATIVE);
@@ -100,15 +102,20 @@ public final class BlockBreakCheck extends CheckPart<Interaction> {
     Player player = user.player();
     Material itemType = heldItem == null ? Material.AIR : heldItem.bukkitMaterial().orElse(Material.AIR);
     float damage = MiningSpeed.damage(user, target);
+    // Unknown damage includes digs in air. Keep their strict raytrace handling without predicting removal.
     InteractionType type = damage < 1.0f && !creative && action != STOP_DESTROY_BLOCK ? START_BREAK : BREAK;
     if (IntaveControl.DEBUG_INTERACTION) {
       user.sendMessage(type + "@" + user.blockCache().typeAt(target) + "/" + damage + " " + itemType + " " + action);
     }
-    return new BlockInteraction(
+    BlockInteraction interaction = new BlockInteraction(
       meta.nextInteractionId++, null, player.getWorld(), player, target, face, type,
       itemType, heldItem, PlayerHand.MAIN_HAND, action,
       Float.NaN, Float.NaN, Float.NaN, packet.sequenceNumber().orElse(-1)
     );
+    if (action == START_DESTROY_BLOCK && (creative || damage >= 1.0f)) {
+      interaction.allowBreakPrediction();
+    }
+    return interaction;
   }
 
   @Nullable Violation.Builder violationForMiss(

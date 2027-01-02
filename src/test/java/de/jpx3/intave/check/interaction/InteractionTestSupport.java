@@ -16,6 +16,7 @@ import de.jpx3.intave.check.MetaCheck;
 import de.jpx3.intave.check.interaction.interaction.BlockBreakCheck;
 import de.jpx3.intave.check.interaction.interaction.BlockPlacementCheck;
 import de.jpx3.intave.check.interaction.interaction.BlockRaytraceCheck;
+import de.jpx3.intave.check.interaction.interaction.CompletionDurationCheck;
 import de.jpx3.intave.check.interaction.interaction.InteractionEmulator;
 import de.jpx3.intave.check.interaction.interaction.MultiActions;
 import sun.reflect.ReflectionFactory;
@@ -24,6 +25,7 @@ import sun.reflect.ReflectionFactory;
 public final class InteractionTestSupport {
   public final Interaction interaction;
   public final BlockBreakCheck breaking;
+  public final CompletionDurationCheck completion;
   public final BlockPlacementCheck placement;
   public final BlockRaytraceCheck raytrace;
   public final MultiActions multiActions;
@@ -35,6 +37,8 @@ public final class InteractionTestSupport {
     setField(MetaCheck.class, "metaClass", Interaction.InteractionMeta.class);
     setField(Interaction.class, "interactionEmulator", withoutPluginConstructor(InteractionEmulator.class));
     breaking = new BlockBreakCheck(interaction);
+    completion = new CompletionDurationCheck(interaction);
+    setField(Interaction.class, "completion", completion);
     placement = new BlockPlacementCheck(interaction);
     raytrace = new BlockRaytraceCheck(interaction, breaking, placement);
     multiActions = new MultiActions(interaction);

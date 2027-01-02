@@ -58,6 +58,7 @@ public final class BlockInteraction {
 
   private boolean sendPacket = true;
   private boolean hasBeenEmulated = false;
+  private boolean breakPredictionAllowed;
   private BlockPosition emulationPosition;
 
   private final int sequenceNumber;
@@ -309,6 +310,14 @@ public final class BlockInteraction {
 
   public boolean entered() {
     return entered;
+  }
+
+  public void allowBreakPrediction() {
+    breakPredictionAllowed = true;
+  }
+
+  public boolean breakPredictionAllowed() {
+    return breakPredictionAllowed;
   }
 
   public boolean wasPlacementEmulated() {

@@ -77,6 +77,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
   private final MultiActions multiActions;
   private final BlockPlacementCheck placement;
   private final BlockBreakCheck breaking;
+  private final CompletionDurationCheck completion;
   private final BlockRaytraceCheck raytrace;
 
   public Interaction(IntavePlugin plugin) {
@@ -87,7 +88,7 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     this.placement = new BlockPlacementCheck(this);
     this.breaking = new BlockBreakCheck(this);
     this.raytrace = new BlockRaytraceCheck(this, breaking, placement);
-    CompletionDurationCheck completion = new CompletionDurationCheck(this);
+    this.completion = new CompletionDurationCheck(this);
     appendCheckParts(multiActions, new FastStab(this), placement, breaking, raytrace, completion, new RestartCheck(this, completion));
     appendPlayerCheckPart(EntityInteractionCheck.class);
   }
@@ -179,7 +180,15 @@ public final class Interaction extends MetaCheck<Interaction.InteractionMeta> {
     }
 
     BlockInteraction interaction = breaking.prepare(user, cancellable, packet, meta);
-    if (interaction == null) return;
+    if (interaction == null) {
+      return;
+    }
+    // Capture the decision before clearing the active target. Raytrace may defer emulation.
+    if (action == STOP_DESTROY_BLOCK && meta.isBreakingBlock
+      && interaction.targetBlock().equals(meta.breakingTarget)
+      && completion.completedBreak(user, interaction.targetBlock())) {
+      interaction.allowBreakPrediction();
+    }
     if (meta.interactionList.isEmpty()) {
       meta.remainingBlockStart = 0;
     }

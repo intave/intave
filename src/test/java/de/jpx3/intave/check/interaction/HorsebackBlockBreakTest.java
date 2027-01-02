@@ -153,6 +153,7 @@ final class HorsebackBlockBreakTest {
     var queued = new BlockInteraction(1, null, user.player().getWorld(), user.player(), target, Direction.NORTH.getIndex(),
       InteractionType.BREAK, Material.AIR, null, PlayerHand.MAIN_HAND, PlayerDigAction.STOP_DESTROY_BLOCK,
       Float.NaN, Float.NaN, Float.NaN, 1);
+    queued.allowBreakPrediction();
     var interactions = (Interaction.InteractionMeta) user.checkMetadata(Interaction.InteractionMeta.class);
     interactions.interactionList.add(queued);
     // The horse turns on the next vehicle move. The held dig used the seat before the turn.

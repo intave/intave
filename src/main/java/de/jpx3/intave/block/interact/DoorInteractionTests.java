@@ -39,7 +39,6 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 
-import java.lang.reflect.Field;
 import java.util.*;
 import java.util.function.Predicate;
 
@@ -418,11 +417,9 @@ public final class DoorInteractionTests extends IntegrationTests {
     testCode = "H",
     severity = Severity.ERROR
   )
-  public void breakingAnOpenedDoorDoesNotToggleItsCachedState() throws ReflectiveOperationException {
+  public void breakingAnOpenedDoorDoesNotToggleItsCachedState() {
     Interaction check = IntavePlugin.singletonInstance().checks().searchCheck(Interaction.class);
-    Field emulatorField = Interaction.class.getDeclaredField("interactionEmulator");
-    emulatorField.setAccessible(true);
-    InteractionEmulator emulator = (InteractionEmulator) emulatorField.get(check);
+    InteractionEmulator emulator = check.emulator();
     DoorPair pair = doorPair(DoorInteractionInteractionPatch::canOpenByHand);
 
     for (Block half : new Block[]{lowerBlock, upperBlock}) {
@@ -455,12 +452,16 @@ public final class DoorInteractionTests extends IntegrationTests {
   private InteractionEmulator.EmulationResult emulate(
     InteractionEmulator emulator, Block block, InteractionType type, PlayerDigAction action
   ) {
-    return emulator.emulate(new BlockInteraction(
+    BlockInteraction interaction = new BlockInteraction(
       0, null, world, player,
       new BlockPosition(block.getX(), block.getY(), block.getZ()), 1, type,
       Material.AIR, null, PlayerHand.MAIN_HAND, action,
       Float.NaN, Float.NaN, Float.NaN, -1
-    ));
+    );
+    if (type == InteractionType.BREAK) {
+      interaction.allowBreakPrediction();
+    }
+    return emulator.emulate(interaction);
   }
 
   private void prepareDoor(DoorPair pair) {

@@ -164,6 +164,11 @@ public final class InteractionEmulator implements EventProcessor {
 
   private EmulationResult emulateBreak(Player player, BlockInteraction interaction) {
     User user = userOf(player);
+    // Adventure tools require a matching CanDestroy predicate. Wait for the server's block update.
+    if (!interaction.breakPredictionAllowed() || user.meta().abilities().inGameMode(GameMode.ADVENTURE)
+      || user.meta().abilities().inGameMode(GameMode.SPECTATOR)) {
+      return EmulationResult.FAILED_NON_CRITICAL;
+    }
     World world = interaction.world();
     BlockPosition blockPosition = interaction.targetBlock();
     Location blockBreakLocation = blockPosition.toLocation(world);
