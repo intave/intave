@@ -11,10 +11,12 @@
 
 package de.jpx3.intave.connect.customclient;
 
+import com.google.gson.JsonParser;
 import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.module.linker.packetperfect.PacketPerfectSubscriptionLinker;
 import de.jpx3.intave.packet.ConnectionState;
 import de.jpx3.intave.packet.injection.Binding;
+import de.jpx3.intave.packet.wire.connection.JoinGameFixture;
 import de.jpx3.intave.registry.PacketTypeRegistries;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.MetadataBundle;
@@ -36,6 +38,8 @@ import static de.jpx3.intave.packet.ConnectionState.CONFIGURATION;
 import static de.jpx3.intave.packet.ConnectionState.PLAY;
 import static de.jpx3.intave.packet.contract.PacketType.Client.CUSTOM_PAYLOAD_IN;
 import static de.jpx3.intave.packet.contract.PacketType.Server.CUSTOM_PAYLOAD_OUT;
+import static de.jpx3.intave.packet.contract.PacketType.Server.LOGIN;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class CustomClientSupportServiceTest {
@@ -88,8 +92,21 @@ final class CustomClientSupportServiceTest {
   }
 
   @Test
-  void leavesLabyModPermissionsAloneByDefault() throws Exception {
+  void requestsBothRestrictionsByDefaultOnMinecraft18() throws Exception {
     setBindingField("protocolVersion", 47);
+    join();
+    assertBadlionBlockHitRestriction();
+    assertNull(channel.readOutbound());
+    receive(LABYMOD_CHANNEL, "INFO", CLIENT_INFO);
+    assertPayload(LABYMOD_CHANNEL, "PERMISSIONS", "{\"BLOCKBUILD\":false}");
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void leavesClientSettingsAloneWhenBothRestrictionsAreDisabled() throws Exception {
+    configure("compatibility:\n  disable-labymod-blockbuild: false\n  disable-badlion-blockhit: false\n");
+    setBindingField("protocolVersion", 47);
+    join();
     receive(LABYMOD_CHANNEL, "INFO", CLIENT_INFO);
     assertNull(channel.readOutbound());
     assertNull(config);
@@ -97,9 +114,32 @@ final class CustomClientSupportServiceTest {
   }
 
   @Test
-  void sendsOnlyTheBlockbuildPermissionOncePerConnection() throws Exception {
-    enableLabyModIntegration();
+  void restrictsOnlyBadlionBlockHitAfterJoiningOnMinecraft18() throws Exception {
+    configure("compatibility:\n  disable-labymod-blockbuild: false\n");
+    for (int protocol : new int[]{5, 107, 777}) {
+      setBindingField("protocolVersion", protocol);
+      join();
+      assertNull(channel.readOutbound());
+    }
+
     setBindingField("protocolVersion", 47);
+    join();
+    assertBadlionBlockHitRestriction();
+    receive(LABYMOD_CHANNEL, "INFO", CLIENT_INFO);
+    assertNull(channel.readOutbound());
+
+    disconnect();
+    connect(47);
+    join();
+    assertBadlionBlockHitRestriction();
+    assertNull(channel.readOutbound());
+  }
+
+  @Test
+  void sendsOnlyTheBlockbuildPermissionOncePerConnection() throws Exception {
+    configure("compatibility:\n  disable-badlion-blockhit: false\n");
+    setBindingField("protocolVersion", 47);
+    join();
     receive("LMC", "INFO", CLIENT_INFO);
     assertNull(channel.readOutbound());
     String info = "{\"version\":\"3.9.62\",\"mods\":[{\"name\":\"" + "a".repeat(150) + "\"}]}";
@@ -120,7 +160,6 @@ final class CustomClientSupportServiceTest {
 
   @Test
   void sendsThePermissionAgainAfterReconnecting() throws Exception {
-    enableLabyModIntegration();
     setBindingField("protocolVersion", 47);
     receive(LABYMOD_CHANNEL, "INFO", CLIENT_INFO);
     assertPayload(LABYMOD_CHANNEL, "PERMISSIONS", "{\"BLOCKBUILD\":false}");
@@ -134,7 +173,6 @@ final class CustomClientSupportServiceTest {
 
   @Test
   void ignoresOtherProtocolsAndMalformedOrUnrelatedLabyModMessages() throws Exception {
-    enableLabyModIntegration();
     receive(LABYMOD_CHANNEL, "INFO", CLIENT_INFO);
     setBindingField("protocolVersion", 47);
     receive("other:main", "INFO", CLIENT_INFO);
@@ -156,10 +194,9 @@ final class CustomClientSupportServiceTest {
     assertNull(channel.readOutbound());
   }
 
-  private void enableLabyModIntegration() {
+  private void configure(String yaml) {
     linker.disable();
-    var settings = ConfigSection.parse("compatibility:\n  disable-labymod-blockbuild: true\n");
-    linker.linkSubscriptionsIn(new CustomClientSupportService(settings));
+    linker.linkSubscriptionsIn(new CustomClientSupportService(ConfigSection.parse(yaml)));
   }
 
   @Test
@@ -199,6 +236,40 @@ final class CustomClientSupportServiceTest {
     assertEquals("Invalid Intave client support payload packet", kickReason);
     assertNull(config);
     assertNull(channel.readOutbound());
+  }
+
+  private void join() {
+    int protocol = binding.protocolVersion();
+    int id = PacketTypeRegistries.clientbound().idOf(PLAY, LOGIN, protocol);
+    ByteBuf frame = Unpooled.buffer();
+    VARINT.encode(frame, id);
+    JoinGameFixture.write(frame, protocol, 42);
+    channel.writeOutbound(frame);
+    ByteBuf forwarded = channel.readOutbound();
+    assertNotNull(forwarded);
+    try {
+      assertEquals(id, VARINT.decode(forwarded));
+      assertEquals(42, forwarded.readInt());
+    } finally {
+      forwarded.release();
+    }
+  }
+
+  private void assertBadlionBlockHitRestriction() {
+    ByteBuf frame = channel.readOutbound();
+    assertNotNull(frame);
+    try {
+      assertEquals(PacketTypeRegistries.clientbound().idOf(PLAY, CUSTOM_PAYLOAD_OUT, 47), VARINT.decode(frame));
+      assertEquals("badlion:modapi", VARINT_STRING.decode(frame));
+      assertEquals(JsonParser.parseString("""
+        {"modsDisallowed":{"Animations":{
+          "disabled":false,
+          "extra_data":{"blockHit":{"disabled":true}}
+        }}}
+        """), JsonParser.parseString(frame.toString(UTF_8)));
+    } finally {
+      frame.release();
+    }
   }
 
   private void receive(String tag, String key, String content) {

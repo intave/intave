@@ -17,15 +17,21 @@ import de.jpx3.intave.IntavePlugin;
 import de.jpx3.intave.config.ConfigSection;
 import de.jpx3.intave.module.Module;
 import de.jpx3.intave.module.linker.packetperfect.OnReceive;
+import de.jpx3.intave.module.linker.packetperfect.OnSend;
 import de.jpx3.intave.packet.PacketSender;
+import de.jpx3.intave.packet.contract.immutable.JoinGamePacket;
 import de.jpx3.intave.packet.contract.immutable.PayloadInPacket;
 import de.jpx3.intave.packet.contract.mutable.MutablePayloadOutPacket;
+import de.jpx3.intave.packet.event.PacketSendEvent;
 import de.jpx3.intave.packet.wire.WirePackets;
 import de.jpx3.intave.user.User;
 import de.jpx3.intave.user.meta.ConnectionMetadata;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
+import java.nio.charset.StandardCharsets;
+
+import static de.jpx3.intave.packet.CancellationPolicy.DONT_RECEIVE_CANCELLED;
 import static de.jpx3.intave.packet.contract.PacketType.Server.CUSTOM_PAYLOAD_OUT;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_8;
 
@@ -34,16 +40,28 @@ public final class CustomClientSupportService extends Module {
   private static final String MINECRAFT_CHANNEL = "minecraft:intave";
   private static final String CUSTOM_CLIENT_CHANNEL = "intave:customclient";
   private static final String LABYMOD_CHANNEL = "labymod3:main";
+  private static final String BADLION_CHANNEL = "badlion:modapi";
   private static final byte[] ACKNOWLEDGEMENT = LabyModChannelHelper.getBytesToSend("clientconfig", "received");
   private static final byte[] BLOCKBUILD_PERMISSION = LabyModChannelHelper.getBytesToSend("PERMISSIONS", "{\"BLOCKBUILD\":false}");
+  private static final byte[] BADLION_BLOCK_HIT_RESTRICTION = ("{\"modsDisallowed\":{\"Animations\":{\"disabled\":false,"
+    + "\"extra_data\":{\"blockHit\":{\"disabled\":true}}}}}").getBytes(StandardCharsets.UTF_8);
   private final boolean disableLabyModBlockbuild;
+  private final boolean disableBadlionBlockHit;
 
   public CustomClientSupportService(IntavePlugin plugin) {
     this(plugin.settings());
   }
 
   CustomClientSupportService(ConfigSection settings) {
-    disableLabyModBlockbuild = settings.getBoolean("compatibility.disable-labymod-blockbuild");
+    disableLabyModBlockbuild = settings.getBoolean("compatibility.disable-labymod-blockbuild", true);
+    disableBadlionBlockHit = settings.getBoolean("compatibility.disable-badlion-blockhit", true);
+  }
+
+  @OnSend(cancellationPolicy = DONT_RECEIVE_CANCELLED)
+  public void onJoin(User user, JoinGamePacket packet, PacketSendEvent event) {
+    if (disableBadlionBlockHit && user.protocolVersion() == VER_1_8 && user.binding().isActivePlayConnection()) {
+      event.addSendAfter(payloadPacket(user, BADLION_CHANNEL, BADLION_BLOCK_HIT_RESTRICTION));
+    }
   }
 
   @OnReceive
@@ -93,9 +111,13 @@ public final class CustomClientSupportService extends Module {
   }
 
   private void sendPayload(User user, String channel, byte[] payload) {
+    PacketSender.send(user, payloadPacket(user, channel, payload));
+  }
+
+  private MutablePayloadOutPacket payloadPacket(User user, String channel, byte[] payload) {
     MutablePayloadOutPacket packet = WirePackets.createPlayPacket(CUSTOM_PAYLOAD_OUT, user.protocolVersion());
     packet.setTag(channel);
     packet.setPayload(payload);
-    PacketSender.send(user, packet);
+    return packet;
   }
 }

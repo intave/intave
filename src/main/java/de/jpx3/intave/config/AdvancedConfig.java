@@ -108,18 +108,27 @@ public interface AdvancedConfig {
 
     @Comments({
       "Ask LabyMod 3 on Minecraft 1.8 to disable Old Blockbuild for this connection.",
-      "Leave this off if another plugin manages LabyMod permissions. Interaction checks stay active."
+      "Set this to false if another plugin manages LabyMod permissions. Interaction checks stay active."
     })
     @ConfigOrder(2)
     default boolean disableLabymodBlockbuild() {
-      return false;
+      return true;
+    }
+
+    @Comments({
+      "Ask Badlion Client on Minecraft 1.8 to disable the Block Hit animation for this connection.",
+      "Set this to false if another plugin or proxy manages Badlion mod settings."
+    })
+    @ConfigOrder(3)
+    default boolean disableBadlionBlockhit() {
+      return true;
     }
 
     @Comments({
       "Enabling will have no security impact, but may make",
       "Intave more visible to cheaters debugging network traffic"
     })
-    @ConfigOrder(3)
+    @ConfigOrder(4)
     default boolean noTransactionObfuscation() {
       return false;
     }
