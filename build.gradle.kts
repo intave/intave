@@ -298,7 +298,7 @@ bukkit {
     )
     node("admin", "Manage checks, cloud operations and server diagnostics.",
       "staff", "command", "command.verbose", "command.check", "command.cloud", "command.diagnostics",
-      "command.diagnostics.lootchest", "command.diagnostics.inventory", op = true)
+      "command.diagnostics.lootchest", "command.diagnostics.inventory", "command.diagnostics.crystalitems", op = true)
 
     node("alert.receive", "Receive staff alerts.")
     node("alert.send", "Send staff alerts.")
@@ -324,6 +324,7 @@ bukkit {
     node("command.diagnostics.modify", "Run live experiments and invalidate caches.")
     node("command.diagnostics.lootchest", "Open the diagnostic loot chest.")
     node("command.diagnostics.inventory", "Equip yourself with a survival inventory for testing.")
+    node("command.diagnostics.crystalitems", "Give yourself obsidian and end crystals for testing.")
     node("notices.system", "See configuration, proxy setup and update details.")
 
     // Existing grants expand into the actions they previously covered.

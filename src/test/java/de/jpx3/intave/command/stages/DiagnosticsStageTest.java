@@ -63,6 +63,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
 import static ac.intave.cloud.protocol.Direction.SERVERBOUND;
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_CRYSTALITEMS;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_FLAGS;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_INVENTORY;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_MODIFY;
@@ -175,6 +176,69 @@ final class DiagnosticsStageTest {
   }
 
   @Test
+  void crystalItemsRequiresItsOwnPermissionAndASupportedPlayer() {
+    Player player = sender(Player.class, COMMAND_DIAGNOSTICS_CRYSTALITEMS);
+    assertEquals(List.of("crystalitems"), diagnostics.tabComplete(player, ""));
+    assertFalse(diagnostics.canSuggest(sender(Player.class, COMMAND_DIAGNOSTICS_INVENTORY), "crystalitems"));
+    assertFalse(diagnostics.canSuggest(sender(Player.class, COMMAND_DIAGNOSTICS_MODIFY), "crystalitems"));
+    assertFalse(diagnostics.canSuggest(sender(ConsoleCommandSender.class, COMMAND_DIAGNOSTICS_CRYSTALITEMS), "crystalitems"));
+    diagnostics.crystalItems(UserRepository.fallback());
+
+    var effects = new ArrayList<Object>();
+    diagnostics.crystalItems(diagnosticUser(player, VER_1_8, effects));
+    assertEquals(List.of("crystalitems.version"), effects);
+  }
+
+  @Test
+  void crystalItemsGivesObsidianAndFourCrystalStacksOnlyWhenTheyFit() throws ReflectiveOperationException {
+    var inventory = new MockEmptyInventory();
+    var item = new ItemStack(Material.DIAMOND);
+    for (int slot = 0; slot < 32; slot++) {
+      inventory.setItem(slot, item);
+    }
+    inventory.setHeldItemSlot(4);
+    inventory.setItemInOffHand(item);
+    inventory.setHelmet(item);
+    var player = FakePlayerFactory.createPlayer((method, args) -> switch (method) {
+      case "getInventory" -> inventory;
+      case "isOnline" -> true;
+      case "hasPermission" -> COMMAND_DIAGNOSTICS_CRYSTALITEMS.equals(args[0]);
+      default -> null;
+    });
+    var effects = new ArrayList<Object>();
+    User user = diagnosticUser(player, VER_1_9, effects);
+    var executor = Synchronizer.class.getDeclaredField("synchronizationExecutor");
+    executor.setAccessible(true);
+    var previous = executor.get(null);
+    UserRepository.manuallyRegisterUser(player, user);
+    try {
+      executor.set(null, (Executor) Runnable::run);
+      diagnostics.execute(player, "crystalitems");
+      assertEquals(List.of("crystalitems.space"), effects);
+      for (int slot = 32; slot < 36; slot++) {
+        assertNull(inventory.getItem(slot));
+      }
+
+      inventory.setItem(2, null);
+      diagnostics.execute(player, "crystalitems");
+      assertEquals(List.of("crystalitems.space", "crystalitems.given"), effects);
+      assertEquals(Material.OBSIDIAN, inventory.getItem(2).getType());
+      assertEquals(64, inventory.getItem(2).getAmount());
+      for (int slot = 32; slot < 36; slot++) {
+        assertEquals(Material.END_CRYSTAL, inventory.getItem(slot).getType());
+        assertEquals(64, inventory.getItem(slot).getAmount());
+      }
+      assertSame(item, inventory.getItem(0));
+      assertSame(item, inventory.getItemInOffHand());
+      assertSame(item, inventory.getHelmet());
+      assertEquals(4, inventory.getHeldItemSlot());
+    } finally {
+      executor.set(null, previous);
+      UserRepository.unregisterUser(player);
+    }
+  }
+
+  @Test
   void happyGhastRequiresAnAuthorizedPlayerWithASupportedClient() {
     Player player = sender(Player.class, COMMAND_DIAGNOSTICS_MODIFY);
     assertTrue(diagnostics.tabComplete(player, "").contains("happyghast"));
@@ -183,7 +247,7 @@ final class DiagnosticsStageTest {
     diagnostics.happyGhastCommand(UserRepository.fallback());
 
     var effects = new ArrayList<Object>();
-    diagnostics.happyGhastCommand(ghastRider(player, VER_1_21_5, effects));
+    diagnostics.happyGhastCommand(diagnosticUser(player, VER_1_21_5, effects));
     assertEquals(List.of("happyghast.version"), effects);
   }
 
@@ -221,7 +285,7 @@ final class DiagnosticsStageTest {
       case "isOnline" -> true;
       default -> null;
     });
-    User rider = ghastRider(player, VER_1_21_6, effects);
+    User rider = diagnosticUser(player, VER_1_21_6, effects);
     var expected = new ArrayList<Object>(List.of(
       location, EntityType.HAPPY_GHAST, "setAdult", EquipmentSlot.BODY, Material.RED_HARNESS, player
     ));
@@ -244,13 +308,14 @@ final class DiagnosticsStageTest {
     }
   }
 
-  private static User ghastRider(Player player, int protocol, List<Object> effects) {
+  private static User diagnosticUser(Player player, int protocol, List<Object> effects) {
     return (User) Proxy.newProxyInstance(User.class.getClassLoader(), new Class<?>[]{User.class},
       (proxy, method, args) -> switch (method.getName()) {
         case "hasPlayer" -> true;
         case "player" -> player;
         case "protocolVersion" -> protocol;
         case "sendTranslatedMessage" -> effects.add(args[0]);
+        case "unregister" -> null;
         default -> throw new AssertionError(method);
       });
   }

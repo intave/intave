@@ -86,6 +86,7 @@ import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
@@ -102,6 +103,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 
+import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_CRYSTALITEMS;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_FLAGS;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_INVENTORY;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_LOGS;
@@ -110,10 +112,12 @@ import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTI
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_RECORD;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_STATS;
 import static de.jpx3.intave.user.permission.IntavePermissions.COMMAND_DIAGNOSTICS_VIEW;
+import static de.jpx3.intave.version.ProtocolVersions.VER_1_9;
 import static de.jpx3.intave.version.ProtocolVersions.VER_1_21_6;
 import static org.bukkit.attribute.Attribute.GENERIC_MOVEMENT_SPEED;
 
 public final class DiagnosticsStage extends CommandStage implements BukkitEventSubscriber {
+  private static final int CRYSTAL_STACKS = 4;
   private static final String BLOCK_CHECK_USAGE = "[<startId>] [<ticks>]";
   private static final DateTimeFormatter MESSAGE_DATE_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy HH.mm.ss.SSS");
   private static final DateTimeFormatter FILE_MESSAGE_DATE_FORMATTER = DateTimeFormatter.ofPattern("dd-MM-yyyy-HH-mm-ss");
@@ -1075,6 +1079,49 @@ public final class DiagnosticsStage extends CommandStage implements BukkitEventS
   public void onLootChest(User user) {
     ChestLootProvider provider = Modules.find(ChestLootProvider.class);
     provider.openLootChestCommand(user.player());
+  }
+
+  @SubCommand(
+    selectors = "crystalitems",
+    usage = "",
+    description = "help.crystalitems",
+    permission = COMMAND_DIAGNOSTICS_CRYSTALITEMS,
+    exactSelector = true
+  )
+  public void crystalItems(User user) {
+    if (!user.hasPlayer()) {
+      return;
+    }
+    Material crystal = Material.getMaterial("END_CRYSTAL");
+    if (crystal == null || user.protocolVersion() < VER_1_9) {
+      user.sendTranslatedMessage("crystalitems.version");
+      return;
+    }
+    Player player = user.player();
+    Synchronizer.synchronize(user, () -> {
+      if (!player.isOnline() || UserRepository.userOf(player) != user) {
+        return;
+      }
+      PlayerInventory inventory = player.getInventory();
+      ItemStack[] storage = inventory.getStorageContents();
+      int[] emptySlots = new int[1 + CRYSTAL_STACKS];
+      int found = 0;
+      for (int slot = 0; slot < storage.length && found < emptySlots.length; slot++) {
+        ItemStack item = storage[slot];
+        if (item == null || item.getType() == Material.AIR) {
+          emptySlots[found++] = slot;
+        }
+      }
+      if (found < emptySlots.length) {
+        user.sendTranslatedMessage("crystalitems.space", emptySlots.length);
+        return;
+      }
+      inventory.setItem(emptySlots[0], new ItemStack(Material.OBSIDIAN, 64));
+      for (int i = 1; i < emptySlots.length; i++) {
+        inventory.setItem(emptySlots[i], new ItemStack(crystal, 64));
+      }
+      user.sendTranslatedMessage("crystalitems.given");
+    });
   }
 
   private enum InventoryOption {
